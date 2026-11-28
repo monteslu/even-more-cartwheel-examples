@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.66.0
+
+- **Every game** moves to cartwheel-engine 0.90.0 (three.c 0.187.26). The engine's water gains collars where things
+  stand in it, a reflection that meets what stands in the water on a swell, and foam that stands back only where an
+  object meets the surface; the refraction stays the half-view planar one at High. The program tables of the four games
+  that draw water (beatsync, destructo, detexto and Ember Throne) are generated again for the new water shaders; the
+  other tables are unchanged.
+- **Ember Throne**: the marsh water changes by a few levels in a band across it (0.05 % of the picture, at most 18 of
+  255). At the same seed every other frame checked is the same as on 0.88.0, bit for bit on WebGPU and within 1 of 255
+  on GL (Ember Throne's title sky, jewels in two pixels).
+- **Tests**: checks run for this engine move. Every game builds (native, and release carts) and passes its cart smoke,
+  art, version and prompt checks, and its cart has no missing program state on GL or WebGPU through romdev with a preset
+  switch in every run. The flash sweep passes every entry on GL and WebGPU, every control failing as it must. Ember
+  Throne's journey gate, the hair and garment check for all five figures, the motion check, the grass walk (flicker
+  excess 4.01) and Destructo's water gate pass on GL and WebGPU.
+
 ## 0.65.3
 
 - **Ember Throne**: the sword trail now stays on the blade. It used to be placed before the swing's pose was
