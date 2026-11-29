@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.68.0
+
+- **Every game** moves to cartwheel-engine 0.92.0 (three.c 0.187.26 as before). The engine's debug channel gains
+  `screen`, which says where nodes are on the picture (a 3D node's meshes as a box through its view's camera, a
+  control's rectangle, a 2D node's point) in drawable and canvas pixels, per view in split screen, and `screen watch`,
+  which boxes up to 16 nodes at the end of every frame into the debug field screen.box, for overlays that follow things
+  in a recording. Nothing else in the engine changed, so every program table is unchanged (the build's table check
+  passes).
+- **Tests**: checks run for this engine move. Every game builds and passes its cart smoke, art, version and prompt
+  checks, and its cart has no missing program state on GL or WebGPU through romdev. In Ember Throne the hero (node
+  Rig0), running through the raiders' meadow with the sun's shadows off, is boxed by `screen watch` at four points on
+  GL and WebGPU: the box holds 94 to 98% of the pixels that hiding the hero changes; a raider's box and the hero's own
+  box moved aside hold under 1% of them.
+
 ## 0.67.1
 
 - **Detexto** has a new logo in its own ASCII look: the name drawn in Fira Mono characters by the ASCII renderer's cell
