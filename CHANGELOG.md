@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.68.1
+
+- **Every game** moves to cartwheel-engine 0.93.0 (three.c 0.187.26 as before). The engine's water reflection no
+  longer flickers on a steep swell or a calm day: a pixel's read moves toward the reflection's horizon at the full rate
+  near the line and eases further out, never reads over the horizon, and the mirror height follows the water where the
+  view looks instead of jumping from frame to frame. A water surface with no ripple grid is lit instead of drawn black.
+  On GL a texture whose colour space a game sets after the load now draws in that colour space, as on WebGPU. The
+  program tables of the four games that draw water (beatsync, destructo, detexto and Ember Throne) are generated again
+  for the new water shaders, one at a time; the other tables are unchanged.
+- **Every game** draws as before on GL: at the same seed and frame (each game's title at frame 300 and a stretch of
+  play), every picture from 0.68.0 and 0.68.1 matches bit for bit on GL: no view checked changes with the GL texture fix.
+- **Tests**: checks run for this engine move. Every game builds (native, and release carts) and passes its cart smoke,
+  art, version and prompt checks, and its cart has no missing program state on GL or WebGPU through romdev with a
+  preset switch in every run. The whole flash sweep passes on GL and WebGPU, every control failing as it must, the water
+  games' entries (beatsync-hard, destructo-play, destructo-auto, detexto-collapse, emberthrone-journey) among them.
+  Destructo's water gate and Ember Throne's journey gate pass on GL and WebGPU. A cart loaded as a player's host loads
+  it (no seed, the warm-up spread under the loading screen) shows its first frame between 120 and 240 frames in
+  destructo and detexto, as with 0.68.0, so their survey runs 600 frames.
+
 ## 0.68.0
 
 - **Every game** moves to cartwheel-engine 0.92.0 (three.c 0.187.26 as before). The engine's debug channel gains
