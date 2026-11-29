@@ -62,7 +62,8 @@ jobs:
           [ "${GITHUB_EVENT_NAME}" = pull_request ] || export RELEASE=1
           [ -n "$GAMES" ] || { echo "no games yet"; exit 0; }
           TARGETS=cart-wgpu scripts/build.sh $GAMES $(for g in $AUTO_GAMES; do echo ${g}_auto; done)
-      # every release cart carries its launcher art (games/<game>/art, project.cwproj art/description/author)
+      # every release cart carries its launcher art (games/<game>/art, project.cwproj art/description/author),
+      # held to wasmcart's art rules and the engine's check-art (sizes: a logo 1280 wide or 720 tall), with controls
       - name: Cart art
         if: env.GAMES != ''
         run: node tests/cart-art.mjs $GAMES

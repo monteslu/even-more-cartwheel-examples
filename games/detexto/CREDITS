@@ -9,8 +9,9 @@ audio is shipped. The landmarks' shapes below are the exception.
   listed in the engine's NOTICE): node <engine>/tools/fx/bake-flipbooks.mjs games/detexto/assets/fx
 - The explosion kit's particle settings follow hordeshooter's in more-cartwheel-examples (MIT, the same author).
 
-The launcher art (art/) is made from the game's own frames by tools/make-art.sh; its logo is set in Fira Sans Bold
-(SIL Open Font License 1.1, from cartwheel-engine's samples/ui_assets/fonts).
+The launcher art (art/) is made from the game's own frames by tools/make-art.sh; its logo (tools/make-logo.mjs) is the
+name set in Fira Sans Bold (SIL Open Font License 1.1, from cartwheel-engine's samples/ui_assets/fonts) and drawn in
+Fira Mono characters (SIL Open Font License 1.1, assets/fonts) by the ASCII look's cell rule.
 
 Landmark shapes (src/lm_data.c). Some landmarks are laid from openly licensed 3D models: tools/voxelize.mjs turns
 each model into the cells the game builds in bricks (tools/landmark-models.json holds the settings; the models

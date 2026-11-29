@@ -1,7 +1,8 @@
 [
   {
     "name": "beatsync-song",
-    "note": "The autopilot plays Test Groove on Hard to the results: every note Perfect, the same state on GL and WebGPU (romdev), a real picture, the text floor, no missing program state. The control stops the same run at frame 3000, while the song still plays.",
+    "note": "The autopilot plays Test Groove on Hard to the results: every note Perfect, the same state on GL and WebGPU (romdev), a real picture, the text floor, no missing program state. The control stops the same run at frame 3000, while the song still plays. cw.pass_builds is left out of the WebGPU-vs-GL state (glOnlyFields): the engine counts each backend's own work there (GL: pass programs compiled; WebGPU: the programs and the render pipelines made for them, cartwheel/pipeline.h), so the same run reads 36 on GL and 62 on WebGPU; each backend's run and control still compare it.",
+    "glOnlyFields": ["cw.pass_builds"],
     "app": "beatsync_auto",
     "frames": 3400,
     "hosts": ["romdev"],
@@ -11,7 +12,8 @@
   },
   {
     "name": "beatsync-menus",
-    "note": "The menus from pad 0 (beatsync-menus.json): south on Play opens the join screen, Start plays alone and opens the song select, south picks the song, south plays it at the difficulty shown (Easy, three lanes). The control is the same presses without the last (beatsync-menus-no-start.json), which stays on the difficulty.",
+    "note": "The menus from pad 0 (beatsync-menus.json): south on Play opens the join screen, Start plays alone and opens the song select, south picks the song, south plays it at the difficulty shown (Easy, three lanes). The control is the same presses without the last (beatsync-menus-no-start.json), which stays on the difficulty. cw.pass_builds is left out of the WebGPU-vs-GL state, as in beatsync-song.",
+    "glOnlyFields": ["cw.pass_builds"],
     "app": "beatsync",
     "frames": 340,
     "input": "beatsync-menus.json",

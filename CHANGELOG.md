@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.67.1
+
+- **Detexto** has a new logo in its own ASCII look: the name drawn in Fira Mono characters by the ASCII renderer's cell
+  rule (ramp characters inside the letters, line and corner characters along their edges), in the neon hues of the
+  game's stone, steel and target blocks, with the pass's glow on a transparent background. It is 2266 x 489, where the
+  old one was 1140 x 333, under the art rules' minimum of 1280 wide or 720 tall. The cover and title screen carry it.
+  games/detexto/tools/make-logo.mjs makes it; make-art.sh runs it.
+- **Tests**: tests/cart-art.mjs (what CI runs) holds every cart to cartwheel-engine's check-art as well as wasmcart's
+  art rules. It passed the small logo because wasmcart's rules check a logo's shape and transparency but not its size;
+  a new control (a cart with a 1140 x 333 logo) must fail. The beatsync-song and beatsync-menus gates leave
+  cw.pass_builds out of the WebGPU-vs-GL state comparison: the engine counts each backend's own work there (pass
+  programs on GL; programs and their render pipelines on WebGPU), so the same run reads 36 on GL and 62 on WebGPU. Each
+  backend still compares it with its own control, and the WebGPU control still fails against GL.
+
 ## 0.67.0
 
 - **Every game** moves to cartwheel-engine 0.91.0 (three.c 0.187.26 as before). At High the engine's water draws the

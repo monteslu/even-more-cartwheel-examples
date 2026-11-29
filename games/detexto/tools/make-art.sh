@@ -2,21 +2,18 @@
 # The launcher art (art/) from the game's own frames. Takes the frames through romdev (tests/detexto-art-shots.mjs):
 # play frames with the HUD (four landmarks mid-collapse), and key frames without it
 # at 3840x2160, then crops and composites them with ImageMagick. The frames are in the default look, one bit a pixel:
-# they are scaled by sampling (every pixel kept black or white, never averaged to grey). The logo is the title set in
-# Fira Mono (SIL Open Font License, the font of the ASCII look), white with a black edge and a soft white glow.
-#   games/detexto/tools/make-art.sh
+# they are scaled by sampling (every pixel kept black or white, never averaged to grey). The logo is drawn in the ASCII
+# look by tools/make-logo.mjs: the name set in Fira Sans Bold, drawn in Fira Mono characters by the ASCII renderer's
+# cell rule, in the materials' neon hues with the pass's glow, on a transparent background.
+#   games/detexto/tools/make-art.sh            (ART_SHOTS=0: use the frames already in out/gate/art)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="$ROOT/out/gate/art"; ART="$ROOT/games/detexto/art"
-FONT="$ROOT/games/detexto/assets/fonts/FiraMono-Regular.ttf"
 mkdir -p "$OUT" "$ART"
-node "$ROOT/tests/detexto-art-shots.mjs" "$OUT"
-convert -size 1700x460 xc:none -font "$FONT" -pointsize 240 -gravity center \
-  \( +clone -fill '#ffffff' -annotate +0+0 'DETEXTO' -blur 0x22 \) -composite \
-  -stroke '#000000' -strokewidth 10 -fill none -annotate +0+0 'DETEXTO' \
-  -stroke none -fill '#ffffff' -annotate +0+0 'DETEXTO' -trim +repage "$ART/logo.png"
+[ "${ART_SHOTS:-1}" = 0 ] || node "$ROOT/tests/detexto-art-shots.mjs" "$OUT"
+node "$ROOT/games/detexto/tools/make-logo.mjs" "$ART/logo.png"
 for i in 0 1 2 3; do convert "$OUT/play-$i.png" -sample 1920x1080! -quality 92 "$ART/shot-$((i + 1)).jpg"; done
-convert "$OUT/key-0.png" -gravity center -crop 1440x2160+0+0 +repage -sample 1200x1800! -quality 92 "$ART/cover.jpg"
+convert "$OUT/key-0.png" -gravity center -crop 1440x2160+0+0 +repage -sample 1200x1800! -type TrueColor -quality 92 "$ART/cover.jpg" # colour, so the logo laid over it keeps its hues
 "$ROOT/scripts/cover-name.sh" "$ART/cover.jpg" "$ART/logo.png" # the name across the top
 convert "$OUT/key-1.png" -sample 1920x1080! -quality 92 "$ART/background.jpg"
 convert "$OUT/key-2.png" -sample 1920x1080! -brightness-contrast -20x-5 -fill "rgba(0,0,0,0.6)" -draw "rectangle 0,380 1920,700" \( "$ART/logo.png" -resize 1500x \) -gravity center -composite -quality 90 "$ART/title.jpg"
