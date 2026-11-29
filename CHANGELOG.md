@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.67.0
+
+- **Every game** moves to cartwheel-engine 0.91.0 (three.c 0.187.26 as before). At High the engine's water draws the
+  meshes that cross its surface (a post, a reed, a hull, a rider's legs) into the refraction at the view's own size, so
+  their outline under the line stays sharp instead of stepping. The program tables of the four games that draw water
+  (beatsync, destructo, detexto and Ember Throne) are generated again for the new water shaders, one at a time; the
+  other tables are unchanged.
+- **Ember Throne**: at the marsh temple the posts standing in the water keep their thin outline under the surface
+  (0.04 % of the picture changes, all of it there, the same on GL and WebGPU). At the same seed every other frame
+  checked is the same as on 0.66.0: bit for bit on WebGPU, and within 1 of 255 on GL (the title sky). Beatsync's sea,
+  the Hoover Dam's lake in destructo and detexto and every other scene checked draw bit for bit as before.
+- **Tests**: checks run for this engine move. Every game builds (native, and release carts) and passes its cart smoke,
+  art, version and prompt checks, and its cart has no missing program state on GL or WebGPU through romdev with a
+  preset switch in every run. The flash sweep's entries for the water games (beatsync-hard, destructo-play,
+  destructo-auto, detexto-collapse, emberthrone-journey) pass on GL and WebGPU, destructo-auto-control failing as it
+  must. Destructo's water gate passes on GL and, now that the engine's gate runner runs tool gates on the WebGPU axis,
+  on WebGPU too; Ember Throne's journey gate passes on GL and WebGPU.
+
 ## 0.66.0
 
 - **Every game** moves to cartwheel-engine 0.90.0 (three.c 0.187.26). The engine's water gains collars where things
