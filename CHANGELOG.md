@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.71.1
+
+- **Tests**: the cart smoke test runs Ember Throne's cart 150 frames (as beatsync's). With its program table at 696
+  states its shader warm-up under the loading bar outlasts 60 frames on lavapipe, so the shot was of the loading bar
+  (40 colours) and the check failed although the cart runs; at 150 frames the shot is of the game (about 310,000
+  colours).
+
 ## 0.71.0
 
 - **Ember Throne**: real rocks. The boulders and every scattered stone are a photo-scanned weathered boulder, and the
