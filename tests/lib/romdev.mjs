@@ -123,9 +123,12 @@ export async function openCart(app, { gpu = 'gl', seed = 1, tag = '', load = {} 
 }
 
 // One check of the check cart (games/destructo/tools/checkcart.c): `check run <tool> args...` on a fresh host, then
-// frame ranges of 300 with the state read between them (a few seconds of wall clock apart: the check runs on the
-// cart's job pool, not in its frames), then its output in 64 KiB pieces. Returns { status, ms, threads, text, rows }:
-// rows are its JSON lines.
+// one request a look: a range of 300 frames that reads the check's debug fields (check.state, .status, .ms, .threads,
+// .bytes) in the same call and ends the frame the check is done (stopWhen), with the wall clock waited between looks
+// (the check runs on the cart's job pool, not in its frames, so spinning frames would only take a core from it; the
+// wait grows with the run, a tenth of the time so far, at most a minute, so a long check costs tens of requests, not
+// thousands). Then its output in 64 KiB pieces. Returns { status, ms, threads, text, rows }: rows are its JSON lines.
+// log, when given, gets { state, status, bytes, ms, threads } at every look (as `check status` answers).
 export async function runCheck(tool, args = [], { gpu = 'gl', timeoutMin = 240, log = null } = {}) {
   const h = await openCart('destructo_check', { gpu, tag: `check-${tool}` });
   try {
@@ -133,14 +136,17 @@ export async function runCheck(tool, args = [], { gpu = 'gl', timeoutMin = 240, 
     const started = await h.command(['check', 'run', tool, ...args.map(String)].map(quote).join(' '));
     if (!started || !started.started) throw new Error(`check run ${tool}: ${JSON.stringify(started)}`);
     const t0 = Date.now();
+    const FIELDS = ['check.state', 'check.status', 'check.bytes', 'check.ms', 'check.threads'];
     let st;
     for (;;) {
-      await h.step(300);
-      st = await h.command('check status');
+      const r = await call('frame', { op: 'step', frames: 300, fields: FIELDS, stopWhen: { field: 'check.state', equals: 2 } }, h.session, { timeoutMs: 600000 + 300 * 3000 });
+      if (!r || !r.fields) throw new Error('romdev returned no fields with the frame step (romdev 0.155.0 or later)');
+      const f = r.fields;
+      st = { state: f['check.state'], status: f['check.status'], bytes: f['check.bytes'], ms: f['check.ms'], threads: f['check.threads'] };
       if (st.state === 2) break;
       if (Date.now() - t0 > timeoutMin * 60000) throw new Error(`check ${tool} ${args.join(' ')}: still running after ${timeoutMin} minutes`);
       if (log) log(st);
-      await sleep(Math.min(4000, 250 + (Date.now() - t0) / 10));
+      await sleep(Math.min(60000, 250 + (Date.now() - t0) / 10));
     }
     let text = '';
     for (let from = 0; ;) {
