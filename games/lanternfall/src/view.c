@@ -1,7 +1,8 @@
 /* lanternfall: drawing the world (view.h). Canvas layers, back to front:
  *   sky          a bright hazy gradient, then three parallax depths of the region's own shapes (screen space, unlit)
  *   drop         a hole through a floor falls away into the dark: dusk, mist, hanging roots (unlit)
- *   wall         the room's back wall (lit: the lamps and the hero's lantern shade its relief)
+ *   wall         the room's back wall (lit: the lamps and the hero's lantern shade its relief), and a cave's shade
+ *                under every rock ceiling (the depths behind recede under the rock)
  *   tiles        rock, its bright walkable lip, ledges, thorns, props, lamps (lit, normal-mapped)
  *   actors       the hero (a skeleton of shapes, animated in code), enemies, wardens (lit)
  *   fx           glows, particles, shots, the lantern's halo (additive, unlit)
@@ -323,6 +324,12 @@ static void draw_sky(const sim *s, float t, int region) {
   }
 }
 
+/* the hazy depth's colour (draw_sky's gradient at the bottom, before the accent): the air the rock's edges sit in */
+static cw_color sky_haze(int region) {
+  static const int8_t EXPO[NREGIONS] = { [R_FORGE] = 34, [R_CLOCK] = 10, [R_ROOTWAY] = 4, [R_FROST] = -4, [R_SKY] = -8, [R_GATE] = 16, [R_GLASS] = -8 };
+  return toluma(mixc(hexc(REGIONS[region].sky, 1), comp_accent(region), 0.2f), VAL(V_HAZE + EXPO[region] - 40));
+}
+
 /* ── tiles ── */
 static bool open_tile(int t) { return !t_solid(t); }
 
@@ -495,6 +502,10 @@ static void keep(int x, int y, int bit) {
   int kx = x - kx0, ky = y - ky0;
   if (kx >= 0 && ky >= 0 && kx < SW && ky < SH) keep_sq[ky][kx] |= (uint8_t)bit;
 }
+static bool keep_has(int x, int y, int bit) {
+  int kx = x - kx0, ky = y - ky0;
+  return kx >= 0 && ky >= 0 && kx < SW && ky < SH && (keep_sq[ky][kx] & bit);
+}
 static void wedge_piece(const sim *s, int tx, int ty, float xa, float ya, float k, cw_color body) {
   { /* a side of this tile the wedge covers whole: the rock tile beyond it runs on into the wedge, no bevel between */
     float la = ya + ((float)tx - xa) * k, lb = ya + ((float)tx + 1 - xa) * k, lo = fminf(la, lb);
@@ -524,6 +535,221 @@ static void wedge_piece(const sim *s, int tx, int ty, float xa, float ya, float 
   for (int i = 0; i < n; i++) c[i] = corner_colour(body, (int)lroundf(p[i].x), (int)lroundf(p[i].y));
   rock_poly(tile_region(s, tx, ty), tx, ty, 0, p, c, n);
 }
+/* ── the rock's undersides (an overhang's flat bottom, a wedge's sloping face): an organic edge ──
+ * Each underside is a list of segments the rock lies above. Along each, a skirt of rock hangs a little below the edge
+ * (chipped, a slow undulation, a bulge on a wedge's face, small stalactites where the air below has room), textured as
+ * the rock's own interior and fading in over the tile's edge, so no long straight line or flat band is left; then the
+ * edge is shaded: a thin dark rim, a soft band of the air's haze and bounce light just inside it, a feather of a pixel
+ * or two outward (no hard cut against the sky). Behind it the backdrop under a ceiling falls into a cave's shade
+ * (draw_cave_shade, the wall layer: the trees and towers far behind recede under the rock). Only drawing: the skirt at most
+ * under half a tile below the tiles, a drip under a tile, and the tiles are what the bodies collide with. */
+typedef struct under_seg { float xa, ya, xb, yb, top; int region; uint8_t taper_a, taper_b, wedge; } under_seg;
+enum { MAX_UNDER = 640 };
+static under_seg UND[MAX_UNDER];
+static int nund;
+static void under_add(float xa, float ya, float xb, float yb, float top, int region, bool ta, bool tb, bool wedge) {
+  if (nund < MAX_UNDER) UND[nund++] = (under_seg){ xa, ya, xb, yb, top, region, ta, tb, wedge };
+}
+/* how far the skirt hangs below the edge at world point (x, y): chips over a slow undulation, a bulge on a wedge */
+static float under_drop(float x, float y, float s, bool wedge) {
+  float g = grain(x * 0.8f + 3.1f, y * 0.8f);
+  float d = 0.03f + 0.24f * g * g + 0.1f * grain(x * 2.6f + 11.0f, y * 2.6f) + 0.05f * grain(x * 7.1f + 5.0f, y * 7.1f);
+  if (wedge) d += 0.22f * 4 * s * (1 - s) * (0.4f + grain(x * 0.37f, y * 0.37f + 9));
+  return d > 0.45f ? 0.45f : d;
+}
+static float smooth01(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+/* a convex polygon of the rock's interior art whose texture comes from uvp (points inside the rock), clamped to one tile */
+static void rock_poly_uv(int region, const cw_vec2 *p, const cw_vec2 *uvp, const cw_color *c, int n) {
+  rock_batch *b = batch_of(region);
+  if (!b || b->nv + n > RB_V || b->ni + (n - 2) * 3 > RB_I) return;
+  float mx = 0, my = 0;
+  for (int k = 0; k < n; k++) mx += uvp[k].x, my += uvp[k].y;
+  int tx = (int)floorf(mx / (float)n), ty = (int)floorf(my / (float)n);
+  const float AT = (float)(TILE_PX * 8), S = (float)TILE_PX - 1.0f;
+  float ox = (float)((tx & 1) * TILE_PX * 4) + 0.5f, oy = (float)((ty & 1) * TILE_PX * 4) + 0.5f;
+  for (int k = 0; k < n; k++) {
+    float u = uvp[k].x - (float)tx, v = uvp[k].y - (float)ty;
+    u = u < 0 ? 0 : u > 1 ? 1 : u, v = v < 0 ? 0 : v > 1 ? 1 : v;
+    b->v[b->nv + k] = (cw_vertex2d){ p[k], { (ox + u * S) / AT, (oy + v * S) / AT }, c[k] };
+  }
+  for (int k = 1; k + 1 < n; k++) b->i[b->ni++] = (uint32_t)b->nv, b->i[b->ni++] = (uint32_t)(b->nv + k), b->i[b->ni++] = (uint32_t)(b->nv + k + 1);
+  b->nv += n;
+  VS.sprites++;
+}
+/* the rock above (x, y) going up: how many tiles thick (to 3), from row `top` (the segment's rock row below it is wedge) */
+static float under_thick(const sim *s, float x, float y, float top) {
+  int tx = (int)floorf(x), n = 0;
+  while (n < 3 && rock_at(s, tx, (int)top - 1 - n)) n++;
+  return (y - top) + (float)n;
+}
+/* the open air below (x, y) going down, in tiles (to 3) */
+static float under_air(const sim *s, float x, float y) {
+  int tx = (int)floorf(x), ty = (int)floorf(y + 0.01f), n = 0;
+  while (n < 3 && !rock_at(s, tx, ty + n) && !(w_in(tx, ty + n) && t_solid(s->t[ty + n][tx]))) n++;
+  return (float)n - (y - floorf(y + 0.01f));
+}
+enum { UN = 64 }; /* (most sample points along one segment) */
+typedef struct under_pts { int n; float x[UN + 1], y[UN + 1], d[UN + 1], in[UN + 1], tp[UN + 1]; } under_pts;
+static void under_sample(const sim *s, const under_seg *g, under_pts *o) {
+  float len = sqrtf((g->xb - g->xa) * (g->xb - g->xa) + (g->yb - g->ya) * (g->yb - g->ya));
+  int n = (int)ceilf(len / 0.125f);
+  n = n < 2 ? 2 : n > UN ? UN : n;
+  o->n = n;
+  for (int i = 0; i <= n; i++) {
+    float t = (float)i / (float)n, x = g->xa + (g->xb - g->xa) * t, y = g->ya + (g->yb - g->ya) * t;
+    float tp = 1; /* a free end (the rock turns up round a rounded corner): the skirt and its cover taper away */
+    if (g->taper_a) tp = fminf(tp, smooth01((x - g->xa) / 0.5f));
+    if (g->taper_b) tp = fminf(tp, smooth01((g->xb - x) / 0.5f));
+    float air = under_air(s, x, y);
+    float d = under_drop(x, y, t, g->wedge) * tp;
+    d = fminf(d, fmaxf(0, air * 0.3f)); /* (a low gap keeps its height) */
+    o->x[i] = x, o->y[i] = y, o->d[i] = d, o->in[i] = 0.16f * tp, o->tp[i] = tp;
+  }
+}
+static void draw_under_skirts(const sim *s) {
+  for (int k = 0; k < nund; k++) {
+    const under_seg *g = &UND[k];
+    under_pts P;
+    under_sample(s, g, &P);
+    cw_color body = rock_body(g->region, T_SOLID);
+    for (int i = 0; i < P.n; i++) {
+      if (P.d[i] + P.in[i] + P.d[i + 1] + P.in[i + 1] < 0.01f) continue;
+      /* two rows: a feather above (the art shifted half a tile up fades in over the tile's own), the skirt below */
+      for (int row = 0; row < 2; row++) {
+        float ta = row ? -P.in[i] : -P.in[i] - 0.16f, tb = row ? -P.in[i + 1] : -P.in[i + 1] - 0.16f;
+        float ba = row ? P.d[i] : -P.in[i], bb = row ? P.d[i + 1] : -P.in[i + 1];
+        cw_vec2 p[4] = { { P.x[i], P.y[i] + ta }, { P.x[i + 1], P.y[i + 1] + tb }, { P.x[i + 1], P.y[i + 1] + bb }, { P.x[i], P.y[i] + ba } };
+        cw_vec2 u[4];
+        cw_color c[4];
+        for (int j = 0; j < 4; j++) {
+          u[j] = (cw_vec2){ p[j].x, p[j].y - 0.5f };
+          c[j] = corner_colour(body, (int)lroundf(p[j].x), (int)lroundf(p[j].y - 0.1f));
+        }
+        if (!row) c[0].a = c[1].a = 0;
+        rock_poly_uv(g->region, p, u, c, 4);
+      }
+    }
+    /* stalactites: a few short drips of rock where the air below has room */
+    float len = fabsf(g->xb - g->xa);
+    for (int j = 0; j < (int)(len * 2.0f); j++) {
+      float x = fminf(g->xa, g->xb) + ((float)j + 0.5f) * 0.5f;
+      uint32_t h = fhash((uint32_t)(x * 2.0f) * 2654435761u, (uint32_t)(g->ya * 8.0f) + 977u);
+      if ((h % 100u) >= 18u) continue;
+      x += ((float)((h >> 8) & 255) / 255.0f - 0.5f) * 0.3f;
+      float t = (x - g->xa) / (g->xb - g->xa);
+      if (t < 0.12f || t > 0.88f) continue;
+      float y = g->ya + (g->yb - g->ya) * t;
+      if (under_air(s, x, y) < 2.0f) continue;
+      float d = under_drop(x, y, t, g->wedge), w = 0.1f + 0.1f * (float)((h >> 16) & 255) / 255.0f, l = 0.14f + 0.22f * (float)((h >> 24) & 255) / 255.0f;
+      float lean = ((float)((h >> 4) & 15) / 15.0f - 0.5f) * 0.12f;
+      /* a drip: wide at the root, a rounded shoulder, a blunt tip */
+      cw_vec2 p[5] = { { x - w, y + d - 0.06f }, { x + w, y + d - 0.06f }, { x + w * 0.45f + lean * 0.5f, y + d + l * 0.55f }, { x + lean, y + d + l }, { x - w * 0.4f + lean * 0.5f, y + d + l * 0.6f } };
+      cw_vec2 u[5];
+      cw_color c[5];
+      for (int q = 0; q < 5; q++) u[q] = (cw_vec2){ p[q].x, p[q].y - 0.9f }, c[q] = scalec(corner_colour(body, (int)lroundf(x), (int)lroundf(y)), q == 3 ? 0.88f : 1);
+      rock_poly_uv(g->region, p, u, c, 5);
+    }
+  }
+}
+/* a strip along the sample points between depths ya (above: into the rock, negative) and yb, colours ca to cb */
+static void under_band(const under_pts *P, const float *ya, const float *yb, cw_color ca, cw_color cb) {
+  static cw_vertex2d v[(UN + 1) * 2];
+  static uint32_t idx[UN * 6];
+  for (int i = 0; i <= P->n; i++) {
+    v[i * 2] = (cw_vertex2d){ { P->x[i], P->y[i] + ya[i] }, { 0, 0 }, (cw_color){ ca.r, ca.g, ca.b, ca.a * P->tp[i] } };
+    v[i * 2 + 1] = (cw_vertex2d){ { P->x[i], P->y[i] + yb[i] }, { 0, 0 }, (cw_color){ cb.r, cb.g, cb.b, cb.a * P->tp[i] } };
+  }
+  for (int i = 0; i < P->n; i++) {
+    uint32_t b = (uint32_t)i * 2, q[6] = { b, b + 2, b + 3, b, b + 3, b + 1 };
+    memcpy(idx + i * 6, q, sizeof q);
+  }
+  cw_r2d_triangles((cw_texture){ 0 }, v, (P->n + 1) * 2, idx, P->n * 6);
+}
+static cw_color sky_haze(int region);
+static void draw_under_shading(const sim *s) {
+  for (int k = 0; k < nund; k++) {
+    const under_seg *g = &UND[k];
+    under_pts P;
+    under_sample(s, g, &P);
+    cw_color body = rock_body(g->region, T_SOLID), haze = sky_haze(g->region);
+    float A[UN + 1], B[UN + 1];
+    float thick = 9;
+    for (int i = 0; i <= P.n; i++) thick = fminf(thick, under_thick(s, P.x[i], P.y[i], g->top));
+    /* the air's haze and its bounce light just inside the edge: the rock sits in the same air as the trees */
+    float hb = fminf(0.42f, thick - 0.2f);
+    if (hb > 0.1f) {
+      for (int i = 0; i <= P.n; i++) A[i] = P.d[i] - hb, B[i] = P.d[i] - 0.03f;
+      cw_color h0 = haze, h1 = haze;
+      h0.a = 0, h1.a = 0.17f;
+      under_band(&P, A, B, h0, h1);
+    }
+    /* a thin dark rim on the edge, then a feather of a pixel or two outward (no hard cut against the sky) */
+    for (int i = 0; i <= P.n; i++) A[i] = P.d[i] - 0.06f, B[i] = P.d[i];
+    cw_color r0 = scalec(body, 0.5f), r1 = r0;
+    r0.a = 0, r1.a = 0.55f;
+    under_band(&P, A, B, r0, r1);
+    for (int i = 0; i <= P.n; i++) A[i] = P.d[i], B[i] = P.d[i] + 0.04f;
+    cw_color f0 = scalec(body, 0.6f), f1 = f0;
+    f0.a = 0.6f, f1.a = 0;
+    under_band(&P, A, B, f0, f1);
+  }
+}
+/* the backdrop under a rock ceiling falls into a cave's shade (the wall layer, behind the playfield) */
+/* (a grid at half a tile: each point's shade from how near the rock above it is, blurred sideways and down, so a
+ * shaft of sky or a ledge's end leaves no hard upright edge) */
+static void draw_cave_shade(const sim *s, float x0, float y0, float x1, float y1, int region) {
+  enum { GX = 90, GY = 56 };
+  static float val[GY][GX], tmp[GY][GX];
+  static cw_vertex2d v[GX * GY];
+  static uint32_t idx[(GX - 1) * (GY - 1) * 6];
+  float gx0 = floorf(x0) - 2, gy0 = floorf(y0) - 1;
+  int nx = (int)((x1 + 2 - gx0) * 2) + 1, ny = (int)((y1 + 1 - gy0) * 2) + 1;
+  nx = nx > GX ? GX : nx, ny = ny > GY ? GY : ny;
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      float wx = gx0 + (float)i * 0.5f, wy = gy0 + (float)j * 0.5f;
+      int tx = (int)floorf(wx), ty = (int)floorf(wy);
+      float sh = 1;
+      if (!rock_at(s, tx, ty)) {
+        int k = 1;
+        while (k <= 4 && !rock_at(s, tx, ty - k)) k++;
+        float dy = wy - (float)(ty - k + 1);
+        float f = 1 - dy / 3.2f;
+        sh = k > 4 || f <= 0 ? 0 : f * f;
+      }
+      val[j][i] = sh;
+    }
+  for (int pass = 0; pass < 2; pass++) { /* sideways, 1.5 tiles each way, twice; then a little down */
+    for (int j = 0; j < ny; j++)
+      for (int i = 0; i < nx; i++) {
+        float a = 0;
+        int n = 0;
+        for (int d = -3; d <= 3; d++)
+          if (i + d >= 0 && i + d < nx) a += val[j][i + d], n++;
+        tmp[j][i] = a / (float)n;
+      }
+    for (int j = 0; j < ny; j++)
+      for (int i = 0; i < nx; i++) val[j][i] = (tmp[j][i] + (j ? tmp[j - 1][i] : tmp[j][i])) * 0.5f;
+  }
+  cw_color c = toluma(hexc(REGIONS[region].near, 1), 0.05f);
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      cw_color cc = c;
+      cc.a = 0.5f * val[j][i];
+      v[j * nx + i] = (cw_vertex2d){ { gx0 + (float)i * 0.5f, gy0 + (float)j * 0.5f }, { 0, 0 }, cc };
+    }
+  int ni = 0;
+  for (int j = 0; j + 1 < ny; j++)
+    for (int i = 0; i + 1 < nx; i++) {
+      uint32_t a = (uint32_t)(j * nx + i), b = a + 1, d = a + (uint32_t)nx, e = d + 1;
+      if (val[j][i] + val[j][i + 1] + val[j + 1][i] + val[j + 1][i + 1] < 0.01f) continue;
+      uint32_t q[6] = { a, b, e, a, e, d };
+      memcpy(idx + ni, q, sizeof q);
+      ni += 6;
+    }
+  if (ni) cw_r2d_triangles((cw_texture){ 0 }, v, nx * ny, idx, ni);
+}
+
 /* a dark rim along a wedge's face, as the tiles' bevels darken their edges */
 static void wedge_rim(cw_vec2 a, cw_vec2 b, float nx, float ny, cw_color body) {
   cw_color e = scalec(body, 0.5f), i = e;
@@ -552,7 +778,7 @@ static void fillet(const sim *s, int tx, int ty, int cx, int cy, cw_color body) 
 enum { Z_ROCK, Z_DECAL, Z_SUPPORT, Z_TRIM, Z_PROP, Z_THINGS }; /* the tiles layer's bands (draw_tiles, view_draw) */
 static void draw_tiles(const sim *s, float x0, float y0, float x1, float y1, float t) {
   int tx0 = (int)floorf(x0) - 1, ty0 = (int)floorf(y0) - 1, tx1 = (int)ceilf(x1) + 1, ty1 = (int)ceilf(y1) + 1;
-  nrb = 0;
+  nrb = 0, nund = 0;
   rock_region = s->room >= 0 ? s->w->rooms[s->room].region : 0;
   /* shaping under overhangs first: it says which tips must keep a square corner where a wedge meets them */
   for (int y = 0; y < SH; y++) memset(keep_sq[y], 0, SW);
@@ -594,7 +820,9 @@ static void draw_tiles(const sim *s, float x0, float y0, float x1, float y1, flo
           float ex = pb.x - pa.x, ey = pb.y - pa.y, el = sqrtf(ex * ex + ey * ey);
           float nx = side == 0 ? ey / el : -ey / el, ny = side == 0 ? -ex / el : ex / el; /* (into the rock) */
           if (ny > 0) nx = -nx, ny = -ny;
-          wedge_rim(pa, pb, nx, ny, body);
+          if (perf_off("under")) wedge_rim(pa, pb, nx, ny, body);
+          else under_add(pa.x, pa.y, pb.x, pb.y, (float)y, tile_region(s, a < 0 ? 0 : a, y - 1 < 0 ? 0 : y - 1), false, false, true);
+          (void)nx;
           if (side == 0) rf = false; else lf = false;
         }
         if (lf && empty_at(s, a, y)) fillet(s, a, y, a, y, body);
@@ -617,6 +845,26 @@ static void draw_tiles(const sim *s, float x0, float y0, float x1, float y1, flo
       for (int k = 0; k < 4; k++) c[k] = corner_colour(body, (int)p[k].x, (int)p[k].y);
       rock_poly(region, x, y, mask, p, c, 4);
     }
+  /* the flat undersides the wedges left: runs of rock over open air, each end tapering where the rock turns up round a
+   * rounded corner (and running on where a wedge or a wall carries it) */
+  if (!perf_off("under")) {
+    for (int y = ty0; y <= ty1 + 1; y++)
+      for (int x = tx0 - 6; x <= tx1 + 6;) {
+        int kx = x - kx0, ky = y - 1 - ky0;
+        bool kept = kx >= 0 && ky >= 0 && kx < SW && ky < SH && (keep_sq[ky][kx] & 4);
+        if (!w_in(x, y) || rock_at(s, x, y) || !rock_at(s, x, y - 1) || kept) { x++; continue; }
+        int a = x, b = x;
+        for (;;) {
+          int nx = b + 1, nkx = nx - kx0;
+          bool nk = nkx >= 0 && ky >= 0 && nkx < SW && ky < SH && (keep_sq[ky][nkx] & 4);
+          if (!w_in(nx, y) || rock_at(s, nx, y) || !rock_at(s, nx, y - 1) || nk || tile_region(s, nx, y - 1) != tile_region(s, a, y - 1)) break;
+          b = nx;
+        }
+        x = b + 1;
+        under_add((float)a, (float)y, (float)(b + 1), (float)y, (float)y, tile_region(s, a, y - 1), !rock_at(s, a - 1, y - 1) && !keep_has(a, y - 1, 8), !rock_at(s, b + 1, y - 1) && !keep_has(b, y - 1, 2), false);
+      }
+    draw_under_skirts(s);
+  }
   for (int k = 0; k < nrb; k++)
     if (RBS[k].ni) cw_r2d_triangles(A.rock[RBS[k].region], RBS[k].v, RBS[k].nv, RBS[k].i, RBS[k].ni);
   /* the tiles layer is drawn in bands of z, each band's art from one atlas array, so the sort groups them into few
@@ -633,6 +881,7 @@ static void draw_tiles(const sim *s, float x0, float y0, float x1, float y1, flo
       scenery_decal(region_material(region), (float)x + 0.5f, (float)y + 0.5f, h / 100u, corner_colour(rock_body(region, s->t[y][x]), x, y), rockin[y][x] >= 3 ? 3.6f : 2.0f);
       VS.sprites++;
     }
+  if (nund) draw_under_shading(s); /* the undersides shaded */
   /* what lies on the rock: lips, cracks; ledges, thorns, molten channels (what holds a ledge: the band under it) */
   cw_r2d_set_z(Z_TRIM);
   for (int y = ty0; y <= ty1; y++)
@@ -1841,6 +2090,7 @@ void view_draw(const sim *s, float t) {
       if (rm->y != cy && cy != (int)(y0 / CELL_H)) continue;
       draw_room_wall(s, r, x0, y0, x1, y1);
     }
+  if (!perf_off("under")) draw_cave_shade(s, x0, y0, x1, y1, region); /* (over the back wall, under the rock) */
   cw_r2d_use_layer(L_TILES);
   draw_tiles(s, x0, y0, x1, y1, t);
 #ifdef LANTERNFALL_R2D_V2

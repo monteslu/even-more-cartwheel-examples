@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.68.3
+
+- **Lanternfall**: the rock under an overhang reads as rock in the air of the scene, not a flat cut-out slab. Every
+  underside (a ceiling's flat bottom and the sloping face that smooths a stepped overhang) now hangs a chipped,
+  undulating edge of the rock's own texture a little below the tiles, the sloping faces bulge slightly instead of
+  running ruler straight, and short stalactites hang where the air below has room. The edge is shaded: a thin dark
+  rim, a soft band of the scene's haze and bounce light just inside it, and a feather of a pixel or two outward, so
+  there is no hard cut against the sky.
+- **Lanternfall**: the backdrop under a rock ceiling falls into a cave's shade (a soft gradient on the wall layer,
+  over the room's back wall and under the rock), so the far trees and towers recede under the ceiling instead of
+  reading as an open forest inside the cave.
+- Drawing only: the tiles the bodies collide with, and everything the player stands on or bonks, are unchanged.
+- **Lanternfall**: the launcher art and the README picture are drawn again from the carts.
+
 ## 0.68.2
 
 - **Every game** reads the controller only and binds no keys. Every wasmcart host maps the keyboard to pad 0 with one
