@@ -277,14 +277,14 @@ static void weld_blocks(game *g, int from, int to) {
   cw_phys_filter f = cw_phys_filter_layers(2u);
   for (int i = from; i < to; i++) {
     const block *a = &g->b[i];
-    if (!a->alive) continue;
+    if (!a->alive || a->target >= 0) continue; /* a crystal is never welded in */
     cw_xform3 xa = game_block_xform(g, i);
     cw_qshape3d q = cw_qshape3d_box(xa.p, v3(a->half.x + 0.012f, a->half.y + 0.006f, a->half.z + 0.012f), xa.q);
     cw_shape3d hit[64];
     int n = cw_world3d_overlap(g->w, &q, &f, hit, 64);
     for (int h = 0; h < n; h++) {
       int j = game_block_of_shape(hit[h]);
-      if (j <= i || j >= to || !g->b[j].alive) continue;
+      if (j <= i || j >= to || !g->b[j].alive || g->b[j].target >= 0) continue;
       game_weld(g, i, j);
     }
   }
@@ -318,6 +318,223 @@ static void turn_blocks(game *g, int from, float cx, float cz, float yaw) {
     b->home = x.p;
   }
 }
+/* ── crystals housed in a model: each crystal goes into a pocket inside the landmark's cells (a hollow inside it, or
+ * cells carved out of its mass), near the spot it is given, with the landmark all round it: whichever way a shot comes
+ * at it (16 bearings, from 50 degrees below to straight up) it meets HOUSE_WALL of the landmark's cells first, or the
+ * ground. The crystal is laid before the bricks, so the bricks over a carved pocket stand on it. Reaching one means
+ * breaking the landmark open (bot_exposed, the levels gate's housed check, measures it in the world) ── */
+#define HOUSE_MAX 4
+#define HOUSE_REACH 5.0f /* m: how far from its spot a crystal's pocket may be */
+#define HOUSE_APART 1.0f /* m: two crystals of a model at least this far apart */
+static struct { int n; float x[HOUSE_MAX], z[HOUSE_MAX]; } HS; /* the spots asked for the next model laid (model frame) */
+static bool HS_ok[HOUSE_MAX];                                 /* which of them the last model housed */
+static bool house_old(void) { return opt_on("CRYSTALS_ON_TOP"); } /* the levels gate's control: crystals on top, as they were */
+static void house_ask(const float (*spot)[2], int n, float ox, float oz) {
+  HS.n = 0;
+  memset(HS_ok, 0, sizeof HS_ok);
+  if (house_old()) return;
+  for (int t = 0; t < n && t < HOUSE_MAX; t++) HS.x[HS.n] = spot[t][0] - ox, HS.z[HS.n] = spot[t][1] - oz, HS.n++;
+}
+static inline bool hs_full(const lm_vox *v, int i, int j, int k) {
+  if (i < 0 || k < 0 || i >= v->nx || k >= v->nz || j >= v->ny) return false;
+  if (j < 0) return true; /* the ground */
+  return VXG[((size_t)j * v->nx + i) * v->nz + k] != 0;
+}
+/* how much of the landmark a shot from direction d (unit, m) meets before the pocket centred at c (grid metres):
+ * metres of cells, 99 for the ground, 0 when it is open; the pocket's own cells are not counted */
+static float hs_ray(const lm_vox *v, float cx, float cy, float cz, float dx, float dy, float dz, int i0, int j0, int k0, int n, int m) {
+  float step = 0.5f * fminf(v->cell, v->course), th = 0;
+  for (float s = step; s < 80; s += step) {
+    float x = cx + dx * s, y = cy + dy * s, z = cz + dz * s;
+    int i = (int)floorf(x / v->cell), j = (int)floorf(y / v->course), k = (int)floorf(z / v->cell);
+    if (y < 0) return 99;
+    if (i < 0 || k < 0 || i >= v->nx || k >= v->nz || j >= v->ny) return th;
+    if (i >= i0 && i < i0 + n && j >= j0 && j < j0 + m && k >= k0 && k < k0 + n) continue;
+    if (VXG[((size_t)j * v->nx + i) * v->nz + k]) th += step;
+  }
+  return th;
+}
+static float hs_enclosed(const lm_vox *v, int i0, int j0, int k0, int n, int m, float need) {
+  float cx = (i0 + n * 0.5f) * v->cell, cy = (j0 + m * 0.5f) * v->course, cz = (k0 + n * 0.5f) * v->cell, worst = 99;
+  static const float EL[] = { 1.5708f, 0.6f, 0.3f, 0, -0.3f, -0.6f, -0.87f };
+  for (int e = 0; e < (int)(sizeof EL / sizeof EL[0]); e++) {
+    float se = sinf(EL[e]), ce = cosf(EL[e]);
+    for (int a = 0; a < (e == 0 ? 1 : 16); a++) {
+      float az = a * 0.3926991f;
+      float th = hs_ray(v, cx, cy, cz, ce * cosf(az), se, ce * sinf(az), i0, j0, k0, n, m);
+      if (th < worst) worst = th;
+      if (worst < need) return worst;
+    }
+  }
+  return worst;
+}
+/* the floor a crystal in a hollow tower stands on: the empty cells of course j round (i, k), wall to wall (a flood
+ * that must not reach the grid's edge, at most HS_FLMAX cells); their count (0: open), the wall's value in *val */
+#define HS_FLMAX 3000
+static struct { int i0, j0, k0, n, m; } HS_tk[HOUSE_MAX]; /* the crystals this model holds so far: a floor laid later runs round them, not through them */
+static int HS_ntk;
+static bool hs_in_tk(int i, int j, int k) {
+  for (int q = 0; q < HS_ntk; q++)
+    if (i >= HS_tk[q].i0 && i < HS_tk[q].i0 + HS_tk[q].n && j >= HS_tk[q].j0 && j < HS_tk[q].j0 + HS_tk[q].m && k >= HS_tk[q].k0 && k < HS_tk[q].k0 + HS_tk[q].n) return true;
+  return false;
+}
+static int HS_fl[HS_FLMAX];
+static int hs_floor(const lm_vox *v, int i, int j, int k, uint8_t *val) {
+  const int NX = v->nx, NZ = v->nz;
+  static uint8_t *seen;
+  static size_t seen_n;
+  if (seen_n < (size_t)NX * NZ) free(seen), seen_n = (size_t)NX * NZ, seen = malloc(seen_n);
+  memset(seen, 0, (size_t)NX * NZ);
+  int n = 0, head = 0;
+  *val = 0;
+  if (VXG[((size_t)j * NX + i) * NZ + k] || hs_in_tk(i, j, k)) return 0;
+  HS_fl[n++] = i * NZ + k, seen[i * NZ + k] = 1;
+  while (head < n) {
+    int c = HS_fl[head++], ci = c / NZ, ck = c % NZ;
+    static const int DI[4] = { 1, -1, 0, 0 }, DK[4] = { 0, 0, 1, -1 };
+    for (int d = 0; d < 4; d++) {
+      int a = ci + DI[d], b = ck + DK[d];
+      if (a < 0 || b < 0 || a >= NX || b >= NZ) return 0; /* out to the edge: not inside */
+      uint8_t q = VXG[((size_t)j * NX + a) * NZ + b];
+      if (q) { if (!*val && q < 254) *val = q; continue; }
+      if (seen[a * NZ + b] || hs_in_tk(a, j, b)) continue;
+      if (n >= HS_FLMAX) return 0;
+      seen[a * NZ + b] = 1, HS_fl[n++] = a * NZ + b;
+    }
+  }
+  return *val ? n : 0;
+}
+typedef struct { int i0, j0, k0; float d2; } hs_cand;
+static int hs_cmp(const void *a, const void *b) { float x = ((const hs_cand *)a)->d2, y = ((const hs_cand *)b)->d2; return x < y ? -1 : x > y; }
+typedef struct { int i0, j0, k0, n, m; } hs_pocket;
+/* the pockets as the search below found them, baked (the search takes seconds on the big models: a level's build must
+ * not). A spot not here is searched for at build time and its line printed under HOUSE_DEBUG=1, to bake */
+typedef struct { const lm_vox *v; float x, z; hs_pocket p; } hs_baked;
+#include "house_baked.h"
+/* a pocket p can hold a crystal: all hollow or all mass, standing on the landmark or the ground (in a hollow tower: on a
+ * floor laid across it, *nfl cells), apart from those taken; -1 no, else 1 when its cells are mass (carved) */
+static int hs_fits(const lm_vox *v, hs_pocket p, float (*taken)[3], int ntaken, int *nfl, uint8_t *fl_val) {
+  const int NX = v->nx, NZ = v->nz;
+  int full = 0;
+  *nfl = 0;
+  for (int q = 0; q < ntaken; q++) { /* two crystals at least HOUSE_APART from each other (a hollow pocket is not carved: it stays free) */
+    float ex = (p.i0 + p.n * 0.5f) * v->cell - taken[q][0], ey = (p.j0 + p.m * 0.5f) * v->course - taken[q][1], ez = (p.k0 + p.n * 0.5f) * v->cell - taken[q][2];
+    if (ex * ex + ey * ey + ez * ez < HOUSE_APART * HOUSE_APART) return -1;
+  }
+  for (int j = p.j0; j < p.j0 + p.m; j++)
+    for (int i = p.i0; i < p.i0 + p.n; i++)
+      for (int k = p.k0; k < p.k0 + p.n; k++) full += VXG[((size_t)j * NX + i) * NZ + k] != 0;
+  if (full != 0 && full != p.n * p.n * p.m) return -1; /* all hollow or all mass */
+  bool floor = true; /* it stands on the landmark or the ground */
+  for (int i = p.i0; i < p.i0 + p.n && floor; i++)
+    for (int k = p.k0; k < p.k0 + p.n && floor; k++) floor = hs_full(v, i, p.j0 - 1, k);
+  if (!floor) {
+    if (full || !v->weld || p.j0 == 0) return -1;
+    *nfl = hs_floor(v, p.i0, p.j0 - 1, p.k0, fl_val); /* inside a hollow tower: a floor across it, wall to wall, under the crystal */
+    if (*nfl <= 0) return -1;
+  }
+  return full ? 1 : 0;
+}
+/* the nearest pocket to where spot t's crystal stood (on top of the model there, or on the ground), as enclosed as
+ * the model allows: a wall of 0.4 m, else 0.2, else any; the biggest crystal of three sizes that fits */
+static bool hs_search(const lm_vox *v, int t, float (*taken)[3], int ntaken, hs_pocket *out) {
+  const int NX = v->nx, NY = v->ny, NZ = v->nz;
+  float sx = HS.x[t] - v->x0, sz = HS.z[t] - v->z0; /* grid metres */
+  int si = (int)floorf(sx / v->cell), sk = (int)floorf(sz / v->cell), top = 0;
+  for (int j = NY - 1; j >= 0 && si >= 0 && sk >= 0 && si < NX && sk < NZ; j--) if (VXG[((size_t)j * NX + si) * NZ + sk]) { top = j + 1; break; }
+  float sy = top * v->course;
+  static const float NEED[] = { 0.4f, 0.2f, 0.06f }, SIZE[][2] = { { 0.44f, 0.64f }, { 0.34f, 0.48f }, { 0.26f, 0.36f } };
+  for (int pass = 0; pass < 9; pass++) {
+    float need = NEED[pass / 3];
+    int n = (int)fmaxf(1, roundf(SIZE[pass % 3][0] / v->cell)), m = (int)fmaxf(1, roundf(SIZE[pass % 3][1] / v->course));
+    int st = n > 1 ? n / 2 : 1, sj = m > 1 ? m / 2 : 1, R = (int)ceilf(HOUSE_REACH / v->cell);
+    int nc = 0, cap = (2 * R / st + 2) * (2 * R / st + 2) * (NY / sj + 2);
+    hs_cand *cs = malloc(sizeof *cs * (size_t)cap);
+    for (int i0 = si - R; i0 <= si + R; i0 += st)
+      for (int k0 = sk - R; k0 <= sk + R; k0 += st) {
+        if (i0 < 0 || k0 < 0 || i0 + n > NX || k0 + n > NZ) continue;
+        for (int j0 = 0; j0 + m <= NY && nc < cap; j0 += sj) {
+          float ex = (i0 + n * 0.5f) * v->cell - sx, ey = (j0 + m * 0.5f) * v->course - sy, ez = (k0 + n * 0.5f) * v->cell - sz;
+          cs[nc++] = (hs_cand){ i0, j0, k0, ex * ex + ey * ey + ez * ez };
+        }
+      }
+    qsort(cs, (size_t)nc, sizeof *cs, hs_cmp);
+    for (int c = 0; c < nc; c++) {
+      hs_pocket p = { cs[c].i0, cs[c].j0, cs[c].k0, n, m };
+      int nfl;
+      uint8_t fv;
+      if (hs_fits(v, p, taken, ntaken, &nfl, &fv) < 0) continue;
+      if (hs_enclosed(v, p.i0, p.j0, p.k0, n, m, need) < need) continue;
+      *out = p;
+      free(cs);
+      return true;
+    }
+    free(cs);
+  }
+  return false;
+}
+/* the pockets for the spots asked, carved and filled, the crystals laid (model frame: the grid's middle at dx, dz) */
+static void house_crystals(game *g, const lm_vox *v, float dx, float dy, float dz) {
+  memset(HS_ok, 0, sizeof HS_ok);
+  HS_ntk = 0;
+  const int NX = v->nx, NY = v->ny, NZ = v->nz;
+  float taken[HOUSE_MAX][3];
+  int ntaken = 0;
+#define HI(i, j, k) (((size_t)(j) * NX + (i)) * NZ + (k))
+  for (int t = 0; t < HS.n; t++) {
+    hs_pocket p;
+    bool found = false;
+    for (size_t b = 0; b < sizeof HS_BAKED / sizeof HS_BAKED[0] && !found; b++)
+      if (HS_BAKED[b].v == v && fabsf(HS_BAKED[b].x - HS.x[t]) < 0.005f && fabsf(HS_BAKED[b].z - HS.z[t]) < 0.005f) p = HS_BAKED[b].p, found = true;
+    int nfl = 0, full = -1;
+    uint8_t fl_val = 0;
+    if (found) full = hs_fits(v, p, taken, ntaken, &nfl, &fl_val);
+    if (!found || full < 0) {
+      if (!hs_search(v, t, taken, ntaken, &p)) {
+        if (opt_on("HOUSE_DEBUG")) fprintf(stderr, "house: spot %d (%.2f, %.2f): NO POCKET\n", t, HS.x[t], HS.z[t]);
+        continue;
+      }
+      full = hs_fits(v, p, taken, ntaken, &nfl, &fl_val);
+      for (int q = 0; q < (int)(sizeof LMV_NAMES / sizeof LMV_NAMES[0]); q++)
+        if (LMV_NAMES[q].v == v && opt_on("HOUSE_DEBUG")) fprintf(stderr, "bake:  { &LMV_%s, %.2ff, %.2ff, { %d, %d, %d, %d, %d } },\n", LMV_NAMES[q].name, HS.x[t], HS.z[t], p.i0, p.j0, p.k0, p.n, p.m);
+    }
+    const int n = p.n, m = p.m, i0 = p.i0, j0 = p.j0, k0 = p.k0;
+    if (nfl > 0) for (int q = 0; q < nfl; q++) VXG[HI(HS_fl[q] / NZ, j0 - 1, HS_fl[q] % NZ)] = fl_val; /* (welded to the walls it meets) */
+    /* carve: the pocket's cells, and a core over it laid as bricks instead (its blocks are laid first, before the
+     * crystal could hold them up) */
+    if (full == 1) {
+      for (int j = j0; j < j0 + m; j++)
+        for (int i = i0; i < i0 + n; i++)
+          for (int k = k0; k < k0 + n; k++) VXG[HI(i, j, k)] = 0;
+      if (v->core > 1) {
+        int K = v->core;
+        for (int gi = i0 / K * K; gi < i0 + n; gi += K)
+          for (int gk = k0 / K * K; gk < k0 + n; gk += K)
+            for (int gj = j0 / K * K; gj < NY; gj += K)
+              for (int j = gj; j < gj + K && j < NY; j++)
+                for (int i = gi; i < gi + K && i < NX; i++)
+                  for (int k = gk; k < gk + K && k < NZ; k++) if (VXG[HI(i, j, k)] >= 254) VXG[HI(i, j, k)] = 1;
+      }
+    }
+    t3_vec3 at = v3(dx + v->x0 + (i0 + n * 0.5f) * v->cell, dy + (j0 + m * 0.5f) * v->course, dz + v->z0 + (k0 + n * 0.5f) * v->cell);
+    if (game_add_target_box(g, at, v3(n * v->cell * 0.5f - GAP, m * v->course * 0.5f - VGAP, n * v->cell * 0.5f - GAP)) >= 0) {
+      HS_ok[t] = true;
+      HS_tk[HS_ntk].i0 = i0, HS_tk[HS_ntk].j0 = j0, HS_tk[HS_ntk].k0 = k0, HS_tk[HS_ntk].n = n, HS_tk[HS_ntk].m = m, HS_ntk++;
+      taken[ntaken][0] = (i0 + n * 0.5f) * v->cell, taken[ntaken][1] = (j0 + m * 0.5f) * v->course, taken[ntaken][2] = (k0 + n * 0.5f) * v->cell, ntaken++;
+    }
+    if (opt_on("HOUSE_DEBUG")) fprintf(stderr, "house: spot %d (%.2f, %.2f) -> pocket %s%s at %.2f %.2f %.2f, %dx%dx%d cells, wall %.2f m\n", t, HS.x[t], HS.z[t], full ? "carved" : "hollow", nfl ? " on a floor" : "", at.x, at.y, at.z, n, m, n, hs_enclosed(v, i0, j0, k0, n, m, -1));
+  }
+#undef HI
+  HS.n = 0;
+}
+
+/* the spots the model could not house (and every spot under the control): a crystal on top there, as before */
+static void house_rest(game *g, const float (*spot)[2], int n, float yaw) {
+  float s, c;
+  cw_sincos(yaw, &s, &c);
+  for (int t = 0; t < n; t++) if (t >= HOUSE_MAX || !HS_ok[t]) landmark_crystal(g, spot[t][0] * c + spot[t][1] * s, -spot[t][0] * s + spot[t][1] * c);
+}
+
 /* the model's cells, the grid's middle at (dx, dz), its foot at dy, the whole turned yaw about that middle; returns the
  * blocks laid */
 static int build_vox_turned(game *g, const lm_vox *v, float dx, float dy, float dz, float yaw) {
@@ -329,6 +546,8 @@ static int build_vox_turned(game *g, const lm_vox *v, float dx, float dy, float 
     for (int t = 0; t < cnt && c < n; t++) VXG[c++] = val;
   }
   VX = v, VX_dx = dx, VX_dy = dy, VX_dz = dz;
+  int tgt0 = g->ntgt;
+  if (HS.n) house_crystals(g, v, dx, dy, dz); /* the crystals asked for, laid first in their pockets */
   float x0 = dx + v->x0, z0 = dz + v->z0, x1 = x0 + v->nx * v->cell, z1 = z0 + v->nz * v->cell, y0 = dy, y1 = dy + v->ny * v->course;
   int laid = 0;
   if (v->core > 1) {
@@ -382,6 +601,7 @@ static int build_vox_turned(game *g, const lm_vox *v, float dx, float dy, float 
     if (v->bond) weld_blocks(g, from0, g->nb); /* the part's bricks bonded to those they touch: a piece that breaks where it is hit */
     turn_blocks(g, from0, dx, dz, yaw);
   }
+  for (int t = tgt0; t < g->ntgt; t++) if (g->tgt[t].blk >= 0) g->tgt[t].home = g->b[g->tgt[t].blk].home; /* (turned with the model) */
   free(VXG), VXG = NULL;
   return laid;
 }
@@ -407,7 +627,25 @@ static void sarsen(game *g, float a, float r, float h, float w, float t, int pai
   blk_yaw(g, M_STONE, paint, x, 0, z, w * 0.5f, lo * 0.5f, t * 0.5f, a);
   blk_yaw(g, M_STONE, paint, x, lo, z, w * 0.44f, (h - lo) * 0.5f, t * 0.46f, a);
 }
+/* a trilithon's leg with a crystal sealed inside it (Stonehenge's stones are monoliths, with no inside to house one):
+ * the leg's lower part laid as a foot, four slabs round a hollow and a cap over it, the same stone outside; the crystal
+ * stands on the foot in the hollow, the slabs a hand thick all round it. Breaking the stone is the way to it */
+static bool sealed_leg(game *g, float x, float z, float hx, float hgt, float hz, float a) {
+  const float FOOT = 0.4f, HC = 0.19f, HY = 0.2f, CR = 0.12f; /* the hollow's half width and half height, the crystal's half width */
+  float ca = cw_cos(a), sa = cw_sin(a);
+#define LEG_AT(u, w, yb) x + (u) * ca + (w) * sa, yb, z - (u) * sa + (w) * ca
+  blk_yaw(g, M_STONE, P_SARSEN, x, 0, z, hx, FOOT * 0.5f, hz, a);
+  float wy = FOOT, wall = HC + (hz - HC) * 0.5f, end = HC + (hx - HC) * 0.5f;
+  blk_yaw(g, M_STONE, P_SARSEN, LEG_AT(0, wall, wy), hx, HY, (hz - HC) * 0.5f, a);
+  blk_yaw(g, M_STONE, P_SARSEN, LEG_AT(0, -wall, wy), hx, HY, (hz - HC) * 0.5f, a);
+  blk_yaw(g, M_STONE, P_SARSEN, LEG_AT(end, 0, wy), (hx - HC) * 0.5f, HY, HC, a);
+  blk_yaw(g, M_STONE, P_SARSEN, LEG_AT(-end, 0, wy), (hx - HC) * 0.5f, HY, HC, a);
+  blk_yaw(g, M_STONE, P_SARSEN, x, wy + 2 * HY, z, hx, (hgt - wy - 2 * HY) * 0.5f, hz, a);
+#undef LEG_AT
+  return game_add_target_box(g, v3(x, wy + HY - 0.02f, z), v3(CR, HY - 0.02f, CR)) >= 0; /* on the foot, a hair under the cap */
+}
 static void build_stonehenge(game *g, const level_def *L) {
+  int sealed = 0, want = house_old() ? 0 : (L->targets < 2 ? L->targets : 2); /* the crystals sealed in the legs of the two side trilithons at the back */
   const float step = 6.2831853f / 30;
   /* the circle: the stones that still stand (stone 0 faces the launcher), and the runs of lintels on them */
   static const uint8_t stands[30] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1 };
@@ -447,7 +685,8 @@ static void build_stonehenge(game *g, const level_def *L) {
       if (st == 1 && k) { blk_yaw(g, M_STONE, P_SARSEN, cx + tx * o * 2.2f, 0, cz + tz * o * 2.2f, 0.5f, 0.25f, 1.1f, a + 0.4f); continue; } /* one leg down */
       if (st == 0 && !k) continue;
       float x = cx + tx * o, z = cz + tz * o, lo = h * 0.62f;
-      blk_yaw(g, M_STONE, P_SARSEN, x, 0, z, 0.45f, lo * 0.5f, 0.31f, a);
+      if (sealed < want && (t == 2 || t == 3) && k == (t == 2 ? 0 : 1)) sealed += sealed_leg(g, x, z, 0.45f, lo, 0.31f, a);
+      else blk_yaw(g, M_STONE, P_SARSEN, x, 0, z, 0.45f, lo * 0.5f, 0.31f, a);
       blk_yaw(g, M_STONE, P_SARSEN, x, lo, z, 0.4f, (h - lo) * 0.5f, 0.29f, a);
     }
     if (st == 2) blk_yaw(g, M_STONE, P_SARSEN, cx, h, cz, 1.1f, 0.22f, 0.25f, a);
@@ -455,17 +694,17 @@ static void build_stonehenge(game *g, const level_def *L) {
   }
   /* the altar stone, flat in the middle */
   blk(g, M_STONE, P_SAND_STONE, 0, 0, 0.6f, 0.95f, 0.16f, 0.32f);
-  static const float spot[][2] = { { 0, 0.6f }, { 0, -2.9f } };
-  for (int t = 0; t < L->targets && t < 2; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
+  static const float spot[][2] = { { 0, 0.6f }, { 0, -2.9f } }; /* (the crystals' places before, under the control) */
+  for (int t = sealed; t < L->targets && t < 2; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
 }
 
 /* a landmark made from its model alone, and its crystals */
 /* a model at the field's middle turned yaw, its crystals at the spots (given square to the model, turned with it) */
 static void build_model_turned(game *g, const level_def *L, const lm_vox *v, const float (*spot)[2], int nspot, float yaw) {
+  int n = L->targets < nspot ? L->targets : nspot;
+  house_ask(spot, n, 0, 0);
   build_vox_turned(g, v, 0, 0, 0, yaw);
-  float s, c;
-  cw_sincos(yaw, &s, &c);
-  for (int t = 0; t < L->targets && t < nspot; t++) landmark_crystal(g, spot[t][0] * c + spot[t][1] * s, -spot[t][0] * s + spot[t][1] * c);
+  house_rest(g, spot, n, yaw);
 }
 static void build_model(game *g, const level_def *L, const lm_vox *v, const float (*spot)[2], int nspot) { build_model_turned(g, L, v, spot, nspot, 0); }
 static uint16_t sh_box_fill(float x, float y, float z) { (void)x, (void)y, (void)z; return CELL(M_STONE, P_ROCK); }
@@ -475,12 +714,18 @@ static void build_moai(game *g, const level_def *L) {
   const float AHU = 0.45f, LEN = 23.0f;
   sculpt p = { sh_box_fill, -LEN / 2, LEN / 2, -1.95f, 1.2f, 0, AHU, 0.3f, AHU / 2, true };
   sculpt_run(g, &p);
+  static const float spot[][2] = { { -3.8f, -1.45f }, { 3.1f, -1.45f }, { 9.2f, -1.45f } }; /* each inside the moai nearest it */
+  int n = L->targets < 3 ? L->targets : 3;
+  bool ok[3] = { false, false, false };
   for (int m = 0; m < 15; m++) {
-    float x = -LEN / 2 + 0.75f + m * (LEN - 1.5f) / 14;
+    float x = -LEN / 2 + 0.75f + m * (LEN - 1.5f) / 14, step = (LEN - 1.5f) / 14;
+    int want = -1;
+    for (int t = 0; t < n; t++) if (fabsf(spot[t][0] - x) <= step * 0.5f) want = t;
+    if (want >= 0) house_ask(&spot[want], 1, x, 0);
     build_vox(g, &LMV_moai, x, AHU, 0);
+    if (want >= 0) ok[want] = HS_ok[0];
   }
-  static const float spot[][2] = { { -3.8f, -1.45f }, { 3.1f, -1.45f }, { 9.2f, -1.45f } }; /* on the platform behind them */
-  for (int t = 0; t < L->targets && t < 3; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
+  for (int t = 0; t < n; t++) if (!ok[t]) landmark_crystal(g, spot[t][0], spot[t][1]);
 }
 
 /* ── the Statue of Liberty on its pedestal, on the eleven-pointed star of Fort Wood ── */
@@ -494,9 +739,11 @@ static void build_liberty(game *g, const level_def *L) {
   const float FORT = 0.9f;
   sculpt f = { sh_star_fort, -3.7f, 3.7f, -3.7f, 3.7f, 0, FORT, 0.25f, 0.3f, true };
   sculpt_run(g, &f);
-  build_vox(g, &LMV_liberty, 0, FORT, 0);
   static const float spot[][2] = { { 0, 2.1f }, { -1.8f, -1.1f } };
-  for (int t = 0; t < L->targets && t < 2; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
+  int n = L->targets < 2 ? L->targets : 2;
+  house_ask(spot, n, 0, 0);
+  build_vox(g, &LMV_liberty, 0, FORT, 0);
+  house_rest(g, spot, n, 0);
 }
 
 void landmark_build(game *g, const level_def *L) {
@@ -507,24 +754,31 @@ void landmark_build(game *g, const level_def *L) {
   case LM_GIZA: { static const float s[][2] = { { -5.8f, -6.7f }, { 3.4f, -0.7f }, { 10.2f, 5.3f } }; build_model(g, L, &LMV_giza, s, 3); break; }
   case LM_EIFFEL: { static const float s[][2] = { { 1.0f, 1.6f }, { -1.0f, -1.6f } }; build_model(g, L, &LMV_eiffel, s, 2); break; }
   case LM_EMPIRE_STATE: {
+    static const float spot[][2] = { { 1.75f, 0 }, { -2.05f, 0.75f } };
+    int n = L->targets < 2 ? L->targets : 2;
+    house_ask(spot, n, 0, 0);
     build_vox(g, &LMV_empire, 0, 0, 0);
     mast(g, M_STEEL, P_SILVER, 0, 0, top_at(g, 0, 0), 17.0f, 0.14f, 0.08f, 0.9f);
-    static const float spot[][2] = { { 1.75f, 0 }, { -2.05f, 0.75f } };
-    for (int t = 0; t < L->targets && t < 2; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
+    house_rest(g, spot, n, 0);
     break;
   }
   case LM_OPERA_HOUSE: { /* turned 40 degrees on the field: the default view is the one from the quay, into the shells' glazed mouths */
     static const float s[][2] = { { 6.2f, 0 }, { -7.4f, 2.6f } }; /* the first spot well inside the podium's rounded harbour end (at 7.6 the crystal lay into its edge bricks) */
+    int n = L->targets < 2 ? L->targets : 2;
+    house_ask(s, n, 0, 0); /* the crystals housed in the podium, under the shells */
     build_vox_turned(g, &LMV_opera_podium, 0, 0, 0, 0.698f);
-    build_model_turned(g, L, &LMV_opera_shells, s, 2, 0.698f);
+    build_vox_turned(g, &LMV_opera_shells, 0, 0, 0, 0.698f);
+    house_rest(g, s, n, 0.698f);
     break;
   }
   case LM_TAJ_MAHAL: { static const float s[][2] = { { 0, 2.6f }, { 2.6f, 0 }, { -4.2f, 4.2f } }; build_model(g, L, &LMV_taj_mahal, s, 3); break; }
   case LM_WILLIS: {
+    static const float spot[][2] = { { 0.75f, 0.78f }, { -0.78f, -0.78f } };
+    int n = L->targets < 2 ? L->targets : 2;
+    house_ask(spot, n, 0, 0);
     build_vox(g, &LMV_willis, 0, 0, 0);
     for (int k = 0; k < 2; k++) { float az = (k ? -1 : 0) * WT_T + (k ? 0.18f : -0.12f); mast(g, M_STEEL, P_WHITE_PAINT, 0, az, top_at(g, 0, az), 18.4f, 0.15f, 0.15f, 3.4f); }
-    static const float spot[][2] = { { 0.75f, 0.78f }, { -0.78f, -0.78f } };
-    for (int t = 0; t < L->targets && t < 2; t++) landmark_crystal(g, spot[t][0], spot[t][1]);
+    house_rest(g, spot, n, 0);
     break;
   }
   case LM_NEUSCHWANSTEIN: { /* turned 25 degrees: the default view is the three-quarter one, the gatehouse in front */
@@ -551,8 +805,11 @@ void landmark_build(game *g, const level_def *L) {
   case LM_LIBERTY: build_liberty(g, L); break;
   case LM_RUSHMORE: { /* a mountain in big blocks and the four faces cut fine: two grids of the one model (the rock, the heads in bricks of 15 cm, welded into pieces that break where they are hit), the rock laid first */
     static const float s[][2] = { { -6.6f, -0.3f }, { 5.0f, 0.0f }, { 1.6f, -3.3f } };
+    int n = L->targets < 3 ? L->targets : 3;
+    house_ask(s, n, 0, 0); /* the crystals housed in the mountain behind the faces */
     build_vox(g, &LMV_m_rushmore, 0, 0, 0);
-    build_model(g, L, &LMV_m_rushmore_heads, s, 3);
+    build_vox(g, &LMV_m_rushmore_heads, 0, 0, 0);
+    house_rest(g, s, n, 0);
     break; }
   case LM_KREMLIN: { static const float s[][2] = { { 6.0f, 1.6f }, { -6.0f, -1.8f } }; build_model(g, L, &LMV_kremlin, s, 2); break; }
   case LM_TAIPEI: { static const float s[][2] = { { 1.9f, 0 }, { -1.9f, 0 } }; build_model(g, L, &LMV_m_taipei, s, 2); break; }

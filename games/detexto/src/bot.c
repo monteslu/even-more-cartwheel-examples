@@ -66,22 +66,6 @@ bool bot_solve(const game *g, t3_vec3 t, float speed, float *yaw, float *pitch) 
   return solve(g, t, speed, yaw, pitch);
 }
 
-/* the high arc through t at this speed (a lob over a wall): pitch from 0.8 up, where a steeper shot lands nearer */
-static bool solve_high(const game *g, t3_vec3 t, float speed, float *yaw, float *pitch) {
-  float dx = t.x - g->muzzle.x, dz = t.z - g->muzzle.z;
-  *yaw = cw_atan2(-dx, -dz);
-  float d = sqrtf(dx * dx + dz * dz);
-  float lo = 0.8f, hi = 1.5f;
-  if (path_height(g, *yaw, lo, speed, d) < t.y) return false;
-  if (path_height(g, *yaw, hi, speed, d) > t.y) return false;
-  for (int i = 0; i < 26; i++) {
-    float m = (lo + hi) * 0.5f;
-    if (path_height(g, *yaw, m, speed, d) > t.y) lo = m; else hi = m;
-  }
-  *pitch = (lo + hi) * 0.5f;
-  return true;
-}
-
 /* the crystal is in plain view from a launcher standing at m (nothing of the structure between) */
 static bool in_view_from(const game *g, t3_vec3 m, int t, t3_vec3 at) {
   /* a ball the shot's size swept from the launcher to the crystal must meet the crystal first */
@@ -180,26 +164,27 @@ static void plan(game *g, bot_state *b) {
       return;
     }
   }
-  /* the plan by attempt: in view, a shot straight at it; hidden, a lob onto it (a charge when there is one);
-   * then a charge at it; then a heavy ball low into what holds it up; then round again, the aim walked about */
+  /* the plan by attempt: in view, a shot straight at it, then a heavy ball, then a heavy ball low into what holds it
+   * up; hidden (housed in the structure), a charge straight at it to blow the wall open (a heavy ball when there is
+   * none), then a heavy ball through the breach, then a charge again; then round again, the aim walked about. Every
+   * ammunition flies the one path: there is no lob */
   int ammo = A_SHOT;
-  bool lob = false;
   t3_vec3 aimp = at;
+  int breach = g->ammo[A_CHARGE] > 0 ? A_CHARGE : A_HEAVY;
   switch (a % 3) {
-  case 0: if (seen) ammo = A_SHOT; else lob = true, ammo = g->ammo[A_CHARGE] > 0 ? A_CHARGE : A_SHOT; break;
-  case 1: ammo = seen ? A_HEAVY : A_CHARGE; break;               /* hidden: a charge lobbed over what is in front of it (a mortar: the charge's one speed is slow) */
-  default: ammo = seen ? A_HEAVY : A_CHARGE; if (seen) aimp.y = fmaxf(0.5f, at.y * 0.5f); break;
+  case 0: ammo = seen ? A_SHOT : breach; break;
+  case 1: ammo = A_HEAVY; break;
+  default: ammo = seen ? A_HEAVY : breach; if (seen) aimp.y = fmaxf(0.5f, at.y * 0.5f); break;
   }
   if (a >= 3) aimp.x += ((a / 3) & 1 ? 0.6f : -0.6f) * (float)((a + 1) / 6 + 1) * 0.5f;
   b->want_ammo = pick_ammo(g, ammo);
-  const ammo_info *ai = &AMMO[b->want_ammo];
-  b->want_power = 1.0f; /* fixed power: a lob is a high arc, not a slower shot */
-  b->lob = lob;
+  b->want_power = 1.0f;
+  b->lob = false;
   b->aim_at = aimp;
   b->solved = false;
   float dx = aimp.x - g->muzzle.x, dz = aimp.z - g->muzzle.z;
   b->want_yaw = game_yaw_from_world(g, cw_atan2(-dx, -dz)) + (float)b->yaw_jitter_control * 0.001f;
-  b->want_pitch = lob ? 1.1f : 0.1f;
+  b->want_pitch = 0.1f;
   b->planned = true;
   b->wait = 0;
 }
@@ -207,8 +192,7 @@ static void plan(game *g, bot_state *b) {
 /* once the power is set, the exact aim for the speed the launcher really has */
 static void resolve(game *g, bot_state *b) {
   float yaw, pitch, sp = game_speed(g);
-  bool ok = b->lob ? solve_high(g, b->aim_at, sp, &yaw, &pitch) : solve(g, b->aim_at, sp, &yaw, &pitch);
-  if (!ok && b->lob) ok = solve(g, b->aim_at, sp, &yaw, &pitch);
+  bool ok = solve(g, b->aim_at, sp, &yaw, &pitch);
   if (!ok) {
     float dx = b->aim_at.x - g->muzzle.x, dz = b->aim_at.z - g->muzzle.z;
     yaw = cw_atan2(-dx, -dz), pitch = 0.6f;
@@ -259,4 +243,61 @@ void bot_input(game *g, bot_state *b, input *in) {
     b->attempt[b->plan_tgt]++;
     b->planned = false;
   }
+}
+
+/* how open crystal t is to fire: of n stations round the launcher's circle, from how many a shot aimed straight at it
+ * (the low arc at the launch speed, through its middle, a little to either side of it or onto its top) reaches it with
+ * nothing of the structure, nor the ground, met first. A crystal housed in its landmark is open from none: reaching it
+ * means breaking the building. The shot's own ball is swept along the flight, a sub-step at a time */
+int bot_exposed(const game *g, int t, int n) {
+  if (t < 0 || t >= g->ntgt || g->tgt[t].blk < 0 || !g->b[g->tgt[t].blk].alive) return 0;
+  int ci = g->tgt[t].blk;
+  cw_xform3 cx = game_block_xform(g, ci);
+  t3_vec3 c = cx.p, hf = g->b[ci].half;
+  float r = AMMO[A_SHOT].radius;
+  int open = 0;
+  for (int s = 0; s < n; s++) {
+    float a = 6.2831853f * (float)s / (float)n, sa, ca;
+    cw_sincos(a, &sa, &ca);
+    t3_vec3 m = { g->ring * sa, 1.7f, g->ring * ca };
+    float ax = -ca, az = sa; /* across the line of fire */
+    t3_vec3 pts[4] = { c, { c.x + ax * hf.x * 0.7f, c.y, c.z + az * hf.z * 0.7f }, { c.x - ax * hf.x * 0.7f, c.y, c.z - az * hf.z * 0.7f }, { c.x, c.y + hf.y * 0.7f, c.z } };
+    bool seen = false;
+    for (int q = 0; q < 4 && !seen; q++) {
+      t3_vec3 tp = pts[q];
+      float dx = tp.x - m.x, dz = tp.z - m.z, d = sqrtf(dx * dx + dz * dz), yaw = cw_atan2(-dx, -dz), sy, cy;
+      cw_sincos(yaw, &sy, &cy);
+      /* the low arc through tp: the pitch by bisection, flown as path_height does */
+      float lo = -0.08f, hi = 0.75f, pitch = -10;
+      for (int it = 0; it < 30; it++) {
+        float mid = (lo + hi) * 0.5f, sp, cp;
+        cw_sincos(mid, &sp, &cp);
+        float px = m.x - sy * cp * 1.4f, py = m.y + sp * 1.4f, pz = m.z - cy * cp * 1.4f, vx = -sy * cp * LAUNCH_SPEED, vy = sp * LAUNCH_SPEED, vz = -cy * cp * LAUNCH_SPEED, hgt = -1000, h = TICK / 4;
+        for (int i = 0; i < 4 * 60 * 8; i++) {
+          vy -= GRAV * h, px += vx * h, py += vy * h, pz += vz * h;
+          if ((px - m.x) * (px - m.x) + (pz - m.z) * (pz - m.z) >= d * d) { hgt = py; break; }
+        }
+        if (hgt < tp.y) lo = mid; else hi = mid;
+        pitch = mid;
+      }
+      float sp, cp;
+      cw_sincos(pitch, &sp, &cp);
+      t3_vec3 p = { m.x - sy * cp * 1.4f, m.y + sp * 1.4f, m.z - cy * cp * 1.4f }, v = { -sy * cp * LAUNCH_SPEED, sp * LAUNCH_SPEED, -cy * cp * LAUNCH_SPEED };
+      float h = TICK / 4;
+      for (int i = 0; i < 4 * 60 * 8; i++) {
+        v.y -= GRAV * h;
+        t3_vec3 nq = { p.x + v.x * h, p.y + v.y * h, p.z + v.z * h };
+        cw_qshape3d sh = cw_qshape3d_sphere(p, r);
+        cw_ray_hit3d hit;
+        if (cw_world3d_shapecast(g->w, &sh, (t3_vec3){ nq.x - p.x, nq.y - p.y, nq.z - p.z }, NULL, &hit, 1) > 0) {
+          seen = game_block_of_shape(hit.shape) == ci;
+          break;
+        }
+        p = nq;
+        if (p.y < -1 || (p.x - m.x) * (p.x - m.x) + (p.z - m.z) * (p.z - m.z) > (d + 3) * (d + 3)) break;
+      }
+    }
+    open += seen;
+  }
+  return open;
 }

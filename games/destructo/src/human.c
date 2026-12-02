@@ -70,20 +70,6 @@ static bool line_up(const game *g, t3_vec3 t, float speed, float *yaw, float *pi
   return true;
 }
 
-/* ... and the high arc through it (a lob over what is in front): pitch from 0.8 up, where a steeper shot lands nearer */
-static bool lob_up(const game *g, t3_vec3 t, float speed, float *yaw, float *pitch) {
-  float dx = t.x - g->muzzle.x, dz = t.z - g->muzzle.z;
-  *yaw = cw_atan2(-dx, -dz);
-  float d = sqrtf(dx * dx + dz * dz), lo = 0.8f, hi = 1.5f;
-  if (path_height(g, *yaw, lo, speed, d) < t.y || path_height(g, *yaw, hi, speed, d) > t.y) return false;
-  for (int i = 0; i < 24; i++) {
-    float m = (lo + hi) * 0.5f;
-    if (path_height(g, *yaw, m, speed, d) > t.y) lo = m; else hi = m;
-  }
-  *pitch = (lo + hi) * 0.5f;
-  return true;
-}
-
 static t3_vec3 crystal_seen(const game *g, int t) {
   const target_state *ts = &g->tgt[t];
   return ts->blk >= 0 && g->b[ts->blk].alive ? game_block_xform(g, ts->blk).p : ts->home;
@@ -162,9 +148,6 @@ static void plan(const game *g, human_state *h) {
     for (int k = 0; k < NAMMO; k++) if (g->ammo[order[k]] > 0) { want = order[k]; break; }
   }
   if (g->ammo[want] <= 0) want = g->ammo_sel;
-  /* hidden behind the structure (its glow blocked from where the player looks): once a straight shot has found the
-   * wall, a lob */
-  h->lob = h->dry[best] >= 1 && hidden(g, best, c);
   h->want_ammo = want;
   h->want_power = g->power; /* fixed */
   h->planned = true, h->still = 0;
@@ -200,7 +183,7 @@ void human_buttons(const game *g, human_state *h, pad_buttons *pad) {
     return;
   }
   float sp = game_speed(g), yaw, pitch;
-  bool ok = h->lob ? lob_up(g, h->aim_point, sp, &yaw, &pitch) || line_up(g, h->aim_point, sp, &yaw, &pitch) : line_up(g, h->aim_point, sp, &yaw, &pitch);
+  bool ok = line_up(g, h->aim_point, sp, &yaw, &pitch); /* every ammunition flies the one path: straight at it */
   if (!ok) {
     float dx = h->aim_point.x - g->muzzle.x, dz = h->aim_point.z - g->muzzle.z;
     yaw = cw_atan2(-dx, -dz), pitch = 0.6f;

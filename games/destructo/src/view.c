@@ -39,6 +39,7 @@ static struct {
   int nvar[M_COUNT];
   t3_instanced_mesh *water, *pool; /* the lake's parcels, and the pool they leave (water.c) */
   cw_node lake;             /* the lake's surface for this level, under the field (freed with it) */
+  t3_material *path_mat; /* the aim path's beads: their glow takes the ammunition's tint */
   t3_instanced_mesh *path, *roof, *curtain; /* curtain: a tower's tinted glass (glass painted dark or blue): no lamps behind it, the sky in it */
   float wind;
   cw_node crystal_light[MAXTGT];
@@ -415,6 +416,7 @@ void view_init(cw_node root) {
     pm->emissive = (t3_color){ 1, 0.85f, 0.45f };
     pm->emissive_intensity = 3.0f;
     V.path = imesh(root, "AimPath", t3_sphere_geometry_new(1, 10, 6), pm, NPATH, false);
+    V.path_mat = pm;
   }
   /* the shot */
   V.shot_mat = std_mat(0.12f, 0.12f, 0.14f, 0.35f, 0.85f);
@@ -1404,6 +1406,10 @@ void view_sync(const game *g, float alpha) {
    * shows; where it lands behind does not). It used to stop at 42% of the way, short of the structure, and a low wall
    * took shot after shot over its top from a path that seemed to run into it */
   int np = 0;
+  /* the ammunition loaded shows in the beads' glow only (every one flies this same path, to the same end): a shot the
+   * warm white it always had, a heavy ball a cool steel, a charge an ember */
+  static const t3_color GLOW[NAMMO] = { [A_SHOT] = { 1, 0.85f, 0.45f }, [A_HEAVY] = { 0.3f, 0.62f, 1 }, [A_CHARGE] = { 1, 0.32f, 0.08f } };
+  if (g->ammo_sel >= 0 && g->ammo_sel < NAMMO) V.path_mat->emissive = GLOW[g->ammo_sel];
   if (game_aiming(g) && !g_view_no_path) {
     if (V.front_level != g->level + 1 || V.front_orbit != g->orbit) V.front = game_front(g), V.front_orbit = g->orbit, V.front_level = g->level + 1;
     t3_vec3 out = game_out_dir(g);

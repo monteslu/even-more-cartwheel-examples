@@ -38,19 +38,22 @@ const material_info MATS[M_COUNT] = {
   [M_STEEL] = { "steel", 2600, 0.5f, 0.05f, 900000, 6000, 2, 20 }, /* girders: an I-section fills a third of its box */
   [M_TARGET] = { "crystal", 900, 0.5f, 0.1f, 6000, 60, 0, 0 },
 };
-/* Each ammunition fires at one fixed muzzle speed (no charging, no power): its energy is what it is. A shot is a 50 kg
- * iron ball at 62 m/s (96 kJ), a heavy ball 210 kg at 40 m/s (168 kJ: slower, heavier, it crushes more and toppled
- * towers), a charge a 30 kg bomb at 28 m/s (12 kJ of flight: a mortar, lobbed over a wall; it goes off where it
- * lands for 260 kJ falling off with the square of the distance, CHARGE_ENERGY). */
+/* Every ammunition leaves the cannon at one speed (LAUNCH_SPEED, 62 m/s) along the aim: the same aim is the same
+ * flight and lands in the same place whatever is loaded, and the aim path does not move when the ammunition changes.
+ * What differs is what it does when it gets there. A shot is a 50 kg iron ball (96 kJ). A heavy ball is 135 kg (260
+ * kJ, the momentum it had at 210 kg and 40 m/s): its burst crushes with 168 kJ over a wider reach and drives what is
+ * behind it harder (BURST), then it goes on through with more left than a shot; it topples towers. A charge is a 6 kg
+ * bomb (12 kJ of flight) that goes off where it first touches anything for 260 kJ, falling off with the square of
+ * the distance (CHARGE_ENERGY). */
 const ammo_info AMMO[NAMMO] = {
-  [A_SHOT] = { "Shot", 0.22f, 50, 62, 62 },
-  [A_HEAVY] = { "Heavy ball", 0.36f, 210, 40, 40 },
-  [A_CHARGE] = { "Charge", 0.26f, 30, 28, 28 },
+  [A_SHOT] = { "Shot", 0.22f, 50 },
+  [A_HEAVY] = { "Heavy ball", 0.36f, 135 },
+  [A_CHARGE] = { "Charge", 0.26f, 6 },
 };
-
-/* the launcher's power is fixed, by ammunition (no player sets it): a shot and a heavy ball leave at their full speed (the heavy ball is
- * the slower, heavier one), a charge is lobbed at 23 m/s so that a high arc (up to 79 degrees) lands it on a structure 20 to 54 m off */
-const float AMMO_POWER[NAMMO] = { [A_SHOT] = 1.0f, [A_HEAVY] = 1.0f, [A_CHARGE] = 1.0f } /* (each ammunition has its one speed, AMMO.vmax) */;
+const float AMMO_POWER[NAMMO] = { [A_SHOT] = 1.0f, [A_HEAVY] = 1.0f, [A_CHARGE] = 1.0f };
+/* the speeds each ammunition had before (62, 40 and 28 m/s): the landing check's control (AMMO_SPEED_CONTROL) must
+ * find the three landing in different places */
+static const float OLD_SPEED[NAMMO] = { [A_SHOT] = 62, [A_HEAVY] = 40, [A_CHARGE] = 28 };
 
 #define USER_PROJ ((void *)(intptr_t)(MAXBLK + 7))
 #define WELD_POP_SPEED 4.0f /* m/s: a welded member struck or landing this hard loses its welds */
@@ -209,9 +212,10 @@ void game_add_banner(game *g, int blk, t3_vec3 local, float h, int colour) {
   g->ban[g->nban++] = (banner){ blk, local, h, (uint8_t)colour, (uint8_t)(g->nban & 1) };
 }
 
-int game_add_target(game *g, t3_vec3 c) {
+int game_add_target(game *g, t3_vec3 c) { return game_add_target_box(g, c, v3(0.22f, 0.32f, 0.22f)); }
+int game_add_target_box(game *g, t3_vec3 c, t3_vec3 half) {
   if (g->ntgt >= MAXTGT) return -1;
-  int i = make_block(g, M_TARGET, c, v3(0.22f, 0.32f, 0.22f), (t3_quat){ 0, 0, 0, 1 }, v3(0, 0, 0), v3(0, 0, 0), 0, 0);
+  int i = make_block(g, M_TARGET, c, half, (t3_quat){ 0, 0, 0, 1 }, v3(0, 0, 0), v3(0, 0, 0), 0, 0);
   if (i < 0) return -1;
   g->b[i].tag = 1;
   g->b[i].target = (int8_t)g->ntgt;
@@ -477,8 +481,8 @@ void game_set_orbit(game *g, float orbit) {
   place_launcher(g);
 }
 float game_speed(const game *g) {
-  if (g->ammo_sel == A_CHARGE && opt_get("CHARGE_V")) return (float)atof(opt_get("CHARGE_V")); /* tests */
-  return AMMO[g->ammo_sel].vmax;
+  if (opt_on("AMMO_SPEED_CONTROL")) return OLD_SPEED[g->ammo_sel];
+  return LAUNCH_SPEED; /* one speed for every ammunition */
 }
 
 void game_fire(game *g) {
@@ -612,7 +616,7 @@ static void detonate(game *g, t3_vec3 at) {
 typedef struct burst_info { float crush_r, crush_k, drive_r, drive_k, drive_v; } burst_info;
 static const burst_info BURST[NAMMO] = {
   [A_SHOT] = { 1.6f, 1.0f, 3.4f, 1.2f, 10.0f },
-  [A_HEAVY] = { 2.2f, 1.0f, 4.6f, 0.9f, 9.0f },
+  [A_HEAVY] = { 2.2f, 0.65f, 4.6f, 0.9f, 9.0f }, /* crush_k 0.65: 168 kJ of its 260 (a 210 kg ball at 40 m/s) */
   [A_CHARGE] = { 0, 0, 0, 0, 0 }, /* a charge goes off on its own */
 };
 #define BURST_MIN_SPEED 8.0f

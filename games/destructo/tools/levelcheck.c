@@ -13,6 +13,9 @@
  *            placed, by volume: gone, or more than its own size and at least 0.6 m from where it settled): three
  *            stars or "brought down" only with the level's mark of it down (game_mark: each landmark's own)
  *
+ *   housed   no crystal can be shot in the open: from none of 64 places round the launcher's circle does a straight
+ *            shot reach a crystal before it meets the landmark (bot_exposed); control --control top: the crystals on
+ *            top of level 1's landmark as they were, which must fail it
  *   destructo_levelcheck [level ...]             (default: every level)
  *   destructo_levelcheck --control float|rest|solve|stars|settle   the controls: a floating block put into level 1, a
  *            plank hung off the edge of level 1's top, a bot aiming 150 milliradians off on level 2, and the result
@@ -145,6 +148,10 @@ static void check(int level, const char *control) {
     }
   }
   game_settle(&G, level_settle_ticks(G.L));
+  /* housed: from how many of 64 stations round the circle a straight shot reaches each crystal untouched (bot_exposed) */
+  int exposed = 0;
+  char open_at[96] = "";
+  for (int t = 0; t < G.ntgt; t++) { int o = bot_exposed(&G, t, 64); exposed += o > 0; snprintf(open_at + strlen(open_at), sizeof open_at - strlen(open_at), "%s%d", t ? "," : "", o); }
   float settle_move = 0;
   int settle_worst = -1;
   for (int i = 0; i < G.nb; i++) {
@@ -246,8 +253,8 @@ static void check(int level, const char *control) {
   printf("{\"judge_lag\":%d,\"judged_awake\":%d,\"share_judged\":%.4f,\"share_after\":%.4f,\"result\":%d,\"stars3\":%d,\"mark\":%.3f,\"replay\":%d,\"replay_ticks\":%d,", judge_lag, judged_awake, share_judged, share_after, result, stars == 3, game_mark(&G), replay_match(), replay_ticks);
   printf("\"level\":%d,\"name\":\"%s\",\"control\":\"%s\",\"blocks\":%d,\"targets\":%d,\"floating\":%d,\"first_float\":%d,\"overlapping\":%d,\"first_over\":%d,"
          "\"settle_move_mm\":%.2f,\"settle_worst\":\"%s %d y%.2f\",\"broken_settle\":%d,\"drift_mm\":%.3f,\"worst\":%d,\"awake_end\":%d,\"targets_moved\":%d,"
-         "\"solved\":%s,\"shots\":%d,\"par\":%d,\"stars\":%d,\"bot_ticks\":%d,\"broken\":%d,\"fragments\":%d,\"max_awake\":%d,\"step_ms_max\":%.2f}\n",
-         level, G.L->name, control ? control : "", blocks, G.ntgt, nfloat, first, nover, first_over, settle_move * 1000, settle_worst >= 0 ? MATS[G.b[settle_worst].mat].name : "", settle_worst, settle_worst >= 0 ? p0[settle_worst].y : 0.0f, broken_settle, drift * 1000, worst, awake, tdown,
+         "\"exposed\":%d,\"open\":[%s],\"solved\":%s,\"shots\":%d,\"par\":%d,\"stars\":%d,\"bot_ticks\":%d,\"broken\":%d,\"fragments\":%d,\"max_awake\":%d,\"step_ms_max\":%.2f}\n",
+         level, G.L->name, control ? control : "", blocks, G.ntgt, nfloat, first, nover, first_over, settle_move * 1000, settle_worst >= 0 ? MATS[G.b[settle_worst].mat].name : "", settle_worst, settle_worst >= 0 ? p0[settle_worst].y : 0.0f, broken_settle, drift * 1000, worst, awake, tdown, exposed, open_at,
          G.state == GS_WON ? "true" : "false", G.shots, G.L->par, stars, ticks, G.broken, G.fragments, max_awake, step_max);
   fflush(stdout);
 }
@@ -605,6 +612,55 @@ static void water_check(bool control) {
   fflush(stdout);
 }
 
+/* --landing [level]: one aim, one flight. The launcher is aimed once (the shot's aim at the structure's nearest low
+ * block) and each ammunition is fired with that same aim, each in the level made anew: where the aim path says it
+ * lands (the path flown as the view draws it, to the ground) and where it really first strikes (the flight leaves the
+ * free fall it was on). Both must be one place for all three (tests/destructo-ammo-path.mjs); the control
+ * (--opt AMMO_SPEED_CONTROL=1, the speeds each ammunition had before: 62, 40 and 28 m/s) must put them apart */
+static float spread3(const t3_vec3 *p) {
+  float w = 0;
+  for (int a = 0; a < NAMMO; a++)
+    for (int b = a + 1; b < NAMMO; b++) {
+      float d = sqrtf((p[a].x - p[b].x) * (p[a].x - p[b].x) + (p[a].y - p[b].y) * (p[a].y - p[b].y) + (p[a].z - p[b].z) * (p[a].z - p[b].z));
+      if (d > w) w = d;
+    }
+  return w;
+}
+static void landing_check(int level) {
+  t3_vec3 pred[NAMMO], hit[NAMMO];
+  float yaw = 0, pitch = 0;
+  for (int a = 0; a < NAMMO; a++) {
+    game_new(&G, level, 1, MODE_COOP);
+    game_settle(&G, level_settle_ticks(G.L));
+    if (a == 0) { game_aim_shot(&G, A_SHOT, 0); yaw = G.yaw, pitch = G.pitch; }
+    G.ammo[a] += 1, G.ammo_sel = a, G.yaw = yaw, G.pitch = pitch;
+    /* the aim path, flown as view.c draws it, to the ground */
+    t3_vec3 d = game_aim_dir(&G);
+    float sp = game_speed(&G), h = TICK / 4;
+    t3_vec3 p = { G.muzzle.x + d.x * 1.4f, G.muzzle.y + d.y * 1.4f, G.muzzle.z + d.z * 1.4f }, v = { d.x * sp, d.y * sp, d.z * sp };
+    for (int i = 0; i < 4 * 60 * 20 && p.y >= 0; i++) v.y -= GRAV * h, p.x += v.x * h, p.y += v.y * h, p.z += v.z * h;
+    pred[a] = p;
+    /* the real flight: the first step its velocity leaves the free fall */
+    game_fire(&G);
+    input none = { 0 };
+    t3_vec3 last = G.proj_pos, lv = G.proj_vel;
+    hit[a] = (t3_vec3){ 0, -99, 0 };
+    for (int t = 0; t < 600; t++) {
+      game_step(&G, &none);
+      if (!G.proj_live) { hit[a] = last; break; }
+      t3_vec3 e = { lv.x, lv.y - GRAV * TICK, lv.z }, q = G.proj_vel;
+      if (sqrtf((q.x - e.x) * (q.x - e.x) + (q.y - e.y) * (q.y - e.y) + (q.z - e.z) * (q.z - e.z)) > 1.0f) { hit[a] = G.proj_pos; break; }
+      last = G.proj_pos, lv = q;
+    }
+  }
+  printf("{\"phase\":\"landing\",\"level\":%d,\"name\":\"%s\",\"control\":%d,\"yaw\":%.4f,\"pitch\":%.4f,\"pred\":[", level, G.L->name, opt_on("AMMO_SPEED_CONTROL") ? 1 : 0, yaw, pitch);
+  for (int a = 0; a < NAMMO; a++) printf("%s[%.3f,%.3f,%.3f]", a ? "," : "", pred[a].x, pred[a].y, pred[a].z);
+  printf("],\"hit\":[");
+  for (int a = 0; a < NAMMO; a++) printf("%s[%.3f,%.3f,%.3f]", a ? "," : "", hit[a].x, hit[a].y, hit[a].z);
+  printf("],\"pred_spread\":%.4f,\"hit_spread\":%.4f}\n", spread3(pred), spread3(hit));
+  fflush(stdout);
+}
+
 int main(int argc, char **argv) {
   cw_jobs_init(-1);
   for (int a = 1; a + 1 < argc;) { /* --opt NAME=VALUE anywhere: a run option (opts.h), then dropped from the arguments */
@@ -621,6 +677,16 @@ int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "--realshot")) {
     int am = opt_get("AMMO") ? atoi(opt_get("AMMO")) : 0;
     for (int a = 2; a < argc; a++) if (argv[a][0] >= '0' && argv[a][0] <= '9') realshot_check(atoi(argv[a]), am);
+    game_free(&G);
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--bake")) { /* every level built once: with HOUSE_DEBUG=1 the crystals' pockets not yet baked print their "bake:" lines (src/house_baked.h) */
+    for (int l = 0; l < NLEVELS; l++) game_new(&G, l, 1, MODE_COOP);
+    game_free(&G);
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--landing")) {
+    landing_check(argc > 2 ? atoi(argv[2]) : 0);
     game_free(&G);
     return 0;
   }
@@ -642,6 +708,7 @@ int main(int argc, char **argv) {
   }
   if (argc > 2 && !strcmp(argv[1], "--control")) {
     const char *c = argv[2];
+    if (!strcmp(c, "top")) opt_set("CRYSTALS_ON_TOP", "1"); /* the crystals on top of the landmark, as they were (level 1): the housed check must fail */
     /* by name: the levels before them move as levels are added */
     int early = level_find(opt_get("EARLY_LEVEL") ? opt_get("EARLY_LEVEL") : "Colosseum"), stars = level_find("Hagia Sophia");
     check(!strcmp(c, "solve") ? 1 : !strcmp(c, "replay") ? 0 : (!strcmp(c, "early") || !strcmp(c, "settle")) ? (early >= 0 ? early : 23) : !strcmp(c, "stars") ? (stars >= 0 ? stars : 2) : 0, c);

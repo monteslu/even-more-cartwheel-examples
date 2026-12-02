@@ -56,7 +56,6 @@ typedef struct human_state {
   bool full_power;
   int down_before, awaiting;    /* crystals standing when it fired; a shot whose end it has yet to read */
   int prev_ammo_press;
-  bool lob;                    /* a high arc: the crystal is hidden behind the structure and a straight shot found the wall */
   bool moving_round;           /* rolling the launcher round the circle to want_orbit */
   float want_orbit;
   bool moved_for[MAXTGT];      /* it has gone round for this crystal already */

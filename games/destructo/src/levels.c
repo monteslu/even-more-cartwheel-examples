@@ -20,7 +20,7 @@ const level_def LEVELS[NLEVELS] = {
   LANDMARK("Leaning Tower of Pisa", LM_PISA, 1, 2, 4, 1, 0, 28, "Pisa, Italy", ST_MEADOW, 0.01f, 0.0f),
   LANDMARK("Great Sphinx", LM_SPHINX, 1, 2, 4, 0, 0, 22, "Giza, Egypt", ST_DESERT, 0.03f, 0.3f),
   LANDMARK("The Needle", LM_SPACE_NEEDLE, 1, 2, 4, 1, 0, 28, "Seattle, United States", ST_CITY, 0.4f, 0.0f),
-  LANDMARK("Iron Lady", LM_EIFFEL, 2, 2, 5, 1, 1, 32, "Paris, France", ST_CITY, 0.05f, 0.35f),
+  LANDMARK("Iron Lady", LM_EIFFEL, 1, 2, 5, 1, 1, 32, "Paris, France", ST_CITY, 0.05f, 0.35f),
   LANDMARK("The Tower", LM_CN_TOWER, 1, 2, 5, 1, 1, 34, "Toronto, Canada", ST_HARBOUR, 0.01f, 0.0f),
   LANDMARK("The Great Clock", LM_BIG_BEN, 2, 2, 5, 1, 1, 30, "London, United Kingdom", ST_HARBOUR, 0.01f, 0.4f),
   LANDMARK("Statue of Liberty", LM_LIBERTY, 2, 8, 8, 2, 6, 32, "New York, United States", ST_HARBOUR, 0.09f, 0.3f),
@@ -59,7 +59,7 @@ const level_def LEVELS[NLEVELS] = {
   LANDMARK("Sail Hotel", LM_BURJ_ARAB, 2, 3, 6, 2, 1, 34, "Dubai, United Arab Emirates", ST_HEADLAND, 0.3f, 1.3f),
   LANDMARK_HELD("Neuschwanstein Castle", LM_NEUSCHWANSTEIN, 3, 3, 6, 2, 2, 34, "Bavaria, Germany", ST_HIGHLAND, 0.15f, 0.2f)
   LANDMARK("Colosseum", LM_COLOSSEUM, 2, 3, 6, 2, 1, 36, "Rome, Italy", ST_CITY, 0.3f, 0.4f),
-  LANDMARK("Stonehenge", LM_STONEHENGE, 2, 3, 6, 2, 0, 28, "Wiltshire, United Kingdom", ST_MEADOW, 0.02f, 0.3f),
+  LANDMARK("Stonehenge", LM_STONEHENGE, 2, 4, 6, 2, 2, 28, "Wiltshire, United Kingdom", ST_MEADOW, 0.02f, 0.3f),
   LANDMARK("Saint Basil's Cathedral", LM_ST_BASILS, 3, 3, 6, 2, 1, 32, "Moscow, Russia", ST_SNOW, 0.3f, 0.4f),
   LANDMARK_HELD("Twin Spires", LM_PETRONAS, 2, 3, 6, 2, 2, 40, "Kuala Lumpur, Malaysia", ST_CITY, 0.35f, 0.25f)
   LANDMARK("Five-Storey Pagoda", LM_PAGODA, 1, 2, 5, 1, 0, 22, "Kyoto, Japan", ST_MEADOW, 0.35f, 0.4f),

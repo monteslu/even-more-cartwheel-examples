@@ -14,10 +14,12 @@
 //             gave, src/replay.c) ends on the same state as the live game where it was judged: every block's pose to
 //             the bit, the counters, the scores
 //   marks     each landmark has a mark of its own, and the bot brings that landmark that far down within par
+//   housed    every crystal is inside its landmark: from none of 64 places round the launcher's circle does a straight
+//             shot reach it before meeting the landmark (or the ground), so reaching it means breaking the building
 // Controls, each must fail its check: the result rules before the fix (judged 1.5 s after the last crystal fell,
 // stars by shots alone) on Hagia Sophia (three stars with the
 // building standing); the old wait (judged only once the world is still) on the Colosseum; a replay whose last shot is fired 3 milliradians off (level 1) must end elsewhere; a floating block and two blocks placed in one another (level 1), a plank on a post
-// 3 m up in level 1's yard with its middle 1.8 m out over nothing (it tips while settling), the bot aiming 150 milliradians off (8.6 degrees) (level 2).
+// 3 m up in level 1's yard with its middle 1.8 m out over nothing (it tips while settling), the bot aiming 150 milliradians off (8.6 degrees) (level 2); the crystals on top of level 1's landmark as they were, open to a straight shot (housed).
 // The physics does not draw: one run, on a GL host (--gpu webgpu: on a WebGPU host).
 // Run: node tests/destructo-levels.mjs [--gpu gl|webgpu]
 import { readFileSync } from 'node:fs';
@@ -39,9 +41,10 @@ const checks = (r) => ({
   rest: r.settle_move_mm <= 600 && r.drift_mm <= 5 && r.broken_settle === 0 && r.targets_moved === 0 && r.awake_end === 0,
   solve: r.solved && r.shots <= r.par,
   replay: r.replay === 1,
+  housed: r.exposed === 0,
   result: r.judge_lag <= 60 && (!r.stars3 || r.share_after >= r.mark - 0.005) && (r.result !== 1 || r.share_after >= r.mark - 0.005), /* judged the instant the last crystal is down (a second at most), the stars by the share the rubble reaches */
 });
-const describe = (r) => `${r.level + 1} ${r.name} (${r.blocks} blocks, ${r.targets} crystals): floating ${r.floating}, overlapping ${r.overlapping}, settled ${r.settle_move_mm.toFixed(0)} mm, then drift ${r.drift_mm.toFixed(2)} mm, awake ${r.awake_end}, broken ${r.broken_settle}; bot ${r.solved ? 'cleared it' : 'did not clear it'} in ${r.shots} shots (par ${r.par}), ${r.broken} broke, ${r.max_awake} awake at most, step worst ${r.step_ms_max} ms; replay ${r.replay === 1 ? 'ended on the live state' : r.replay === 0 ? 'ENDED ELSEWHERE' : 'NOT RUN'} (${r.replay_ticks} ticks); judged ${r.judge_lag} ticks after the last crystal with ${r.judged_awake} awake, ${(r.share_judged * 100).toFixed(0)}% down then ${(r.share_after * 100).toFixed(0)}% 5 s on (mark ${(r.mark * 100).toFixed(0)}%), ${r.stars} stars, ${["", "brought down", "crystals down", "lost"][r.result]}`;
+const describe = (r) => `${r.level + 1} ${r.name} (${r.blocks} blocks, ${r.targets} crystals): floating ${r.floating}, overlapping ${r.overlapping}, settled ${r.settle_move_mm.toFixed(0)} mm, then drift ${r.drift_mm.toFixed(2)} mm, awake ${r.awake_end}, broken ${r.broken_settle}; bot ${r.solved ? 'cleared it' : 'did not clear it'} in ${r.shots} shots (par ${r.par}), ${r.broken} broke, ${r.max_awake} awake at most, step worst ${r.step_ms_max} ms; replay ${r.replay === 1 ? 'ended on the live state' : r.replay === 0 ? 'ENDED ELSEWHERE' : 'NOT RUN'} (${r.replay_ticks} ticks); judged ${r.judge_lag} ticks after the last crystal with ${r.judged_awake} awake, ${(r.share_judged * 100).toFixed(0)}% down then ${(r.share_after * 100).toFixed(0)}% 5 s on (mark ${(r.mark * 100).toFixed(0)}%), ${r.stars} stars, ${["", "brought down", "crystals down", "lost"][r.result]}; crystals open to a straight shot ${r.exposed} (stations open of 64: ${r.open.join(", ")})`;
 let bad = 0;
 const all = (await inPairs(Array.from({ length: PARTS }, (_, k) => () => run(every(k))))).flat().sort((a, b) => a.level - b.level);
 if (all.length !== NLEVELS) { console.log(`FAIL ${all.length} levels checked, not ${NLEVELS}`); process.exit(1); }
@@ -55,7 +58,7 @@ for (const r of all) { /* a landmark's mark is its own: the bot brings that one 
   console.log(`${ok ? 'ok  ' : 'FAIL'} marks: ${r.name}: mark ${(r.mark * 100).toFixed(0)}%, the bot within par ${(r.share_after * 100).toFixed(0)}%`);
 }
 console.log(`     three stars on ${all.filter((r) => r.stars === 3).length} of ${all.length} levels; shots against par: ${all.map((r) => `${r.shots}/${r.par}`).join(' ')}`);
-const CONTROLS = [['float', 'floats'], ['rest', 'rest'], ['solve', 'solve'], ['stars', 'result'], ['replay', 'replay'], ['settle', 'result']];
+const CONTROLS = [['float', 'floats'], ['rest', 'rest'], ['solve', 'solve'], ['stars', 'result'], ['replay', 'replay'], ['settle', 'result'], ['top', 'housed']];
 const ctlRows = await inPairs(CONTROLS.map(([ctl]) => async () => (await run(['--control', ctl]))[0]));
 for (const [k, [ctl, check]] of CONTROLS.entries()) {
   const r = ctlRows[k];

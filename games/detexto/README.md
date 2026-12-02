@@ -58,7 +58,11 @@ aim path and the bots all work from wherever it stands. When a crystal is hidden
 HUD says so and shows the control that moves round.
 
 The aim path shows the shot's flight as the world will fly it, as far as the structure's near face (seen from where the launcher stands): how high it
-arrives there shows, where it comes down behind does not. A ball crushes the masonry round where it first strikes (a
+arrives there shows, where it comes down behind does not. Every ammunition leaves the launcher at the same speed
+(62 m/s), so one aim is one flight whatever is loaded: switching ammunition never moves the path or where the shot
+lands; the path's beads glow in the ammunition's tint (a shot the warm white it had, a heavy ball a cool steel, a charge an ember).
+The ammunition differs in what it does when it arrives: a shot is a 50 kg ball, a heavy ball 135 kg, a charge a
+small bomb. A ball crushes the masonry round where it first strikes (a
 shot within about 1.6 m, a heavy ball 2.2 m) and drives what stands behind it back (3.4 m and 4.6 m): a shot breaks a
 hole a few bricks across and knocks a small tower's top off, a heavy ball topples a tower. Charges go off on the first
 thing they touch and push and break everything within about four and a half metres.

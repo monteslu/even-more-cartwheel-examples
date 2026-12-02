@@ -23,5 +23,10 @@
     "name": "destructo-water",
     "script": "tests/destructo-water.mjs",
     "note": "The lake behind the Hoover Dam: a charge at the dam foot, the spill starts within 1 s, flow measured, parcels capped at 240 and the awake bodies under 2,500, no parcel above the lake, the pool at rest; the control with the dam standing makes no water."
+  },
+  {
+    "name": "destructo-ammo-path",
+    "script": "tests/destructo-ammo-path.mjs",
+    "note": "One aim, one flight: each ammunition fired with the same aim lands where the aim path says, the same place for all three; the control (the old speeds, 62, 40 and 28 m/s) puts them metres apart. romdev only."
   }
 ]

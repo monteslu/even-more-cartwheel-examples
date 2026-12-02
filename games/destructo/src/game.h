@@ -37,10 +37,11 @@ extern const material_info MATS[M_COUNT];
 enum { A_SHOT, A_HEAVY, A_CHARGE };
 typedef struct ammo_info {
   const char *name;
-  float radius, mass, vmin, vmax;
+  float radius, mass;
 } ammo_info;
 extern const ammo_info AMMO[NAMMO];
-extern const float AMMO_POWER[NAMMO]; /* the fixed power of each ammunition (0..1 of its speed range) */
+extern const float AMMO_POWER[NAMMO]; /* the power shown (fixed: no player sets it) */
+#define LAUNCH_SPEED 62.0f /* m/s: every ammunition leaves the cannon at this one speed, so one aim is one flight */
 
 typedef struct block {
   int chunk, cnext, cprev; /* the chunk it belongs to (one body), and its place in that chunk's list of members */
@@ -309,6 +310,7 @@ int game_awake(const game *g);
 void game_sleep_all(game *g); /* put every body to sleep at where it is (a structure at rest from the first frame) */
 void game_ev(game *g, int kind, int mat, t3_vec3 p, t3_vec3 n, float size, float speed, int a); /* an event for the view and the sound (chunks.c) */
 bool bot_solve(const game *g, t3_vec3 t, float speed, float *yaw, float *pitch);
+int bot_exposed(const game *g, int t, int n); /* of n stations round the circle, from how many a straight shot reaches crystal t untouched */
 int game_aim_shot(game *g, int ammo, int pick); /* aim the launcher at the nearest low block of the structure (pick 0: the one nearest the launcher) and put the ammunition in: -1 when there is none; the shot is then fired with game_fire */
 int chunks_floating(game *g); /* standing assemblies with no load path to the ground through standing ones (gravity's invariant: must be 0 at every tick) */
 int chunks_floating_dyn(game *g); /* loose chunks asleep in the air (must be 0) */
@@ -364,6 +366,7 @@ int game_result(const game *g);
 /* place a block (levels.c builds with it): bottom-centre at p, half sizes, turned yaw about y */
 int game_add_block(game *g, int mat, t3_vec3 centre, t3_vec3 half, float yaw);
 int game_add_target(game *g, t3_vec3 centre);
+int game_add_target_box(game *g, t3_vec3 centre, t3_vec3 half); /* a crystal of this size (one housed in a pocket fills it) */
 /* harm block i by energy e (J) the way a hit does (tests) */
 void game_hit_block(game *g, int i, float e);
 /* a banner on block blk, its pole foot at local (block frame), h tall */

@@ -12,7 +12,8 @@ pass the landmarks gate and a blind look (`LANDMARK_HELD` in src/levels.c).
 
 Bring structures down. Famous landmarks of wood, stone, glass and steel,
 hundreds to a few thousand blocks each, stand on a field. You have a launcher, a few rounds of shot, a heavy ball or
-two and some charges. Every structure hides glowing crystals: bring them all down to clear it.
+two and some charges. Every structure hides glowing crystals inside it: break it open and bring them all down to
+clear it.
 
 One to four players take turns at the one launcher on the one structure: together (co-op: one count of shots against
 par), against each other (versus: each shot scores for whoever fired it), or at a party (steady hands: ammunition
@@ -71,7 +72,11 @@ aim path and the bots all work from wherever it stands. When a crystal is hidden
 HUD says so and shows the control that moves round.
 
 The aim path shows the shot's flight as the world will fly it, as far as the structure's near face (seen from where the launcher stands): how high it
-arrives there shows, where it comes down behind does not. A ball crushes the masonry round where it first strikes (a
+arrives there shows, where it comes down behind does not. Every ammunition leaves the launcher at the same speed
+(62 m/s), so one aim is one flight whatever is loaded: switching ammunition never moves the path or where the shot
+lands; the path's beads glow in the ammunition's tint (a shot the warm white it had, a heavy ball a cool steel, a charge an ember).
+The ammunition differs in what it does when it arrives: a shot is a 50 kg ball, a heavy ball 135 kg, a charge a
+small bomb. A ball crushes the masonry round where it first strikes (a
 shot within about 1.6 m, a heavy ball 2.2 m) and drives what stands behind it back (3.4 m and 4.6 m): a shot breaks a
 hole a few bricks across and knocks a small tower's top off, a heavy ball topples a tower. Charges go off on the first
 thing they touch and push and break everything within about four and a half metres.
@@ -103,8 +108,8 @@ thing they touch and push and break everything within about four and a half metr
 - `src/levels.c`: the levels' table: each landmark with its ammunition, par, mark, setting and starting view, easiest first.
 - `src/replay.c`: the instant replay (above).
 - `src/bot.c`: the bot plays through the controls: it flies the shot's path the way the world will (gravity in the
-  world's sub-steps), picks a straight shot at a crystal it can see, a lob over what hides it, a charge, or a heavy
-  ball into what holds it up, then holds and taps the aim buttons until the launcher points there. A crystal still
+  world's sub-steps), picks a straight shot at a crystal it can see, a charge straight at one housed in the
+  structure (to blow it open), or a heavy ball into what holds it up, then holds and taps the aim buttons until the launcher points there. A crystal still
   hidden after a first try sends it round the structure on the launcher's circle to the nearest place it can be seen
   from. It reads each
   crystal's exact place and aims to a milliradian, so it proves a level can be cleared, not that a person can.
@@ -187,8 +192,10 @@ gate steps frames in long ranges, at most two hosts at once (`tests/lib/romdev.m
 | Command | Checks |
 |---|---|
 | `node tests/destructo-physics.mjs` | the measurements above, in the cart, each with a control that must fail; the solver runs on the cart's workers (the pool beats one thread at 2000, 4000 and 6000 bodies) |
-| `node tests/destructo-levels.mjs` | every level stands still for a minute, nothing floats or is placed inside another, the bot clears it within par; the level is judged only once still and its stars and headline match the structure 5 s later; the replay ends on the live state; each landmark's mark is reachable (controls: the old result rules, a nudged replay) |
+| `node tests/destructo-levels.mjs` | every level stands still for a minute, nothing floats or is placed inside another, the bot clears it within par, every crystal is housed in its landmark (no straight shot from anywhere round the circle reaches it untouched; control: the crystals on top as before); the level is judged only once still and its stars and headline match the structure 5 s later; the replay ends on the live state; each landmark's mark is reachable (controls: the old result rules, a nudged replay) |
 | `node tests/destructo-landmarks.mjs` | every landmark: as built every block stands on something and none is inside another, after its settle every block lies on something and nothing moved 0.6 m, and the bot clears it within par (controls: a block put in the air, as built and after the settle; the bot aiming 150 milliradians off) |
+| `node tests/destructo-ammo-path.mjs` | one aim, one flight: the launcher aimed once at level 1, each ammunition fired with that aim: where the aim path lands is one place for all three (1 cm) and where they really strike is one place (0.5 m) (control: the old speeds, 62, 40 and 28 m/s, put them metres apart) |
+| `node tests/destructo-ammo-look.mjs <outdir> [--control]` | frames of level 1's aim path with each ammunition loaded, for review (--control: the old speeds) |
 | `node tests/destructo-human.mjs` | eight human-like players (src/human.c) on every level with the ammunition it gives: every one clears level 1, every level is cleared by 7 of 8, 97% of all plays clear; a steadier player is within par on two levels in three and more often than the newcomer; players go round to a hidden crystal (controls: the cannon before the fix, the ball breaking only the block it touches; the player who never goes round) |
 | `node tests/destructo-soak.mjs [--quick]` | the bot level after level, 1 to 4 players: no NaN, no jitter left awake, no memory growth, every replay on the live state; and free fire on Taj Mahal (control: a NaN put into a block) |
 | `node tests/destructo-result.mjs` | in the game: the result judged with at most 10 bodies awake, the replay ends on the live state (controls: the old rules, a nudged replay) |
