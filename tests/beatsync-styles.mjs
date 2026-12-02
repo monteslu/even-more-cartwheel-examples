@@ -192,6 +192,30 @@ async function styleList(r) {
   return st.styles.map((s, i) => ({ ...s, index: i }));
 }
 
+/** A schedule of looks for one romdev range (tests/lib/romdev.mjs looks()): `wait(n)` frames, then `look({shot, fields,
+ * commands})` at the frame reached; each debug command takes the frame its reply comes in (as a request did before),
+ * so every look lands on the frame the step-shot-request loop it replaces reached. `run(r)` runs it in ranges and
+ * returns the looks' results by the names given. */
+function schedule() {
+  let t = 0;
+  const looks = [], names = [];
+  const sc = {
+    wait(n) { t += n; return sc; },
+    look(name, l) { looks.push({ frame: t, ...l }); names.push(name); t += (l.commands || []).filter((c) => typeof c === 'string').length; return sc; },
+    async run(r) {
+      const res = await r.looks(t, looks);
+      const out = {};
+      res.forEach((x, i) => {
+        for (const rp of x.replies || []) if (rp.framesRun !== 1) console.log(`note styles: '${rp.text}' answered after ${rp.framesRun} frames (the schedule counts one)`);
+        out[names[i]] = { ...x, reply: (x.replies || []).map((rp) => rp.reply) };
+      });
+      return out;
+    },
+  };
+  return sc;
+}
+const notesOf = (lk, i = -1) => (lk.reply.at(i) || {}).notes || [];
+
 for (const gpu of GPUS) {
   const dir = join(OUT, gpu);
   if (!ONLY || ONLY === 'survey') rmSync(dir, { recursive: true, force: true }); // (the stills stay for --only read, flash and flash1: flash1 picks each style's base from them)
@@ -204,11 +228,9 @@ for (const gpu of GPUS) {
       await r.stepTo(START);
       // the HUD's control first (the old placement must overlap), then the survey must draw none
       if (!ONLY || ONLY === 'survey') {
-        await r.command('hud old 1');
         await r.call('wasm', { op: 'write', name: 'hud.overlap_max', value: 0 });
-        await r.step(1200);
-        const ovc = (await r.fields())['hud.overlap_max'];
-        await r.command('hud old 0');
+        const hc = await schedule().look('old', { commands: ['hud old 1'] }).wait(1200).look('end', { fields: ['hud.overlap_max'], commands: ['hud old 0'] }).run(r);
+        const ovc = hc.end.fields['hud.overlap_max'];
         if (ovc > 0) ok(`styles hud control (${gpu}): the old placement draws ${ovc} lines over each other, as it must`);
         else fail(`styles hud control (${gpu}): the old placement drew no overlap in 1200 frames: the check cannot see one`);
         await r.call('wasm', { op: 'write', name: 'hud.overlap_max', value: 0 });
@@ -217,22 +239,42 @@ for (const gpu of GPUS) {
       const list = ONE ? all.filter((s) => s.id === ONE) : all;
       for (const s of list) {
         // each style on a fresh start of the song (the survey is longer than one song): into its notes, then the style
-        await r.command('song 0 hard');
-        await r.step(SONG_IN);
-        await r.command(`style ${s.id}`);
-        await r.step(HOLD);
-        const f = await r.fields();
+        // the whole style in one schedule of looks (a few romdev requests): the song, the style held, the still and the
+        // motion frames with their notes; then (read) the readability control, the backdrop with the notes hidden, and
+        // for the one-bit style its HUD, its control and the judgements
         const still = join(dir, `${s.index}-${s.id}.png`);
-        await r.shotTo(still);
-        const img = readPng(still);
+        const readP = (m) => join(dir, m <= 3 ? `${s.index}-${s.id}-motion${m}.png` : `read-${m}.png`);
+        const doRead = !ONLY || ONLY === 'read';
+        const sc = schedule().look('song', { commands: ['song 0 hard'] }).wait(SONG_IN).look('style', { commands: [`style ${s.id}`] }).wait(HOLD)
+          .look('still', { shot: still, fields: ['style.backdrop', 'ascii.mix', 'style.cur', 'style.t'], commands: ['notes'] });
         // the notes: read on the still and on READ_FRAMES more frames (the first three kept as the motion frames)
-        const reads = [[img, (await r.command('notes')).notes || []]];
+        for (let m = 1; m <= READ_FRAMES; m++) sc.wait(15).look(`read${m}`, { shot: readP(m), commands: ['notes'] });
+        const ctlP = (m) => join(dir, `read-ctl-${m}.png`), backP = join(dir, `${s.index}-${s.id}-backdrop.png`);
+        if (doRead) {
+          // this style's own control: the same style with no roads or pockets and dim notes
+          sc.look('ctlOn', { commands: ['style readctl 1'] }).wait(30);
+          for (let m = 0; m < 4; m++) sc.wait(15).look(`ctl${m}`, { shot: ctlP(m), commands: ['notes'] });
+          sc.look('ctlOff', { commands: ['style readctl 0'] });
+          // the backdrop with the notes hidden
+          sc.look('hide', { commands: ['notes hide 1'] }).wait(2).look('backdrop', { shot: backP, commands: ['notes hide 0'] });
+        }
+        const hudP = (on, m) => join(dir, on ? `hud-onebit-${m}.png` : (m === HUD_FRAMES - 1 ? 'hud-onebit-ctl.png' : `hud-onebit-ctl-${m}.png`));
+        const judgeP = (j) => join(dir, `hud-onebit-judge${j}.png`);
+        if (doRead && s.id === 'onebit') {
+          for (const on of [true, false]) {
+            sc.look(`hud${on}`, { commands: [`hud onebit ${on ? 1 : 0}`] }).wait(4);
+            for (let m = 0; m < HUD_FRAMES; m++) sc.wait(15).look(`hud${on}-${m}`, { shot: hudP(on, m), commands: ['hud'] });
+          }
+          sc.look('hudBack', { commands: ['hud onebit 1'] });
+          for (const j of [1, 2, 3]) sc.look(`judge${j}set`, { commands: [`hud judge ${j}`] }).wait(3).look(`judge${j}`, { shot: judgeP(j), commands: ['rivers'] });
+        }
+        const lk = await sc.run(r);
+        const f = lk.still.fields;
+        const img = readPng(still);
+        const reads = [[img, notesOf(lk.still)]];
         for (let m = 1; m <= READ_FRAMES; m++) {
-          await r.step(15);
-          const p = join(dir, m <= 3 ? `${s.index}-${s.id}-motion${m}.png` : `read-${m}.png`);
-          await r.shotTo(p);
-          reads.push([readPng(p), (await r.command('notes')).notes || []]);
-          if (m > 3) rmSync(p);
+          reads.push([readPng(readP(m)), notesOf(lk[`read${m}`])]);
+          if (m > 3) rmSync(readP(m));
         }
         // the style shows: its backdrop at full weight, the characters on or off, the picture not flat
         const bw = f['style.backdrop'] || [];
@@ -251,53 +293,38 @@ for (const gpu of GPUS) {
           const med = median(c.map((x) => x.ratio)), worst = Math.min(...c.map((x) => x.ratio));
           // this style's own control: the same style with no roads or pockets and dim notes must read under the bound
           {
-            await r.command('style readctl 1');
-            await r.step(30);
             const cc = [];
             for (let m = 0; m < 4; m++) {
-              await r.step(15);
-              const p = join(dir, 'read-ctl.png');
-              await r.shotTo(p);
-              cc.push(...noteContrasts(readPng(p), (await r.command('notes')).notes || [], DITHER_LOOKS.has(s.look)));
-              rmSync(p);
+              cc.push(...noteContrasts(readPng(ctlP(m)), notesOf(lk[`ctl${m}`]), DITHER_LOOKS.has(s.look)));
+              rmSync(ctlP(m));
             }
-            await r.command('style readctl 0');
             const cm = median(cc.map((x) => x.ratio));
             if (cc.length >= 3 && cm < MIN_CONTRAST) ok(`styles readability control (${gpu}) ${s.id}: no roads, dim notes read ${cm.toFixed(2)}:1, under the bound, as it must`);
             else fail(`styles readability control (${gpu}) ${s.id}: no roads and dim notes still read ${cm?.toFixed?.(2)}:1 over ${cc.length} notes: the check cannot see unreadable notes in this style`);
           }
           // nothing in the backdrop may look like a note: its most note-like shape well under the notes' own contrast
           {
-            await r.command('notes hide 1');
-            await r.step(2);
-            const p = join(dir, `${s.index}-${s.id}-backdrop.png`);
-            await r.shotTo(p);
+            const p = backP;
             const noteCols = [];
             for (const [im, ns] of reads) for (const n of ns) { if (n.px < NOTE_MIN_PX || n.ahead < 0.3) continue; const kk = im.w / 1920; noteCols.push(rgbAt(im, Math.round(n.x * kk), Math.round(n.y * kk))); }
             const b = noteLike(readPng(p), noteCols, DITHER_LOOKS.has(s.look));
-            await r.command('notes hide 0');
             const notes = median(c.map((x) => x.ratio));
             if (b.ratio <= NOTE_LIKE_SHARE * notes) ok(`styles note-like (${gpu}) ${s.id}: the backdrop's most note-like shape ${b.ratio.toFixed(2)}:1${b.at ? ` (${b.size} px at ${b.at})` : ''}, at most ${NOTE_LIKE_SHARE} of the notes' ${notes.toFixed(2)}:1`);
             else fail(`styles note-like (${gpu}) ${s.id}: a backdrop shape ${b.ratio.toFixed(2)}:1 (${b.dims} px at ${b.at}, rgb ${b.col}) against the notes' ${notes.toFixed(2)}:1 (bound ${NOTE_LIKE_SHARE} of it): it reads as a note`);
           }
           if (s.id === 'onebit') { // 2b: the HUD in two colours, and its control
-            const runHud = async (on) => {
-              await r.command(`hud onebit ${on ? 1 : 0}`);
-              await r.step(4);
+            const runHud = (on) => {
               let n = 0, two = 0;
               for (let m = 0; m < HUD_FRAMES; m++) {
-                await r.step(15);
-                const p = join(dir, on ? `hud-onebit-${m}.png` : 'hud-onebit-ctl.png');
-                await r.shotTo(p);
-                const hb = await r.command('hud');
+                const p = hudP(on, m);
+                const hb = lk[`hud${on}-${m}`].reply[0] || {};
                 const t = hudTwoColour(readPng(p), hb.boxes || []);
                 n += t.px, two += t.share * t.px;
-                if (on && m > 1) rmSync(p);
+                if ((on && m > 1) || (!on && m < HUD_FRAMES - 1)) rmSync(p);
               }
               return { share: n ? two / n : 0, px: n };
             };
-            const on = await runHud(true), off = await runHud(false);
-            await r.command('hud onebit 1');
+            const on = runHud(true), off = runHud(false);
             const L = (c) => 0.2126 * LUT[c[0]] + 0.7152 * LUT[c[1]] + 0.0722 * LUT[c[2]];
             const cr = (L(INK) + 0.05) / (L(PAPER) + 0.05);
             if (on.px > 20000 && on.share >= HUD_TWO && cr >= 7) ok(`styles hud two colours (${gpu}) onebit: ${(on.share * 100).toFixed(2)}% of ${on.px} HUD pixels over ${HUD_FRAMES} frames are the ink or the paper (bound ${HUD_TWO * 100}%), ink on paper ${cr.toFixed(1)}:1`);
@@ -307,11 +334,8 @@ for (const gpu of GPUS) {
             // the judgements by shape: each on every river for a moment, the middle one's word read binarized
             const crops = [];
             for (const j of [1, 2, 3]) {
-              await r.command(`hud judge ${j}`);
-              await r.step(3);
-              const p = join(dir, `hud-onebit-judge${j}.png`);
-              await r.shotTo(p);
-              const rv = await r.command('rivers');
+              const p = judgeP(j);
+              const rv = lk[`judge${j}`].reply[0] || {};
               const mid = (rv.rivers || []).filter((x) => x.shown > 0.5).sort((a, b) => Math.abs(a.x - 960) - Math.abs(b.x - 960))[0];
               crops.push(binCrop(readPng(p), (mid?.x ?? 960) - 110, (mid?.y ?? 860) + 10, 220, 90));
             }
@@ -333,39 +357,30 @@ for (const gpu of GPUS) {
       }
       // the note-like control: the arcade maze as it was (bright critters wandering its halls): must fail
       if (!ONLY || ONLY === 'read') {
-        await r.command('song 0 hard');
-        await r.step(SONG_IN);
-        await r.command('style maze');
-        await r.command('maze old 1');
-        await r.step(HOLD);
+        const sc = schedule().look('song', { commands: ['song 0 hard'] }).wait(SONG_IN).look('maze', { commands: ['style maze', 'maze old 1'] }).wait(HOLD);
+        const cp = (m) => join(dir, m === 5 ? 'control-notelike.png' : `control-notelike-${m}.png`);
+        for (let m = 0; m < 6; m++) sc.wait(20).look(`hide${m}`, { commands: ['notes hide 1'] }).wait(2).look(`shot${m}`, { shot: cp(m), commands: ['notes hide 0'] });
+        sc.look('back', { commands: ['maze old 0'] });
+        await sc.run(r);
         let worst = { ratio: 0 };
         for (let m = 0; m < 6; m++) {
-          await r.step(20);
-          await r.command('notes hide 1');
-          await r.step(2);
-          const p = join(dir, 'control-notelike.png');
-          await r.shotTo(p);
-          const b = noteLike(readPng(p));
+          const b = noteLike(readPng(cp(m)));
           if (b.ratio > worst.ratio) worst = b;
-          await r.command('notes hide 0');
+          if (m < 5) rmSync(cp(m));
         }
-        await r.command('maze old 0');
         if (worst.ratio > 3.4) ok(`styles note-like control (${gpu}): the old maze's critters read ${worst.ratio.toFixed(2)}:1 (${worst.size} px at ${worst.at}), over half the notes' contrast, as they must`);
         else fail(`styles note-like control (${gpu}): the old maze's critters read only ${worst.ratio.toFixed(2)}:1: the check cannot see a note-like shape`);
       }
       // the control: the brightest backdrop, no roads, the notes dimmed: must fail
       if (!ONLY || ONLY === 'read') {
-        await r.command('song 0 hard');
-        await r.step(SONG_IN);
-        await r.command('style fire');
-        await r.command('style readctl 1');
-        await r.step(HOLD);
-        const shot = join(dir, 'control-readability.png');
+        const sc = schedule().look('song', { commands: ['song 0 hard'] }).wait(SONG_IN).look('fire', { commands: ['style fire', 'style readctl 1'] }).wait(HOLD);
+        const shotP = (m) => join(dir, m === READ_FRAMES - 1 ? 'control-readability.png' : `control-readability-${m}.png`);
+        for (let m = 0; m < READ_FRAMES; m++) sc.wait(15).look(`r${m}`, { shot: shotP(m), commands: ['notes'] });
+        const lk = await sc.run(r);
         const c = [];
         for (let m = 0; m < READ_FRAMES; m++) {
-          await r.step(15);
-          await r.shotTo(shot);
-          c.push(...noteContrasts(readPng(shot), (await r.command('notes')).notes || []));
+          c.push(...noteContrasts(readPng(shotP(m)), notesOf(lk[`r${m}`])));
+          if (m < READ_FRAMES - 1) rmSync(shotP(m));
         }
         const med = median(c.map((x) => x.ratio));
         if (c.length >= 3 && med < MIN_CONTRAST) ok(`styles readability control (${gpu}): fire without roads or pockets and with dim notes reads ${med.toFixed(2)}:1 (under ${MIN_CONTRAST}:1), as it must`);

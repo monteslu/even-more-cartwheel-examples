@@ -4,6 +4,7 @@
 //
 //   const h = await openCart('destructo_check', { gpu: 'gl' | 'webgpu' });
 //   await h.step(600); await h.read('check.state'); await h.command('check status'); await h.close();
+//   const seen = await h.looks(200, [{ frame: 60, shot: '/abs/a.png', commands: ['notes'] }]);   // replies at chosen frames, one range
 //   const out = await runCheck('levels', ['--landmarks'], { gpu })   // the check cart: one check, its JSON lines
 import { request as httpRequest } from 'node:http';
 import { join, resolve, dirname } from 'node:path';
@@ -114,6 +115,27 @@ export async function openCart(app, { gpu = 'gl', seed = 1, tag = '', load = {} 
       const r = await call('frame', { op: 'timing', ...args }, session, { timeoutMs: 900000 });
       frame += (args.warmup || 0) + (args.frames || 0);
       return r;
+    },
+    // a schedule of looks over `frames` frames from now, in ranges of at most STEP_MAX frames (romdev 0.160.0 looks):
+    // [{frame, shot?, fields?, commands?:['notes', {shot}, ...]}], frame counted from now; at each the shot, the fields,
+    // then the debug commands in order, every reply back. Their command frames are frames of the schedule (about one
+    // each), so every look lands on its frame. Returns romdev's lookResults with frames counted from now.
+    async looks(frames, looks) {
+      const out = [];
+      let pos = 0, i = 0;
+      while (pos < frames || i < looks.length) {
+        if (i < looks.length && looks[i].frame < pos) throw new RomdevError(`${app}: look ${i} at frame ${looks[i].frame} comes after the schedule reached ${pos} (the commands before it ran long)`);
+        const end = Math.max(pos + 1, Math.min(frames, pos + STEP_MAX));
+        const these = [];
+        while (i < looks.length && looks[i].frame <= end) these.push({ ...looks[i++] });
+        const n = end - pos;
+        const r = await call('frame', { op: 'step', frames: n, looks: these.length ? these.map((l) => ({ ...l, frame: l.frame - pos })) : undefined }, session, { timeoutMs: 600000 + n * 3000 });
+        if (these.length && !Array.isArray(r.lookResults)) throw new RomdevError(`romdev returned no lookResults: looks need romdev 0.160.0 or later`);
+        for (const l of r.lookResults || []) out.push({ ...l, frame: l.frame + pos });
+        frame += r.framesRun;
+        pos += r.framesRun;
+      }
+      return out;
     },
     async events() { return call('wasm', { op: 'events' }, session); },
     async shot(file) { return call('frame', { op: 'screenshot', path: resolve(file) }, session); },
