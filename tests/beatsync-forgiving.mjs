@@ -30,47 +30,46 @@ mkdirSync(OUT, { recursive: true });
 const FRAME_MS = 1000 / 60;
 const DIFF = ['Easy', 'Medium', 'Hard'];
 
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
 const LOOK = ['song.ms', 'cue.lane', 'cue.ms', 'song.done', 'song.failed', 'game.screen', 'notes.total', 'notes.perfect', 'notes.good', 'notes.miss', 'game.max_combo'];
+
+// The player, as the source romdev's policy op runs (one look a note, the whole song in one request): its own seeded
+// generator (mulberry32) and Gaussian timing error. C.mode: 'human' | 'mash'.
+const BOT = `(f, t) => {
+  if (!C.rand) {
+    let a = C.seed >>> 0;
+    C.rand = () => { a = (a + 0x6d2b79f5) >>> 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x ^= x + Math.imul(x ^ (x >>> 7), 61 | x); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    C.notes = 0;
+  }
+  const rand = C.rand, gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const idle = (frames) => ({ pads: [{ buttons: [] }], frames });
+  const hold = (buttons, frames) => ({ pads: [{ buttons }], frames });
+  const B = C.LANE_BUTTON, H = C.HUMAN, pressF = C.pressF, FRAME_MS = C.FRAME_MS;
+  if (f['game.screen'] !== C.PLAY) return { stop: true };
+  if (f['cue.lane'] < 0) return { segs: [idle(30)] };
+  const lane = f['cue.lane'];
+  const exact = f['cue.ms'] - f['song.ms'];
+  if (C.mode === 'mash') return { segs: [idle(Math.max(0, Math.round(exact / FRAME_MS) - 1)), hold(B, pressF), idle(2)] };
+  const due = exact + H.biasMs + gauss() * H.sigmaMs;
+  const wait = Math.max(0, Math.round(due / FRAME_MS) - 1);
+  C.notes++;
+  if (C.notes % H.slipEvery === 0) { // a slip: the next river's button, then the right one
+    const fixF = Math.max(1, Math.round(H.slipFixMs / FRAME_MS));
+    return { segs: [idle(Math.max(0, wait - fixF)), hold([B[(lane + 1) % 3]], Math.min(pressF, fixF)), idle(Math.max(0, fixF - Math.min(pressF, fixF))), hold([B[lane]], pressF), idle(2)] };
+  }
+  return { segs: [idle(wait), hold([B[lane]], pressF), idle(2)] };
+}`;
 
 /** mode: 'human' | 'mash'; rules: 'new' | 'old' */
 async function play(gpu, diff, seed, mode, rules) {
   const r = await openBeatsync('beatsync', { gpu, tag: `forgiving-${mode}-${rules}` });
-  const rand = rng(seed);
   const pressF = Math.max(2, Math.round(HUMAN.pressMs / FRAME_MS));
-  const idle = (frames) => ({ pads: [{ buttons: [] }], frames });
-  const hold = (buttons, frames) => ({ pads: [{ buttons }], frames });
-  const stopWhen = { field: 'game.screen', equals: SCREEN.results };
   try {
     const set = await r.command(`rules ${rules}`);
     if (!JSON.stringify(set).includes(`"${rules}"`)) throw new Error(`rules ${rules}: the cart answered ${JSON.stringify(set)}`);
-    let f = await enterSong(r, { song: CFG.song, diff }, LOOK);
-    const t0 = r.now(), limit = t0 + CFG.maxSeconds * 60;
-    let notes = 0;
-    while (r.now() < limit && f['game.screen'] === SCREEN.play) {
-      let segs;
-      if (f['cue.lane'] < 0) segs = [idle(30)];
-      else {
-        const lane = f['cue.lane'];
-        const exact = f['cue.ms'] - f['song.ms'];
-        if (mode === 'mash') {
-          segs = [idle(Math.max(0, Math.round(exact / FRAME_MS) - 1)), hold(LANE_BUTTON, pressF), idle(2)];
-        } else {
-          const due = exact + HUMAN.biasMs + gauss(rand) * HUMAN.sigmaMs;
-          const wait = Math.max(0, Math.round(due / FRAME_MS) - 1);
-          notes++;
-          if (notes % HUMAN.slipEvery === 0) { // a slip: the next river's button, then the right one
-            const fixF = Math.max(1, Math.round(HUMAN.slipFixMs / FRAME_MS));
-            segs = [idle(Math.max(0, wait - fixF)), hold([LANE_BUTTON[(lane + 1) % 3]], Math.min(pressF, fixF)), idle(Math.max(0, fixF - Math.min(pressF, fixF))), hold([LANE_BUTTON[lane]], pressF), idle(2)];
-          } else segs = [idle(wait), hold([LANE_BUTTON[lane]], pressF), idle(2)];
-        }
-      }
-      f = (await r.run(segs, { fields: LOOK, stopWhen })).fields;
-    }
+    await enterSong(r, { song: CFG.song, diff }, LOOK);
+    const p = await r.plan(BOT, { fields: LOOK, maxFrames: CFG.maxSeconds * 60, stopWhen: { field: 'game.screen', equals: SCREEN.results },
+      C: { seed, mode, pressF, FRAME_MS, HUMAN, LANE_BUTTON, PLAY: SCREEN.play } });
+    const f = p.fields;
     const total = f['notes.total'] || 1;
     const acc = (f['notes.perfect'] + 0.5 * f['notes.good']) / total;
     return { done: f['song.done'] === 1, failed: f['song.failed'], acc, perfect: f['notes.perfect'], good: f['notes.good'], miss: f['notes.miss'], total: f['notes.total'], maxCombo: f['game.max_combo'] };
