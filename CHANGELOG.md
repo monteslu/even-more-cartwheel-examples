@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.70.0
+
+- **Ember Throne**: the world's light and stone, the first part of a new look. Shade keeps its detail: the sky's fill
+  under the sun is more than four times as strong as before, so a wall's shaded face, a hillside away from the sun
+  and the ground under a tree read as lit stone and earth instead of black, and contact shade comes from ambient
+  occlusion (GTAO from the depth, half resolution) at the feet of figures, walls and props. Distance reads through
+  height fog in the sky's own horizon colour, thicker in the low ground and thinning with height, with a lobe toward the
+  sun; the sky itself stays clear.
+- **Ember Throne**: real masonry. The buildings' six materials are CC0 photo-scanned sets from Poly Haven (weathered
+  rubble courses for the hollow's ruins and stairs, dusky dressed sandstone for the keep, pale ashlar for the
+  Tidecaller's temple, flagstones, old planks and roof slates; see CREDITS), graded to each place's palette, at a
+  consistent real size (stones of 20 to 40 cm, slates of 10 cm, planks of 20 cm). The flat red brick keep is gone.
+  Every block of a wall is a little lighter or darker, warmer or cooler than the next, and every face goes darker and
+  damper toward the ground it stands on. Walls carry trim: a base course at the foot, a flagstone coping along the top,
+  quoins at the ends, piers along the long walls rising over them, and merlons along the keep's tall walls (all drawn
+  only: collision, walkable ground and paths are as before).
+- **Ember Throne**: the ground. The paving is a mossy cobble with the moss in its joints at about 15 cm a stone (the
+  keep's square blotches of moss are gone; packed dirt now works into the joints over wide stretches instead), and the
+  canyon floor is gravelly sand in place of the cracked-tile sandstone.
+- **Ember Throne**: the braziers burn with a flame of their own: tongues of fire from a flipbook (each born at the bowl,
+  swelling, letting go and thinning away upward), several at once and evenly staggered, so the fire holds one
+  brightness with no flicker (the flash sweep passes on GL and WebGPU). The old cone-shaped tongues are hidden.
+- **Ember Throne**: the cart's memory ceiling is 2 GiB. On WebGPU hosts the cart's heap peaks well above a GL host's
+  while the world's textures upload (about 1 GB against 0.45 GB at 4K), which left no headroom under 1 GiB.
+- **Ember Throne**: the launcher art is recaptured from the new world.
+
 ## 0.69.1
 
 - **Destructo and Detexto**: one aim, one flight. Every ammunition now leaves the launcher at the same speed (62 m/s)

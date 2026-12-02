@@ -33,6 +33,13 @@ taa = true
 ; a depth pass first: the leaf cards and the grass shade only what is in front (0.6 ms less in the wood)
 depth_prepass = true
 vignette = true
+; ambient occlusion from the depth (half resolution): the fill light is strong enough now that a shaded wall holds its
+; detail, so the contact darkening (a figure's feet, a wall's foot, the joints between props and the ground) comes from
+; the occlusion instead of from black shade
+ssao = true
+ssao_radius = 0.5
+ssao_intensity = 0.6
+ssao_power = 1.3
 grade = true
 grade_intensity = 1
 lut = "grade/contrast.cube"
@@ -50,6 +57,19 @@ sky_energy = 1.6
 rayleigh = 1.0
 mie = 0.8
 sun_disk_intensity = 0.35
+
+; aerial perspective: height fog in the sky's own horizon colour, thicker in the low ground and thinning with height, lit
+; by a lobe toward the sun, nothing within 35 m of the camera and the sky itself left clear: far hills fade into the air
+; by their distance and the valleys hold a haze
+[node name="Haze" parent="." type="HeightFog"]
+density = 0.0015
+height_falloff = 0.045
+base_height = 8
+use_sky_color = true
+sun_scatter = 0.5
+max_opacity = 0.45
+start_distance = 35
+sky_distance = 0
 
 [node name="Sun" parent="." type="DirectionalLight3D"]
 color = color(1, 0.94, 0.82, 1)
@@ -93,7 +113,7 @@ macro_tint_scale = 30
 blend_sharpness = 0.28
 parallax_distance = 12
 layer6_parallax = 0.05
-; the keep's moss up through the paving's joints: a crisp height blend between the cobbles and the moss
+; crisp height blends between the cobbles and what grows or settles in their joints
 layer5_blend_sharpness = 0.08
 layer6_blend_sharpness = 0.08
 layer7_blend_sharpness = 0.1
@@ -117,7 +137,7 @@ layer5_normal = "textures/terrain/mud_nr.png"
 layer5_uv_scale = 0.35
 layer6_albedo = "textures/terrain/cobble_ah.png"
 layer6_normal = "textures/terrain/cobble_nr.png"
-layer6_uv_scale = 0.5
+layer6_uv_scale = 0.7
 layer7_albedo = "textures/terrain/ash_ah.png"
 layer7_normal = "textures/terrain/ash_nr.png"
 layer7_uv_scale = 0.45

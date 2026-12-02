@@ -78,10 +78,13 @@ through them); after their biggest blows they stand spent for a moment, open to 
 | `tools/chars/fetch-anims.sh` | the motion: the CC0 Universal Animation Library 1 and 2 fetched and checked, the game's clips picked, joined, timed and filled in (`tools/chars/blender/build_anims.py`) into `assets/anim/ual.glb`, which the packer retargets onto each figure (`assets/models/*.glb.cwimport`) |
 | `tools/capture-chars.sh` | close-ups of the cast at the game camera's distance and at a portrait's |
 | `tools/make-ground.mjs` | the terrain's eight ground layers from CC0 photo-scanned PBR sets (see CREDITS), graded to each region's palette and checked to tile |
-| `tools/make-world-assets.mjs` | the building textures, props, the trees and glowcaps (leaf cards), the cloud layer and the contrast grade |
+| `tools/make-masonry.mjs` | the buildings' six materials (stone, the keep's sandstone, the temple's ashlar, flagstones, planks, slates) from CC0 photo-scanned sets (see CREDITS), graded and checked to tile |
+| `tools/make-world-assets.mjs` | the iron and metal textures, props, the trees and glowcaps (leaf cards), the cloud layer and the contrast grade |
+| `tools/make-flame.mjs` | the braziers' flame flipbook (8 x 8 frames: one tongue of fire over its life) |
 | `tools/survey.sh` | the program table from software GL runs (off the shared GPU) |
 | `tools/swshot.sh` | a screenshot on software GL |
 | `tools/capture-look.sh` | five play frames from each region spread over its fight, for the look check (`LOOK_REGIONS` takes some regions) |
+| `tools/look-areas.mjs` | the world from the gameplay camera in each area (meadow, canyon, marsh, keep, spire, throne, the ramp) from one cart on romdev, GL and WebGPU, with the cart's wasm memory, for before and after looks |
 
 Tests: `node tests/emberthrone-rules.mjs` (the combat feel on the real rules, each rule with a control that must fail),
 `node tests/emberthrone-flash.mjs` (the journey and a boss fight every frame against the photosensitive flash thresholds, with

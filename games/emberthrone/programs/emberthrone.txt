@@ -55,6 +55,7 @@ standard+vcol+instbig+senv+fog2+l0801
 standard+vcol+instbig+senv+fog2+l0801+xcsm
 standard+vcol+instbig+senv+fog2+l0801+xcsm_plain
 basic+trans+fog2+ds
+basic+trans+fog2+ds+xhfog
 depth+instbig+xcluster_csm
 depth+instbig+xcluster_csm_plain
 depth+instbig+xterrain_cluster_csm
@@ -668,3 +669,17 @@ standard+senv+fog2+ds+l1801+xcsm
 standard+senv+fog2+ds+l1801+xcsm_plain
 standard+shadow+senv+fog2+ds+l1801+s100
 standard+shadow+senv+fog2+ds+l1801+s100+xcluster
+# surveyed (tools/programs.mjs): 2 state(s) the runs drew
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l0001+xcluster_csm
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l0001+xcluster_csm_plain
+# closure (tools/programs.mjs): 8 state(s), the surveyed materials in the environments surveyed for their class
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801+xcluster
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801+xcluster_csm
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801+xcluster_csm_plain
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801+xcsm
+standard+map+vcol+rep+nmap+ao+rmap+senv+fog2+l1801+xcsm_plain
+standard+map+vcol+rep+nmap+ao+rmap+shadow+senv+fog2+l1801+s100
+standard+map+vcol+rep+nmap+ao+rmap+shadow+senv+fog2+l1801+s100+xcluster
+# closure (tools/programs.mjs): 1 state(s), the surveyed materials in the environments surveyed for their class
+basic+map+trans+rep+fog2+ds+xhfog

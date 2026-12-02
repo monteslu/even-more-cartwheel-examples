@@ -31,15 +31,10 @@ function weather(px, seed, moss = 0.5) {
   };
 }
 // ── building materials (texture sets: _c, _n, _orm) ─────────────────────
+// (stone, stone_red, marble, flag, wood and slate are CC0 photo scans made by make-masonry.mjs; these two stay generated)
 const SETS = {
-  stone: () => [bake(512, weather(brick({ cols: [[0.74, 0.7, 0.6], [0.66, 0.62, 0.55], [0.6, 0.58, 0.52]], mortar: [0.42, 0.4, 0.35], seed: 101, rows: 8, nx: 3, soot: 0.25 }), 111, 0.55)), 2.6],
-  stone_red: () => [bake(512, weather(brick({ cols: [[0.62, 0.24, 0.18], [0.55, 0.2, 0.16], [0.5, 0.22, 0.2]], mortar: [0.3, 0.22, 0.2], seed: 102, rows: 8, nx: 3, soot: 0.35 }), 112, 0.25)), 2.6],
-  marble: () => [bake(512, slabs({ base: [0.78, 0.86, 0.86], n: 2, seed: 103, tint: [0.95, 1.02, 1.04] })), 1.6],
-  flag: () => [bake(512, slabs({ base: [0.62, 0.58, 0.52], n: 3, seed: 104 })), 2.0],
-  wood: () => [bake(512, planks({ color: [0.46, 0.3, 0.17], n: 6, seed: 105 })), 2.2],
   iron: () => [bake(512, plate({ color: [0.26, 0.27, 0.3], seed: 106, rust: 0.25, diamonds: 0, panels: 2 })), 2.0],
   metal: () => [bake(256, metalTex({ seed: 107, rust: 0.05 })), 1.5],
-  slate: () => [bake(512, brick({ cols: [[0.22, 0.26, 0.4], [0.2, 0.22, 0.36], [0.26, 0.28, 0.44]], mortar: [0.12, 0.12, 0.16], seed: 108, rows: 10, nx: 5, soot: 0.1 })), 2.0],
 };
 
 // ── props ───────────────────────────────────────────────────────────────

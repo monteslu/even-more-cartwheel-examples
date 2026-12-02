@@ -224,14 +224,30 @@ int world_region_at(float x, float z) {
 }
 
 /* ── geometry: boxes merged per material and region ─────────────────── */
-typedef struct mbuf { float *p, *n, *uv; uint32_t *ix; int nv, ni, cv, ci; } mbuf;
+typedef struct mbuf { float *p, *n, *uv, *c; uint32_t *ix; int nv, ni, cv, ci; } mbuf;
 static mbuf MB[RG_COUNT][MT_COUNT];
 static void mb_reserve(mbuf *b, int nv, int ni) {
   if (b->nv + nv > b->cv) {
     b->cv = (b->nv + nv) * 2 + 256;
     b->p = realloc(b->p, sizeof(float) * 3 * (size_t)b->cv), b->n = realloc(b->n, sizeof(float) * 3 * (size_t)b->cv), b->uv = realloc(b->uv, sizeof(float) * 2 * (size_t)b->cv);
+    b->c = realloc(b->c, sizeof(float) * 3 * (size_t)b->cv);
   }
   if (b->ni + ni > b->ci) b->ci = (b->ni + ni) * 2 + 384, b->ix = realloc(b->ix, sizeof(uint32_t) * (size_t)b->ci);
+}
+/* the merged buildings' vertex colour (their material multiplies it in): each block a little lighter or darker, warmer
+ * or cooler than the next (a long wall of one texture stops reading as one repeat), and every face darker and damper
+ * toward the ground it stands on (rain splash, soil and moss creeping up the foot of a wall), fading out 1.6 m up.
+ * MB_DAMP is the colour the foot goes to. Only the merged world meshes draw it; a barrier's own mesh ignores it. */
+static float MB_DAMP[3] = { 0.6f, 0.64f, 0.5f };
+static void mb_colour(float *out, float wx, float wy, float wz, float cx, float cy, float cz) {
+  float k = hash01((int)(cx * 7.3f), (int)(cz * 5.1f + cy * 3.7f), 4401), w = hash01((int)(cx * 3.1f), (int)(cz * 9.7f), 4402);
+  float b = 0.86f + 0.22f * k, warm = (w - 0.5f) * 0.07f;
+  float a = wy - (W_terrain ? world_height(wx, wz) : wy), g = 1 - cw_clampf(a / 1.6f, 0, 1);
+  g = g * g;
+  for (int i = 0; i < 3; i++) {
+    float c = b * (1 + (i == 0 ? warm : i == 2 ? -warm : 0));
+    out[i] = c * (1 + (MB_DAMP[i] - 1) * g);
+  }
 }
 /* a box: centre, half sizes, yaw; uv from world metres on each face (tile metres per repeat) */
 static void mb_box(mbuf *b, float cx, float cy, float cz, float hx, float hy, float hz, float yaw, float tile) {
@@ -248,6 +264,7 @@ static void mb_box(mbuf *b, float cx, float cy, float cz, float hx, float hy, fl
       float wx = cx + lx * c + lz * s, wz = cz - lx * s + lz * c, wy = cy + ly;
       float *p = b->p + 3 * b->nv, *n = b->n + 3 * b->nv, *uv = b->uv + 2 * b->nv;
       p[0] = wx, p[1] = wy, p[2] = wz;
+      mb_colour(b->c + 3 * b->nv, wx, wy, wz, cx, cy, cz);
       n[0] = N[f][0] * c + N[f][2] * s, n[1] = N[f][1], n[2] = -N[f][0] * s + N[f][2] * c;
       /* the face's two axes, in the box's frame (so a wall's courses stay level along it) */
       float u = f < 2 ? lz : lx, v = f == 2 || f == 3 ? lz : ly;
@@ -286,7 +303,7 @@ static int nbox, capbox;
 static void box_add(int rg, int mt, float cx, float cy, float cz, float hx, float hy, float hz, float yaw, bool solid) {
   if (nbox == capbox) capbox = capbox * 2 + 256, BOX = realloc(BOX, sizeof(sbox) * (size_t)capbox);
   BOX[nbox++] = (sbox){ cx, cy, cz, hx, hy, hz, yaw, rg, mt, g_span };
-  static const float TILE[MT_COUNT] = { 2.4f, 2.4f, 3.0f, 2.5f, 2.2f, 2.0f, 2.0f };
+  static const float TILE[MT_COUNT] = { 2.6f, 2.2f, 2.6f, 2.4f, 1.6f, 2.0f, 3.6f };
   mb_box(&MB[rg][mt], cx, cy, cz, hx, hy, hz, yaw, TILE[mt]);
   if (solid) col_box(rg, cx, cy, cz, hx, hy, hz, yaw);
 }
@@ -311,12 +328,41 @@ static float ground_max(float cx, float cz, float hx, float hz, float yaw) {
     }
   return hi;
 }
+/* drawn-only trim on a wall (no body, no walkable top, not in the box catalogue: collision, the ground the rules read and
+ * the grounding check's boxes are the wall's own): a base course standing proud of the face at the foot, a coping of
+ * flagstones overhanging the top, piers (buttresses) along a long wall rising a little over it, quoins at its ends, and
+ * on the keep's tall walls merlons along the coping. Every piece breaks the slab's silhouette or its long flat face; all
+ * of them stand on or in the wall or sink into the ground under it, so nothing floats. */
+static void wall_trim(int rg, int mt, float cx, float cz, float len, float thick, float yaw, float lo, float hi, float h) {
+  float c = cw_cos(yaw), s = cw_sin(yaw), foot = hi - h;
+  mbuf *M = &MB[rg][mt], *F = &MB[rg][MT_FLAG];
+  static const float TILE[MT_COUNT] = { 2.6f, 2.2f, 2.6f, 2.4f, 1.6f, 2.0f, 3.6f };
+  float t = TILE[mt];
+  if (h > 0.6f) mb_box(M, cx, (lo + foot + 0.42f) / 2, cz, len / 2 + 0.03f, (foot + 0.42f - lo) / 2, thick / 2 + 0.07f, yaw, t); /* base course */
+  if (h >= 0.8f) mb_box(F, cx, hi + 0.08f, cz, len / 2 + 0.06f, 0.08f, thick / 2 + 0.08f, yaw, 2.4f);                           /* coping */
+  if (h >= 1.1f) {
+    for (int e = -1; e <= 1; e += 2) { /* quoins */
+      float d = (float)e * (len / 2 - 0.28f);
+      mb_box(M, cx + c * d, (lo + hi + 0.12f) / 2, cz - s * d, 0.3f, (hi + 0.12f - lo) / 2, thick / 2 + 0.1f, yaw, t);
+    }
+    int np = (int)(len / 4.6f);
+    for (int k = 1; k < np; k++) { /* piers */
+      float d = ((float)k / (float)np - 0.5f) * len, top = hi + 0.22f;
+      mb_box(M, cx + c * d, (lo + top) / 2, cz - s * d, 0.32f, (top - lo) / 2, thick / 2 + 0.18f, yaw, t);
+      mb_box(F, cx + c * d, top + 0.06f, cz - s * d, 0.38f, 0.06f, thick / 2 + 0.24f, yaw, 2.4f);
+    }
+  }
+  if (mt == MT_STONE_RED && h >= 2.5f) /* merlons */
+    for (float d = -len / 2 + 0.9f; d < len / 2 - 0.6f; d += 1.5f)
+      mb_box(M, cx + c * d, hi + 0.16f + 0.32f, cz - s * d, 0.36f, 0.32f, thick / 2 - 0.05f, yaw, t);
+}
 /* a wall from (x0, z0) to (x1, z1): its foot sunk to the lowest ground along it, its top `h` over the highest */
 static void wall(int rg, int mt, float x0, float z0, float x1, float z1, float h, float thick) {
   float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz), yaw = cw_atan2(dx, dz) - CW_PI / 2;
   float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   float lo = ground_min(cx, cz, len / 2, thick / 2, yaw) - 0.6f, hi = ground_max(cx, cz, len / 2, thick / 2, yaw) + h;
   box_add(rg, mt, cx, (lo + hi) / 2, cz, len / 2, (hi - lo) / 2, thick / 2, yaw, true);
+  wall_trim(rg, mt, cx, cz, len, thick, yaw, lo, hi, h);
   /* weathering: a broken course or two standing up from the top, a fallen block at the foot */
   uint32_t hs = (uint32_t)(int)(cx * 13 + cz * 7);
   float c = cw_cos(yaw), s = cw_sin(yaw);
@@ -374,7 +420,7 @@ static void house(int rg, float cx, float cz, float w, float d, float h, int doo
       /* a pitched slab is a box turned about x: drawn only (the walls carry it) */
       mbuf *m = &MB[rg][MT_SLATE];
       int v0 = m->nv;
-      mb_box(m, b.cx, b.cy, b.cz, b.hx, b.hy, b.hz, 0, 2.0f);
+      mb_box(m, b.cx, b.cy, b.cz, b.hx, b.hy, b.hz, 0, 3.6f);
       float s = cw_sin(-(float)sd * pitch), c = cw_cos(pitch); /* the outer edge down: an A, not a V */
       for (int v = v0; v < m->nv; v++) { /* rotate about the slab's centre line */
         float *p = m->p + 3 * v, *n = m->n + 3 * v;
@@ -410,6 +456,36 @@ static void shadows(t3_object *o, bool cast) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH) o->cast_shadow = cast, o->receive_shadow = true;
   for (int i = 0; i < o->child_count; i++) shadows(o->children[i], cast);
 }
+/* the brazier's old flame: its glowing tongues (the mesh's part in the ember material: emissive, no emissive map) hidden,
+ * the flipbook fire (brazier_flame) burns in its place */
+static void hide_tongues(t3_object *o) {
+  if (o->type == T3_MESH) {
+    t3_mesh *m = (t3_mesh *)o;
+    for (int i = 0; i < m->material_count; i++)
+      if (m->materials[i] && !m->materials[i]->emissive_map && m->materials[i]->emissive_intensity >= 4) o->visible = false;
+  }
+  for (int i = 0; i < o->child_count; i++) hide_tongues(o->children[i]);
+}
+/* a brazier's fire: tongues of flame from a flipbook (tools/make-flame.mjs: each tongue born at the bowl, swelling, letting
+ * go and thinning away), six alive at once and evenly staggered, so the fire's brightness holds while each tongue swells
+ * and fades: no flicker, no strobe (tests/flash-sweep.json). Its light holds steady. */
+static void brazier_flame(int rg, float x, float y, float z) {
+  cw_node n = cw_node_new("GPUParticles3D", "Flame");
+  cw_node_add_child(W_region_node[rg], n);
+  static const char *const P[] = { "amount", "6", "lifetime", "0.9", "explosiveness", "0", "one_shot", "false", "emission_shape", "SPHERE",
+    "emission_radius", "0.1", "direction", "vec3(0, 1, 0)", "spread", "6", "speed_min", "0.3", "speed_max", "0.45", "gravity", "vec3(0, 0.5, 0)",
+    "size", "0.95", "size_random", "0.15", "size_curve", "\"0 0.75, 0.35 1, 1 0.9\"", "color_ramp", "\"0 1 1 1 0, 0.12 1 1 1 1, 0.8 1 1 1 1, 1 1 1 1 0\"",
+    "energy", "3.2", "blend", "ADD", "angle", "0", "angle_random", "0", "soft_distance", "0.15",
+    "texture", "\"textures/fx/flame.png\"", "hframes", "8", "vframes", "8", "preprocess", "1", NULL };
+  for (int i = 0; P[i]; i += 2) {
+    cw_value v;
+    const cw_prop *p = cw_node_find_prop(n, P[i], NULL);
+    if (p && p->type == CW_T_ENUM) cw_node_set(n, P[i], cw_val_enum(P[i + 1]));
+    else if (p && cw_value_parse(P[i + 1], p->type, &v)) cw_node_set(n, P[i], v);
+    else cw_error("emberthrone: bad flame setting %s = %s", P[i], P[i + 1]);
+  }
+  cw_node3d_set_position(n, (t3_vec3){ x, y, z });
+}
 /* a prop at (x, z) on the ground under it (`r`: its footprint, the lowest ground under it so no edge floats; sink
  * pushes it in), facing yaw, scaled. Returns its node. */
 static cw_node prop(int rg, const char *file, float x, float z, float yaw, float scale, float r, float sink, bool cast) {
@@ -420,6 +496,7 @@ static cw_node prop(int rg, const char *file, float x, float z, float yaw, float
   t3_object *o = prop_obj(file);
   if (!o) { cw_error("emberthrone: %s did not load", file); return (cw_node){ 0 }; }
   shadows(o, cast);
+  if (!strcmp(file, "brazier")) hide_tongues(o);
   char nm[32];
   snprintf(nm, sizeof nm, "P%d_%s", nprop, file);
   cw_node n = cw_node_new("Node3D", nm);
@@ -578,7 +655,7 @@ static int barrier(int kind, int rg, int mt, float x, float z, float yaw, float 
   t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, m.n, m.nv, 3));
   t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, m.uv, m.nv, 2));
   t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, m.ix, m.ni, 1));
-  free(m.p), free(m.n), free(m.uv), free(m.ix);
+  free(m.p), free(m.n), free(m.uv), free(m.c), free(m.ix);
   extern t3_material *world_material(int mt, float tint);
   t3_mesh *mesh = t3_mesh_new(g, world_material(kind == OB_GATE ? MT_IRON : mt, kind == OB_CRACKED ? 0.85f : 1));
   mesh->base.cast_shadow = true, mesh->base.receive_shadow = true;
@@ -696,6 +773,12 @@ t3_material *world_material(int mt, float tint) {
     MAT_TINT[mt]->color = (t3_color){ 0.82f, 0.78f, 0.72f };
   }
   return MAT_TINT[mt];
+}
+/* the merged buildings' material: the set's, with their vertex colour (mb_colour) multiplied in */
+static t3_material *MAT_VC[MT_COUNT];
+static t3_material *world_material_vc(int mt) {
+  if (!MAT_VC[mt]) MAT_VC[mt] = t3_material_clone(world_material(mt, 1)), MAT_VC[mt]->vertex_colors = true;
+  return MAT_VC[mt];
 }
 
 /* ── foes and route ────────────────────────────────────────────────── */
@@ -820,12 +903,12 @@ static void paint_and_shape(void) {
         /* and cold teal moss in patches: the warm keep carries its complementary accent in its own ground */
         if (base == 7 && over == 7) { n = fbm((float)x / 6, (float)z / 6, 909, 3); if (n > 0.5f) over = 5, blend = (int)(cw_clampf((n - 0.5f) / 0.14f, 0, 1) * 225); } /* (an overlay: the height blend lets it up in the ash's hollows first, fading at its edges) */
       }
-      /* moss in the keep's paving: never a whole texel, an overlay the height blend lets up only where the cobbles are
-       * low, so it grows in the joints first and spreads over the stones toward a patch's heart, fading at its edges
-       * (layer6_blend_sharpness and layer5's keep the joints crisp) */
+      /* the keep's paving: its scan carries moss in the joints already; over 9 m swathes, packed dirt let up into the low
+       * joints by the height blend (never more than half a texel's share), so a long courtyard of one cobble breaks into
+       * worn and swept stretches. (A moss overlay in patches here drew as blocks of the control grid.) */
       else if (base == 6 && rgn[i] == RG_KEEP) {
-        n = fbm((float)x / 3.5f, (float)z / 3.5f, 911, 3);
-        if (n > 0.48f) over = 5, blend = (int)(cw_clampf((n - 0.48f) / 0.18f, 0, 1) * 190);
+        n = fbm((float)x / 9, (float)z / 9, 911, 3);
+        if (n > 0.52f) over = 2, blend = (int)(cw_clampf((n - 0.52f) / 0.2f, 0, 1) * 120);
       }
 #undef PATCH
       if (bl[i] > 0) over = ov[i], blend = bl[i]; /* a path's soft edge */
@@ -972,6 +1055,7 @@ static void build_keep(void) {
   static const float BRAZ[][2] = { { 44, 98 }, { 66, 98 }, { 44, 118 }, { 66, 118 }, { 70, 205 }, { 52, 200 } };
   for (int i = 0; i < 6; i++) {
     prop_solid(R, "brazier", BRAZ[i][0], BRAZ[i][1], 0, 1.0f, 0.5f, 0.02f, 0.5f, 1.0f);
+    brazier_flame(R, BRAZ[i][0], world_ground(BRAZ[i][0], BRAZ[i][1], world_height(BRAZ[i][0], BRAZ[i][1]) + 3) + 0.95f, BRAZ[i][1]);
     cw_node l = cw_node_new("OmniLight3D", "Fire");
     cw_node_add_child(W_region_node[R], l);
     if (nlamps < 64) LAMPS[nlamps++] = l;
@@ -1470,8 +1554,9 @@ void world_build(cw_tree *tree) {
       t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, b->p, b->nv, 3));
       t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, b->n, b->nv, 3));
       t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, b->uv, b->nv, 2));
+      t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, b->c, b->nv, 3));
       t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, b->ix, b->ni, 1));
-      t3_mesh *mesh = t3_mesh_new(g, world_material(m, 1));
+      t3_mesh *mesh = t3_mesh_new(g, world_material_vc(m));
       mesh->base.cast_shadow = true, mesh->base.receive_shadow = true;
       char nm[24];
       snprintf(nm, sizeof nm, "Build%d_%d", r, m);
@@ -1479,7 +1564,7 @@ void world_build(cw_tree *tree) {
       cw_node_add_child(W_region_node[r], n);
       cw_mesh3d_set_procedural(n, mesh);
       t3_release(mesh), t3_release(g);
-      free(b->p), free(b->n), free(b->uv), free(b->ix);
+      free(b->p), free(b->n), free(b->uv), free(b->c), free(b->ix);
       memset(b, 0, sizeof *b);
     }
   for (int i = 0; i < g_nobj; i++) world_obj_state(i, false);
@@ -1607,7 +1692,7 @@ void world_page(float x, float z, int region) {
 typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi, sun[3], sun_e, expo; } look;
 static const look LOOK[RG_COUNT] = {
   /* the meadow: a clear gold morning, a deep blue morning haze over the far hills (depth, and the sky stands out) */
-  { { 0.3f, 0.42f, 0.72f }, 0.005f, { 1, 0.95f, 0.85f }, 0.1f, { 0.6f, 0.76f, 1 }, { 0.42f, 0.38f, 0.22f }, 0.5f, { 1, 0.93f, 0.8f }, 4.5f, 1.84f },
+  { { 0.3f, 0.42f, 0.72f }, 0.005f, { 1, 0.95f, 0.85f }, 0.3f, { 0.6f, 0.76f, 1 }, { 0.42f, 0.38f, 0.22f }, 0.5f, { 1, 0.93f, 0.8f }, 4.5f, 1.84f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.56f },
   /* the marsh: teal and violet, a thicker cool mist */
@@ -1624,7 +1709,8 @@ static const look LOOK[RG_COUNT] = {
   { { 0.22f, 0.42f, 0.36f }, 0.006f, { 0.7f, 0.75f, 1 }, 0.9f, { 0.6f, 0.7f, 0.85f }, { 0.25f, 0.22f, 0.3f }, 0.85f, { 1, 0.92f, 0.8f }, 3.0f, 1.72f },
 };
 static look CUR;
-static const float g_amb_k = 0.26f; /* the fill under the sun kept low, so shadows have depth */
+static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
+static float g_expo_k = 1; /* (ADV_PROBE_AMBK / ADV_PROBE_EXPOK, development: the fill and the exposure scaled, read each frame for tuning) */
 static bool CUR_SET;
 /* the depth pass first (assets/scenes/main.cwscene depth_prepass) everywhere but the meadow. It draws every opaque
  * thing once more, with the colour program and no colour written, so that the leaf cards, the moss and the paving shade
@@ -1665,13 +1751,14 @@ void world_colour(float x, float z, float dt) {
   cw_node_set(W_env, "fog_color", cw_val_color(CUR.fog[0], CUR.fog[1], CUR.fog[2], 1));
   cw_node_set(W_env, "fog_density", cw_val_float(CUR.density));
   cw_node_set(W_env, "ambient_color", cw_val_color(CUR.amb[0], CUR.amb[1], CUR.amb[2], 1));
+  { const char *a = getenv("ADV_PROBE_AMBK"), *x = getenv("ADV_PROBE_EXPOK"); if (a) g_amb_k = (float)atof(a); if (x) g_expo_k = (float)atof(x); }
   cw_node_set(W_env, "ambient_energy", cw_val_float(CUR.amb_e * g_amb_k));
   cw_node_set(W_env, "sky_color", cw_val_color(CUR.sky[0], CUR.sky[1], CUR.sky[2], 1));
   cw_node_set(W_env, "ground_color", cw_val_color(CUR.gnd[0], CUR.gnd[1], CUR.gnd[2], 1));
   cw_node_set(W_env, "hemi_energy", cw_val_float(CUR.hemi * g_amb_k));
   cw_node_set(W_sun, "color", cw_val_color(CUR.sun[0], CUR.sun[1], CUR.sun[2], 1));
   cw_node_set(W_sun, "energy", cw_val_float(CUR.sun_e));
-  cw_node_set(W_post, "exposure", cw_val_float(CUR.expo));
+  cw_node_set(W_post, "exposure", cw_val_float(CUR.expo * g_expo_k));
 }
 
 /* the grounding check: every prop's base against the walkable ground under it (terrain and buildings), every

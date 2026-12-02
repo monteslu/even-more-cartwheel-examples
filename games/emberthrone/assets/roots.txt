@@ -73,6 +73,7 @@ textures/clouds_c.png
 textures/flag_c.png
 textures/flag_n.png
 textures/flag_orm.png
+textures/fx/flame.png
 textures/iron_c.png
 textures/iron_n.png
 textures/iron_orm.png
