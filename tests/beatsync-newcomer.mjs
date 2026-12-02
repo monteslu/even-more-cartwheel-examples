@@ -6,8 +6,8 @@
 //     come down to the gate, as the debug fields cue.lane, cue.ms and song.ms give them: what the rivers draw) and the
 //     how-to of the count-in (each button under its river). Never the chart;
 //   - it is a human, not a machine: it presses each note with a timing error (human.sigmaMs about a late bias,
-//     human.biasMs) and holds the button about human.pressMs; one romdev request a note (the frames up to and through
-//     the press, returning the next cue);
+//     human.biasMs) and holds the button about human.pressMs; it looks once a note (the frames up to and through the
+//     press, then the next cue), the whole song in one romdev request (romdev's policy op runs the bot in the host);
 //   - it plays on a pad (west, south, east), the device every player has (the game binds no keys: every host maps the
 //     keyboard to pad 0, so a keyboard player is this pad player).
 // It passes when the song is cleared (tests/beatsync-game.json newcomer.goal: the crowd never left) within maxSeconds.
@@ -30,38 +30,39 @@ const OUT = join(ROOT, 'out/gate/beatsync-newcomer');
 mkdirSync(OUT, { recursive: true });
 const FRAME_MS = 1000 / 60;
 
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
 const LOOK = ['song.ms', 'cue.lane', 'cue.ms', 'song.done', 'song.failed', 'game.screen', 'game.energy', 'notes.hit', 'notes.miss', 'notes.total'];
+
+// The bot, as the source romdev's policy op runs (one look a note: the frames up to and through the press, then the
+// next cue): its own seeded generator (mulberry32) and Gaussian timing error, the pad held for each note.
+const BOT = `(f, t) => {
+  if (!C.rand) {
+    let a = C.seed >>> 0;
+    C.rand = () => { a = (a + 0x6d2b79f5) >>> 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x ^= x + Math.imul(x ^ (x >>> 7), 61 | x); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  }
+  const rand = C.rand, gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const hold = (lane, frames) => ({ pads: [{ buttons: [C.LANE_BUTTON[lane]] }], frames });
+  const idle = (frames) => ({ pads: [{ buttons: [] }], frames });
+  const log = t.look ? [t.frame, f['song.ms'], f['cue.lane'], f['notes.hit'], f['notes.miss'], +f['game.energy'].toFixed(2)] : undefined;
+  if (f['game.screen'] !== C.PLAY) return { stop: true, log };
+  if (C.blind) return { segs: [idle(Math.round(26 + rand() * 4)), hold(Math.floor(rand() * 3), C.pressF)], log }; // its own steady pulse, a lane at random
+  if (f['cue.lane'] < 0) return { segs: [idle(30)], log }; // nothing coming: the song plays out
+  const lane = f['cue.lane'];
+  const due = f['cue.ms'] - f['song.ms'] + C.biasMs + gauss() * C.sigmaMs;
+  const wait = Math.max(0, Math.round(due / C.FRAME_MS) - 1);
+  return { segs: [idle(wait), hold(lane, C.pressF), idle(2)], log };
+}`;
 
 async function play(gpu, seed, blind) {
   const r = await openBeatsync('beatsync', { gpu, tag: blind ? 'newcomer-control' : 'newcomer' });
-  const rand = rng(seed);
-  const log = [];
-  const hold = (lane, frames) => ({ pads: [{ buttons: [LANE_BUTTON[lane]] }], frames });
-  const idle = (frames) => ({ pads: [{ buttons: [] }], frames });
-  const stopWhen = { field: 'game.screen', equals: SCREEN.results };
   try {
-    let f = await enterSong(r, { song: +opt('song', CFG.song ?? 0), diff: CFG.difficulty ?? 0 }, LOOK);
-    const t0 = r.now(), limit = t0 + Math.round(+opt('max-seconds', CFG.maxSeconds || 240) * 60);
+    await enterSong(r, { song: +opt('song', CFG.song ?? 0), diff: CFG.difficulty ?? 0 }, LOOK);
+    const t0 = r.now(), maxFrames = Math.round(+opt('max-seconds', CFG.maxSeconds || 240) * 60);
     const pressF = Math.max(2, Math.round(HUMAN.pressMs / FRAME_MS));
-    while (r.now() < limit && f['game.screen'] === SCREEN.play) {
-      let segs;
-      if (blind) { // its own steady pulse, a lane at random
-        segs = [idle(Math.round(26 + rand() * 4)), hold(Math.floor(rand() * 3), pressF)];
-      } else if (f['cue.lane'] < 0) segs = [idle(30)]; // nothing coming: the song plays out
-      else {
-        const lane = f['cue.lane'];
-        const due = f['cue.ms'] - f['song.ms'] + HUMAN.biasMs + gauss(rand) * HUMAN.sigmaMs;
-        const wait = Math.max(0, Math.round(due / FRAME_MS) - 1);
-        segs = [idle(wait), hold(lane, pressF), idle(2)];
-      }
-      f = (await r.run(segs, { fields: LOOK, stopWhen })).fields;
-      log.push([r.now() - t0, f['song.ms'], f['cue.lane'], f['notes.hit'], f['notes.miss'], +f['game.energy'].toFixed(2)]);
-    }
+    const p = await r.plan(BOT, { fields: LOOK, maxFrames, stopWhen: { field: 'game.screen', equals: SCREEN.results },
+      C: { seed, blind, pressF, biasMs: HUMAN.biasMs, sigmaMs: HUMAN.sigmaMs, FRAME_MS, LANE_BUTTON, PLAY: SCREEN.play } });
+    const f = p.fields;
+    const log = (p.logs || []).map((q) => q.log);
+    log.push([p.framesRun, f['song.ms'], f['cue.lane'], f['notes.hit'], f['notes.miss'], +f['game.energy'].toFixed(2)]);
     const done = f['song.done'] === 1;
     if (!done) await r.shotTo(join(OUT, `${gpu}-pad-${blind ? 'control' : seed}-end.png`));
     return { done, secs: ((r.now() - t0) / 60).toFixed(1), hit: f['notes.hit'], miss: f['notes.miss'], total: f['notes.total'], failed: f['song.failed'], log };

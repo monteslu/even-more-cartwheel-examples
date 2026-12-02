@@ -56,6 +56,45 @@ export async function openBeatsync(app, { gpu = 'gl', seed = 1, tag = '' } = {})
       extra += r.framesRun;
       return { fields: r.fields || null, stopped: r.stopped || false, framesRun: r.framesRun };
     },
+    /** a reacting bot for a whole stretch in ONE request: romdev's input({op:'policy'}) (romdev 0.159.0 or later). `script`
+     * is JS source of (fields, history, t) => ({ports, hold?, stop?, log?, result?}) run in romdev's sandbox (seeded rng(),
+     * no clock); it is called with `fields` after each hold. Returns romdev's result {framesRun, looks, stopped, fields,
+     * result, logs, shots}. */
+    async policy({ script, fields, maxFrames, every = 1, stopWhen = null, seed = 1, shots = null, timeoutMs = 250 }) {
+      const r = await call('input', { op: 'policy', script, fields, maxFrames, every, seed, timeoutMs, ...(stopWhen ? { stopWhen } : {}), ...(shots ? { shots } : {}) }, h.session, { timeoutMs: 600000 + maxFrames * 3000 });
+      if (!r || typeof r.framesRun !== 'number') throw new Error(`romdev input({op:'policy'}) returned no run: ${JSON.stringify(r).slice(0, 300)}`);
+      if (r.logsDropped) throw new Error(`romdev input({op:'policy'}) dropped ${r.logsDropped} log entries (1000 a run): log less`);
+      extra += r.framesRun;
+      return r;
+    },
+    /** a bot that plans in segments, for a whole stretch in ONE request (romdev's policy op): `decide` is JS source of
+     * (f, t) => ({ segs: [{ pads: [{ buttons }], frames }, ...], log? }) or ({ stop: true, result? }), called with the
+     * fields after the last plan's segments ran (as a loop of r.run(segs, { fields }) would see them, one look a plan);
+     * `C` is handed to it as a constant. romdev's seeded rng() is there. Returns the policy result; a result with an
+     * `error` throws. */
+    async plan(decide, { fields, maxFrames, C = {}, stopWhen = null, seed = 1 }) {
+      const script = `(() => {
+  const C = ${JSON.stringify(C)};
+  const decide = (${decide});
+  const ports = (pads) => pads.map((p) => Object.fromEntries(((p && p.buttons) || []).map((b) => [b, true])));
+  let q = [];
+  return (f, h, t) => {
+    let log;
+    if (!q.length) {
+      const d = decide(f, t);
+      if (d.stop) return { stop: true, result: d.result, log: d.log };
+      q = d.segs.filter((s) => s.frames > 0);
+      if (!q.length) return { stop: true, result: { error: 'the plan at look ' + t.look + ' has no frames' } };
+      log = d.log;
+    }
+    const s = q.shift();
+    return { ports: ports(s.pads), hold: s.frames, log };
+  };
+})()`;
+      const r = await h.policy({ script, fields, maxFrames, stopWhen, seed });
+      if (r.result && r.result.error) throw new Error(r.result.error);
+      return r;
+    },
     /** any other romdev tool on this host */
     call: (tool, args, opts) => call(tool, args, h.session, opts),
     shotTo: (file) => h.shot(resolve(file)),
@@ -67,24 +106,27 @@ export const tap = (button, frames = 4, gap = 20) => [{ pads: [{ buttons: [butto
 
 /** from the title to the first frame of a song's play, as a player does it on a pad: Play on the title, Start on the join
  * screen (one player), the song
- * (index `song` from the top of the list), the difficulty, accept. One request a screen; returns the fields after. */
+ * (index `song` from the top of the list), the difficulty, accept. One romdev request in all (romdev's policy op: one
+ * look a screen, as a player reads it); returns the fields after. */
 export async function enterSong(r, { song = 0, diff = 0 }, fields) {
   const look = ['shell.screen', 'game.screen', 'song.index', 'song.pick', ...fields];
-  let f = (await r.run([{ pads: [{ buttons: [] }], frames: 30 }], { fields: look })).fields;
-  for (let tries = 0; tries < 30; tries++) {
+  const decide = `(f, t) => {
+    const tap = (button, frames = 4, gap = 20) => [{ pads: [{ buttons: [button] }], frames }, { pads: [{ buttons: [] }], frames: gap }];
+    if (t.look === 0) return { segs: [{ pads: [{ buttons: [] }], frames: 30 }] };
+    if (C.tries++ >= 30) return { stop: true, result: { error: 'enterSong: did not reach the song in 30 presses' } };
     const shell = f['shell.screen'], scr = f['game.screen'];
-    let segs;
-    if (shell === 0) segs = [{ pads: [{ buttons: [] }], frames: 30 }]; // loading
-    else if (shell === 1) segs = tap('south'); // the title: Play
-    else if (shell === 2) segs = tap('start'); // the join screen: Start plays alone
-    else if (shell !== 3) throw new Error(`enterSong: the shell is on screen ${shell}`);
-    else if (scr === SCREEN.play) return f;
-    else if (scr === SCREEN.select) segs = f['song.index'] !== song ? tap(f['song.index'] < song ? 'down' : 'up') : tap('south');
-    else if (scr === SCREEN.diff) segs = f['song.pick'] !== diff ? tap(f['song.pick'] < diff ? 'down' : 'up') : tap('south', 4, 2);
-    else throw new Error(`enterSong: the game is on screen ${scr}`);
-    f = (await r.run(segs, { fields: look })).fields;
-  }
-  throw new Error('enterSong: did not reach the song in 30 presses');
+    if (shell === 0) return { segs: [{ pads: [{ buttons: [] }], frames: 30 }] }; // loading
+    if (shell === 1) return { segs: tap('south') }; // the title: Play
+    if (shell === 2) return { segs: tap('start') }; // the join screen: Start plays alone
+    if (shell !== 3) return { stop: true, result: { error: 'enterSong: the shell is on screen ' + shell } };
+    if (scr === ${SCREEN.play}) return { stop: true };
+    if (scr === ${SCREEN.select}) return { segs: f['song.index'] !== C.song ? tap(f['song.index'] < C.song ? 'down' : 'up') : tap('south') };
+    if (scr === ${SCREEN.diff}) return { segs: f['song.pick'] !== C.diff ? tap(f['song.pick'] < C.diff ? 'down' : 'up') : tap('south', 4, 2) };
+    return { stop: true, result: { error: 'enterSong: the game is on screen ' + scr } };
+  }`;
+  const p = await r.plan(decide, { fields: look, maxFrames: 31 * 30, C: { song, diff, tries: 0 } });
+  if (p.stopped?.reason !== 'script') throw new Error(`enterSong: stopped by ${JSON.stringify(p.stopped)} before the song`);
+  return p.fields;
 }
 
 /** the gpus a gate runs on: --gpu gl|webgpu|both (default both) */
