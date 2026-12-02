@@ -20,7 +20,7 @@
 // A table that lacks states is filled with the engine's tool: collect them (--collect <file>), then
 //   node deps/cartwheel-sdk/linux-x64/tools/programs.mjs --table games/beatsync/programs/beatsync.txt --missing <file> --build build/native
 //
-//   node tests/beatsync-programs.mjs [--gpu gl|webgpu|both] [--no-control] [--collect <file>]
+//   node tests/beatsync-programs.mjs [--gpu gl|webgpu|both] [--no-control] [--collect <file>] [--only <text>]
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ROOT } from './lib/romdev.mjs';
@@ -30,6 +30,8 @@ const argv = process.argv.slice(2);
 // --collect <file>: append every state a run lacked to the file, one a line
 const COLLECT = argv.includes('--collect') ? resolve(argv[argv.indexOf('--collect') + 1]) : null;
 const GPUS = gpusOf(argv);
+// --only <text>: only the runs whose label holds the text (a narrow check while working; the gate is every run)
+const ONLY = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null;
 const GAME = JSON.parse(readFileSync(join(ROOT, 'tests/beatsync-game.json'), 'utf8'));
 const FRAMES = GAME.autopilot?.frames;
 if (!(FRAMES > 0)) { console.error('tests/beatsync-game.json: autopilot.frames is missing'); process.exit(2); }
@@ -86,15 +88,18 @@ async function run(gpu, { label, cartPath, seed = 1, preset = null, set = [], sw
     if (menus) {
       // the shell's screens with presses, as a player goes through them (the loading screen first, as long as the
       // machine makes it): Play on the title, a seat on the join screen, Start
-      const tap = (b) => r.run([{ pads: [{ buttons: [b] }], frames: 6 }, { pads: [{ buttons: [] }], frames: 24 }]);
-      let screen = -1, joined = false;
-      for (let tries = 0; tries < 30 && screen !== 3; tries++) {
-        screen = (await r.fields())['shell.screen'];
-        if (screen === 1) await tap('south');
-        else if (screen === 2) { await tap(joined ? 'start' : 'south'); joined = true; }
-        else if (screen !== 3) await r.run([{ pads: [{ buttons: [] }], frames: 30 }]);
-      }
-      if (screen !== 3) throw new Error('programs: the game did not reach play through its menus');
+      // (one romdev request: romdev's policy op looks at shell.screen after each press, at most 30 looks)
+      const decide = `(f, t) => {
+        const tap = (b) => [{ pads: [{ buttons: [b] }], frames: 6 }, { pads: [{ buttons: [] }], frames: 24 }];
+        const screen = f['shell.screen'];
+        if (screen === 3) return { stop: true };
+        if (++C.reads >= 30) return { stop: true, result: { error: 'programs: the game did not reach play through its menus' } };
+        if (screen === 1) return { segs: tap('south') };
+        if (screen === 2) { const b = C.joined ? 'start' : 'south'; C.joined = true; return { segs: tap(b) }; }
+        return { segs: [{ pads: [{ buttons: [] }], frames: 30 }] };
+      }`;
+      const p = await r.plan(decide, { fields: ['shell.screen'], maxFrames: 30 * 30, C: { joined: false, reads: 0 } });
+      if (p.stopped?.reason !== 'script') throw new Error('programs: the game did not reach play through its menus');
       await r.run([{ pads: [{ buttons: [] }], frames: 600 }]);
     } else if (switchTo) { /* the preset changed half way through the run, as a player's settings or Auto do */
       await r.stepTo(Math.round(FRAMES / 2));
@@ -109,7 +114,7 @@ async function run(gpu, { label, cartPath, seed = 1, preset = null, set = [], sw
 
 let failed = 0, requests = 0;
 for (const gpu of GPUS) {
-  const runs = [
+  const all = [
     ...PRESETS.map((p) => ({ label: `autopilot at ${p}`, cartPath: autoCart, preset: p })),
     // Auto's rungs between the presets (src/render/quality.c LADDER): a player on Auto steps through them
     { label: 'autopilot on Auto\'s High rung with medium shadows', cartPath: autoCart, preset: 'high', set: ['shadows medium'] },
@@ -121,6 +126,7 @@ for (const gpu of GPUS) {
     { label: 'autopilot as a player runs it (no seed: the loading screen\'s warm-up, Auto graphics)', cartPath: autoCart, seed: null },
     { label: 'the game through its menus as a player runs it (no seed)', cartPath: cart, seed: null, menus: true },
   ];
+  const runs = ONLY ? all.filter((x) => x.label.includes(ONLY)) : all;
   const lacked = new Set();
   for (const spec of runs) {
     const [label, states, calls] = await run(gpu, spec);
