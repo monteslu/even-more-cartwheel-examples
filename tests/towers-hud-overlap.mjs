@@ -28,7 +28,7 @@
 // seat's cursor at 1920x1080 on GL into DIR: style0.png, style1-hint.png, style1.png). ROMDEV_URL picks the server (default 127.0.0.1:7331, or
 // ROMDEV_PORT). Input goes as ranged calls (one input({op:'sequence'}) per run: romdev's timeline op drives two
 // ports only, and four seats need four).
-import { request as httpRequest } from 'node:http';
+import { call } from './lib/romdev.mjs';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,34 +55,13 @@ async function sweepSlots(s) {
 const OUT = join(ROOT, 'out', 'gate', 'towers-hud-overlap');
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const BASE = new URL(process.env.ROMDEV_URL || `http://127.0.0.1:${process.env.ROMDEV_PORT || 7331}`);
 // the cart's own size on a deterministic load (1280x720, cw_main), then the sizes a host asks for (preferredSize, a load with no seed)
 const SIZES = QUICK ? [{ w: 1280, h: 720, det: true }] : [{ w: 1280, h: 720, det: true }, { w: 1920, h: 1080 }, { w: 1024, h: 768 }];
 const SWEEP_MAPS = opt('maps', null) ? opt('maps', null).split(',').map(Number) : QUICK ? [1, 8, 22] : Array.from({ length: 30 }, (_, i) => i + 1); // (--maps a,b: these maps)
 const DIFF = 40, DIFF_SHARE = 0.01; // a pixel differs past 40 of 255 in a channel; a text box fails past 1% of its pixels
 
-function post(tool, args, session) {
-  const body = JSON.stringify(args);
-  return new Promise((ok, fail) => {
-    const req = httpRequest({ host: BASE.hostname, port: BASE.port || 80, path: `/tool/${tool}`, method: 'POST', agent: false,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'x-romdev-session': session, 'x-romdev-agent': 'towers-hud-overlap' } }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => { text += c; });
-      res.on('end', () => {
-        clearTimeout(timer);
-        let b;
-        try { b = JSON.parse(text); } catch { b = text; }
-        if (b && Array.isArray(b.content)) { const t = b.content.find((c) => c.type === 'text'); try { b = JSON.parse(t.text); } catch { b = t ? t.text : b; } }
-        if (res.statusCode < 200 || res.statusCode >= 300 || (b && b.isError)) fail(new Error(`romdev ${tool}: ${typeof b === 'string' ? b : JSON.stringify(b).slice(0, 1500)}`));
-        else ok(b);
-      });
-    });
-    const timer = setTimeout(() => req.destroy(new Error(`romdev ${tool}: no reply in 600 s`)), 600000);
-    req.on('error', (e) => { clearTimeout(timer); fail(new Error(`romdev at ${BASE.origin} ${tool}: ${e.message} (is the server running?)`)); });
-    req.end(body);
-  });
-}
+// romdev through the repository's client (tests/lib/romdev.mjs: it counts the requests and prints romdev's flood warning)
+const post = (tool, args, session) => call(tool, args, session, { timeoutMs: 600000 });
 
 /** one romdev session on the cart: deterministic at 1920x1080 (cartwheel keeps 1080 lines on a deterministic load), a
  * load with no seed at any other size (the host's preferred size) */
@@ -111,7 +90,11 @@ async function open(gpu, size) {
       return a;
     },
     async step(n) { if (n > 0) { calls++; await post('frame', { op: 'step', frames: n }, session); at += n; } },
+    /** n frames (or fewer, to stopWhen) and the fields after, in one request */
+    async stepRead(n, fields, stopWhen) { calls++; const r = await post('frame', { op: 'step', frames: n, fields, ...(stopWhen ? { stopWhen } : {}) }, session); at += r.framesRun ?? n; return r.fields; },
     async seq(steps) { calls++; await post('input', { op: 'sequence', steps }, session); at += steps.reduce((a, b) => a + b.frames, 0); },
+    /** a sequence and the fields after it, in one request */
+    async seqRead(steps, fields) { calls++; const r = await post('input', { op: 'sequence', steps, fields }, session); at += steps.reduce((a, b) => a + b.frames, 0); return r.fields; },
     async shot(name) { calls++; const path = join(OUT, name + '.png'); await post('frame', { op: 'screenshot', path }, session); return path; },
     async fields() { calls++; const st = await post('wasm', { op: 'debugState' }, session); const o = {}; for (const f of st.fields || []) o[f.name] = f.values ?? f.value; return o; },
     get at() { return at; }, get calls() { return calls; },
@@ -238,8 +221,7 @@ for (const gpu of GPUS) for (const size of SIZES) for (const style of STYLES) {
     const s = await open(gpu, size);
     try {
       await s.cmd(`hud style ${style}`);
-      await s.seq(startSteps(n, 150));
-      const f = await s.fields();
+      const f = await s.seqRead(startSteps(n, 150), ['game.players', 'game.phase']);
       if (f['game.players'] !== n || f['game.phase'] !== 1) throw new Error(`the match did not start as asked: players ${f['game.players']}, phase ${f['game.phase']}`);
       await checkHere(s, `${tag} ${n} seat${n > 1 ? 's' : ''}, the deploy lists open`);
       if (n === 1) { await s.cmd('hud push 20'); await checkHere(s, `${tag} the labels pushed 20 px into the top button`, { control: true }); await s.cmd('hud push 0'); }
@@ -276,9 +258,9 @@ for (const gpu of GPUS) for (const size of SIZES) for (const style of STYLES) {
           await checkHere(s, `${tag} 2 seats on the ${p.what} slots across the shares (${p.a.x},${p.a.y} and ${p.b.x},${p.b.y})`);
         }
         // the deploy lists closing: the first wave comes at 24 s, the lists fade 3 to 3.5 s of stillness later
-        await s.step(m0 + 1440 - s.at);
-        let came = (await s.fields())['game.wave'] >= 1;
-        for (let tries = 0; !came && tries < 12; tries++) { await s.step(30); came = (await s.fields())['game.wave'] >= 1; }
+        // to 24 s, then on in looks 30 frames apart (at most 12) until the wave has come: one ranged step each
+        let came = (await s.stepRead(m0 + 1440 - s.at, ['game.wave']))['game.wave'] >= 1;
+        if (!came) came = (await s.stepRead(360, ['game.wave'], { field: 'game.wave', atLeast: 1, every: 30 }))['game.wave'] >= 1;
         if (!came) fail(`${tag} 2 seats, the lists closing`, `the first wave had not come by frame ${s.at}`);
         else {
           const w0 = s.at; // the wave came within the 30 frames before this; the lists fade 180 to 210 frames of stillness after it
@@ -293,8 +275,7 @@ for (const gpu of GPUS) for (const size of SIZES) for (const style of STYLES) {
     try {
       await s.cmd(`hud style ${style}`);
       await s.seq(startSteps(1, 150));
-      await s.seq([{ input: { ports: [{}, { south: true }] }, frames: 2 }, { input: { ports: [{}, {}] }, frames: 12 }]);
-      const f = await s.fields();
+      const f = await s.seqRead([{ input: { ports: [{}, { south: true }] }, frames: 2 }, { input: { ports: [{}, {}] }, frames: 12 }], ['game.players']);
       if (f['game.players'] !== 2) fail(`${tag} a second seat joins mid-match`, `players ${f['game.players']} after the second pad pressed South`);
       else await checkHere(s, `${tag} a second seat joined mid-match`);
     } catch (e) { fail(`${tag} a second seat joining mid-match, at frame ${s.at}`, e.message); }

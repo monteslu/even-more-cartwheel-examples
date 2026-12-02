@@ -11,7 +11,7 @@
 //                                     [--gpu gl|webgpu] [--frames 600] [--log]
 // ROMDEV_URL picks the server (default 127.0.0.1:7331); CW_ENGINE_DIR an engine checkout to take the GPU pin from.
 import { existsSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { call } from './lib/romdev.mjs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -25,29 +25,9 @@ if (!existsSync(CART)) { console.error(`no cart ${CART} (build the cart tree)`);
 const MAPS = argv.includes('--all') ? Array.from({ length: 30 }, (_, i) => i + 1) : opt('maps', '5,10,15,20,26,30').split(',').map(Number);
 const GPUS = opt('gpu', 'gl,webgpu').split(',');
 const FRAMES = +opt('frames', 600), CROWD = 2000;
-const BASE = new URL(process.env.ROMDEV_URL || 'http://127.0.0.1:7331');
 
-function post(tool, args, session, limitMs = 600000) {
-  const body = JSON.stringify(args);
-  return new Promise((ok, fail) => {
-    const req = httpRequest({ host: BASE.hostname, port: BASE.port || 80, path: `/tool/${tool}`, method: 'POST', agent: false,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'x-romdev-session': session, 'x-romdev-agent': 'towers-maps-romdev' } }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => { text += c; });
-      res.on('end', () => {
-        clearTimeout(timer);
-        let b;
-        try { b = JSON.parse(text); } catch { b = text; }
-        if (res.statusCode < 200 || res.statusCode >= 300 || (b && b.isError)) fail(new Error(`romdev ${tool}: ${typeof b === 'string' ? b : JSON.stringify(b).slice(0, 3000)}`));
-        else ok(b);
-      });
-    });
-    const timer = setTimeout(() => req.destroy(new Error(`romdev ${tool}: no reply in ${limitMs} ms`)), limitMs);
-    req.on('error', (e) => { clearTimeout(timer); fail(new Error(`romdev at ${BASE.origin} ${tool}: ${e.message} (is the server running?)`)); });
-    req.end(body);
-  });
-}
+// romdev through the repository's client (tests/lib/romdev.mjs: it counts the requests and prints romdev's flood warning)
+const post = (tool, args, session, limitMs = 600000) => call(tool, args, session, { timeoutMs: limitMs });
 
 const pin = wgpuPin();
 const FIELDS = ['game.enemies', 'view.drawn', 'render.skipped', 'cw.three.missing', 'game.map'];
