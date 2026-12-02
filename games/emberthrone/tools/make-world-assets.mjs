@@ -1,6 +1,7 @@
 // Generates the world's textures and props into assets/ (the terrain's layers: make-ground.mjs): the building materials the world code builds walls, stairs and
 // gates from, and the props as textured glb (the held weapons, keys, the heart vessel, chests, shrines, trees, rocks,
-// braziers, crystals, the tonic flask). Every pixel and vertex is made here by our own code. Run:
+// crystals, the tonic flask). Every pixel and vertex is made here by our own code. The barrel, the crate, the sacks,
+// the brazier and the pillar are generated meshes instead, converted by tools/make-ai-props.sh (CREDITS). Run:
 //   node games/emberthrone/tools/make-world-assets.mjs [textures] [props]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -200,34 +201,17 @@ function pine(m) { // the keep's hill: a dark pine, stacked cones
 }
 function rock(m) { blob(m, 'rock', [0, 0.35, 0], 1.0, { nu: 9, nv: 6, rough: 0.28, seed: 7, sy: 0.65, flat: 0.5 }); }
 function rockTall(m) { blob(m, 'rock', [0, 1.1, 0], 0.9, { nu: 8, nv: 6, rough: 0.25, seed: 8, sy: 1.6, flat: 0.75 }); }
-function brazier(m) { // an iron bowl on three legs with a glowing ember bed (the flame is particles)
-  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; m.cyl('iron', [Math.cos(a) * 0.28, 0.45, Math.sin(a) * 0.28], 0.035, 0.9, { n: 6, uv: 0.5 }); }
-  lathe(m, 'iron', [[0.82, 0.12], [0.9, 0.42], [1.08, 0.5]], { n: 14, uv: 0.5 });
-  m.cyl('ember', [0, 1.0, 0], 0.42, 0.06, { n: 14, uv: 0.5 });
-  for (let i = 0; i < 5; i++) { const a = i * 1.26, r = i ? 0.2 : 0; m.cyl('ember', [Math.cos(a) * r, 1.3 + (i ? 0 : 0.1), Math.sin(a) * r], i ? 0.14 : 0.22, i ? 0.5 : 0.75, { r1: 0.01, n: 8, uv: 0.5 }); } // the flame: glowing tongues
-}
 function lever(m) { // a stone post with an iron lever (the handle is the game's to turn)
   m.box('stone', [0, 0.5, 0], [0.5, 1.0, 0.5], { uv: 1 });
   m.box('iron', [0, 1.0, 0], [0.12, 0.08, 0.3], { uv: 0.3 });
 }
 function leverArm(m) { m.cyl('iron', [0, 0.35, 0], 0.035, 0.7, { n: 8, uv: 0.3 }); blob(m, 'cloth_red', [0, 0.72, 0], 0.08, { nu: 8, nv: 5, rough: 0, seed: 9 }); }
-function pillar(m) { // a fluted column with a base and capital
-  m.box('marble', [0, 0.15, 0], [1.1, 0.3, 1.1], { uv: 1 });
-  m.cyl('marble', [0, 2.3, 0], 0.4, 4.0, { n: 16, uv: 1 });
-  m.box('marble', [0, 4.45, 0], [1.0, 0.3, 1.0], { uv: 1 });
-}
 function banner(m) { // a crimson banner on a pole (the keep)
   m.cyl('iron', [0, 2.0, 0], 0.05, 4.0, { n: 8, uv: 0.5 });
   m.cyl('iron', [0, 3.9, 0.35], 0.03, 0.8, { axis: 'z', n: 6, uv: 0.5 });
   m.box('cloth_red', [0, 3.0, 0.38], [0.04, 1.7, 0.66], { uv: 1 });
   m.box('gold', [0, 3.0, 0.38], [0.05, 0.3, 0.3], { uv: 0.3 });
 }
-function barrel(m) { // staves and iron hoops
-  lathe(m, 'wood', [[0, 0.3], [0.2, 0.36], [0.45, 0.38], [0.7, 0.36], [0.9, 0.3]], { n: 14, uv: 0.6 });
-  for (const y of [0.12, 0.78]) m.cyl('iron', [0, y, 0], 0.335, 0.06, { n: 14, uv: 0.5, caps: false });
-  m.cyl('iron', [0, 0.45, 0], 0.385, 0.06, { n: 14, uv: 0.5, caps: false });
-}
-function crate(m) { m.box('wood', [0, 0.35, 0], [0.7, 0.7, 0.7], { uv: 0.7 }); for (const y of [0.06, 0.64]) m.box('iron', [0, y, 0], [0.72, 0.06, 0.72], { uv: 0.5 }); }
 function cart(m) { // a hand cart, tipped onto its shafts
   m.box('wood', [0, 0.75, 0], [1.3, 0.12, 2.0], { uv: 0.8 });
   for (const sx of [-1, 1]) { m.box('wood', [sx * 0.62, 1.0, 0], [0.08, 0.45, 2.0], { uv: 0.8 }); m.cyl('wood', [sx * 0.75, 0.48, 0.2], 0.48, 0.08, { axis: 'x', n: 14, uv: 0.6 }); m.cyl('iron', [sx * 0.75, 0.48, 0.2], 0.5, 0.05, { axis: 'x', n: 14, uv: 0.6, caps: false }); }
@@ -240,7 +224,6 @@ function lanternPost(m) { // an iron post with a hanging lantern (the game light
   m.box('iron', [0, 2.0, 0.48], [0.22, 0.04, 0.22], { uv: 0.4 }); m.box('iron', [0, 1.72, 0.48], [0.24, 0.04, 0.24], { uv: 0.4 });
   m.box('glow_amber', [0, 1.86, 0.48], [0.16, 0.24, 0.16], { uv: 0.3 });
 }
-function sacks(m) { blob(m, 'cloth_sack', [0, 0.28, 0], 0.32, { nu: 8, nv: 6, rough: 0.1, seed: 31, sy: 0.85, flat: 0.8 }); blob(m, 'cloth_sack', [0.45, 0.24, 0.1], 0.28, { nu: 8, nv: 6, rough: 0.12, seed: 32, sy: 0.85, flat: 0.8 }); }
 function grassTuft(m) { // reeds for the marsh edge
   for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.15 + 0.08 * (i % 3); m.cyl('leaf_teal', [Math.cos(a) * r, 0.55, Math.sin(a) * r], 0.02, 1.1, { r1: 0.004, n: 4, uv: 1 }); }
 }
@@ -251,7 +234,7 @@ if (want('textures')) {
 if (want('props')) {
   for (const [n, f] of [['sword', sword], ['maul', maul], ['cleaver', cleaver], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
     ['chest', chest], ['chest_lid', chestLid], ['shrine', shrine], ['crystal', crystal], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
-    ['rock', rock], ['rock_tall', rockTall], ['brazier', brazier], ['lever', lever], ['lever_arm', leverArm], ['pillar', pillar], ['banner', banner], ['reeds', grassTuft], ['barrel', barrel], ['crate', crate], ['cart', cart], ['lantern_post', lanternPost], ['sacks', sacks]]) writeProp(n, f);
+    ['rock', rock], ['rock_tall', rockTall], ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['reeds', grassTuft], ['cart', cart], ['lantern_post', lanternPost]]) writeProp(n, f);
   { const m0 = new Mesher(); }
   writeProp('key_sun', (m) => key(m, 'gold')());
   writeProp('key_moon', (m) => key(m, 'glow_violet')());

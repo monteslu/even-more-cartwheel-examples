@@ -463,11 +463,14 @@ static void dress(int rg, float x, float z, int seed) {
   static const char *const KIND[5] = { "barrel", "crate", "sacks", "barrel", "cart" };
   for (int k = 0; k < 3; k++) {
     int kind = (int)(hash01(seed, k, 820) * 5);
-    float a = hash01(seed, k, 821) * CW_TAU, r = 0.8f * (float)k;
+    float a = hash01(seed, k, 821) * CW_TAU, r = 1.05f * (float)k; /* (apart enough that two lying barrels never cross) */
     float px = x + cw_cos(a) * r, pz = z + cw_sin(a) * r;
     if (kind == 4 && k) continue; /* one cart at most, first */
-    float fr = kind == 4 ? 1.3f : 0.4f;
-    prop_solid(rg, KIND[kind], px, pz, a, 1.0f, fr, 0.02f, kind == 4 ? 1.0f : 0.35f, kind == 4 ? 1.1f : 0.8f);
+    /* the blocking box of each kind: its footprint's half width and its height (the generated barrel, crate and sacks
+     * are sized to these by tools/ai-props) */
+    static const float HR[5] = { 0.4f, 0.38f, 0.42f, 0.4f, 1.0f }, HH[5] = { 0.83f, 0.62f, 0.58f, 0.83f, 1.1f };
+    float fr = kind == 4 ? 1.3f : 0.45f;
+    prop_solid(rg, KIND[kind], px, pz, a, 1.0f, fr, 0.02f, HR[kind], HH[kind]);
   }
 }
 static cw_node LAMPS[64]; /* the world's lamps and lanterns (the perf probe can put them out) */
@@ -968,7 +971,7 @@ static void build_keep(void) {
   /* the throne top: braziers and banners */
   static const float BRAZ[][2] = { { 44, 98 }, { 66, 98 }, { 44, 118 }, { 66, 118 }, { 70, 205 }, { 52, 200 } };
   for (int i = 0; i < 6; i++) {
-    prop_solid(R, "brazier", BRAZ[i][0], BRAZ[i][1], 0, 1.0f, 0.35f, 0.02f, 0.4f, 1.1f);
+    prop_solid(R, "brazier", BRAZ[i][0], BRAZ[i][1], 0, 1.0f, 0.5f, 0.02f, 0.5f, 1.0f);
     cw_node l = cw_node_new("OmniLight3D", "Fire");
     cw_node_add_child(W_region_node[R], l);
     if (nlamps < 64) LAMPS[nlamps++] = l;

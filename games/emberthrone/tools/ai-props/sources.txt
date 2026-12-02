@@ -1,0 +1,7 @@
+# The generated props' sources: path under the source directory, sha256, generator (see CREDITS).
+# tools/make-ai-props.sh checks each before converting.
+t2/ember-barrel.glb         2cfcbf19daeb2be92cebc55ce35806a16804a48fd607b17b736e92308a107d83  TRELLIS.2
+s1x-fair/ember-crate.glb    e44ed822f61cf4cb98cbb12dfa2a6d4452916d0445f8b2115d65fd263d927782  Step1X-3D
+t2/ember-sacks.glb          d6845805ddf551c0d24ea192cc3e536324415dd229af6fd287c3d0c360bc7966  TRELLIS.2
+s1x-fair/ember-brazier.glb  3ebbb61725066c910ec02559729df62f012702f5849119e534b9668ceb6950bb  Step1X-3D
+t2/ember-pillar.glb         27c374b6da18a658e5a454c1319dd3a67f2764ede394b8ca73e0e3e5f33ce958  TRELLIS.2

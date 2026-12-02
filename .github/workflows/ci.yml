@@ -75,6 +75,10 @@ jobs:
       - name: Cart version
         if: env.GAMES != ''
         run: node tests/cart-version.mjs $GAMES
+      # Ember Throne's generated props sit on the ground with a real stance and match their blocking boxes (controls: a
+      # lifted barrel, a crate on one corner)
+      - name: Ember Throne props
+        run: node tests/emberthrone-props.mjs
       - name: Smoke test (each game's cart in wasmcart's Node host on lavapipe, WebGPU)
         if: env.GAMES != ''
         run: VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json node tests/cart-smoke.mjs --frames 60 $GAMES
