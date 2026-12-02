@@ -1,7 +1,7 @@
 // Generates the world's textures and props into assets/ (the terrain's layers: make-ground.mjs): the building materials the world code builds walls, stairs and
-// gates from, and the props as textured glb (the held weapons, keys, the heart vessel, chests, shrines, trees, rocks,
+// gates from, and the props as textured glb (the held weapons, keys, the heart vessel, chests, shrines, trees,
 // crystals, the tonic flask). Every pixel and vertex is made here by our own code. The barrel, the crate, the sacks,
-// the brazier and the pillar are generated meshes instead, converted by tools/make-ai-props.sh (CREDITS). Run:
+// the brazier and the pillar are generated meshes instead (tools/make-ai-props.sh), the rocks photo scans (tools/make-rocks.sh; CREDITS). Run:
 //   node games/emberthrone/tools/make-world-assets.mjs [textures] [props]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,7 +229,7 @@ if (want('textures')) {
 if (want('props')) {
   for (const [n, f] of [['sword', sword], ['maul', maul], ['cleaver', cleaver], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
     ['chest', chest], ['chest_lid', chestLid], ['shrine', shrine], ['crystal', crystal], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
-    ['rock', rock], ['rock_tall', rockTall], ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['reeds', grassTuft], ['cart', cart], ['lantern_post', lanternPost]]) writeProp(n, f);
+    ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['reeds', grassTuft], ['cart', cart], ['lantern_post', lanternPost]]) writeProp(n, f);
   { const m0 = new Mesher(); }
   writeProp('key_sun', (m) => key(m, 'gold')());
   writeProp('key_moon', (m) => key(m, 'glow_violet')());

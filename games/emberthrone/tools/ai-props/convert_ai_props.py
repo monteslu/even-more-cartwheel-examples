@@ -35,6 +35,11 @@ PROPS = {
                     cut_flame=True, glow=2.5, glow_tex=512, tongues=True),
     # TRELLIS.2: a fluted column on a square base under a square capital
     'pillar': dict(src='t2/ember-pillar.glb', tris=6000, tex=1024, fit=('column', 1.1, 4.6), yaw=0, metal=0.0, rough=0.85),
+    # Poly Haven photo scans (CC0; tools/make-rocks.sh fetches them; not image-to-3D, so make-ai-props.sh leaves them):
+    # a weathered boulder (the hollow's boulders, and every scattered stone: kept light) and a blocky boulder stood up
+    # as a column of rock (fit 'box': the footprint and the height each to the old prop's)
+    'rock': dict(src='ph/boulder_01/boulder_01_1k.gltf', tris=600, tex=512, fit=('xy', 2.1), yaw=0, metal=0.0, rough=0.9, scan=True, keep_normal=True),
+    'rock_tall': dict(src='ph/namaqualand_boulder_03/namaqualand_boulder_03_1k.gltf', tris=1500, tex=1024, fit=('box', 2.2, 2.6), yaw=0, metal=0.0, rough=0.88, scan=True, keep_normal=True),
 }
 # the game's ember material (make-world-assets.mjs DEFS.ember): tint and emissive
 EMBER_TINT = (1.0, 0.45, 0.1)
@@ -189,6 +194,8 @@ def convert(name, P):
         s = fit[1] / max(hi[0] - lo[0], hi[1] - lo[1]); co = co * s
     elif fit[0] == 'h':
         s = fit[1] / (hi[2] - lo[2]); co = co * s
+    elif fit[0] == 'box':  # the footprint's longest side to w and the height to h, each by its own scale
+        co[:, 0:2] *= fit[1] / max(hi[0] - lo[0], hi[1] - lo[1]); co[:, 2] *= fit[2] / (hi[2] - lo[2])
     elif fit[0] == 'column':
         w, H = fit[1], fit[2]
         half = np.maximum(np.abs(co[:, 0] - (lo[0] + hi[0]) / 2), np.abs(co[:, 1] - (lo[1] + hi[1]) / 2))
@@ -227,10 +234,17 @@ def convert(name, P):
         inp = bsdf.inputs[key]
         for l in list(inp.links): nt.links.remove(l)
         inp.default_value = val
+    # a scan keeps its normal map too (keep_normal: the surface detail a few hundred triangles cannot carry), scaled
+    nimg = None
+    if P.get('keep_normal'):
+        nm = next((n for n in nt.nodes if n.type == 'NORMAL_MAP'), None)
+        link = nm.inputs['Color'].links if nm else []
+        nimg = link[0].from_node.image if link and link[0].from_node.type == 'TEX_IMAGE' else None
     for n in list(nt.nodes):
-        if n.type == 'TEX_IMAGE' and n.image != img: nt.nodes.remove(n)
+        if n.type == 'TEX_IMAGE' and n.image not in (img, nimg): nt.nodes.remove(n)
     mat.use_backface_culling = True
     if img.size[0] > P['tex']: img.scale(P['tex'], P['tex'])
+    if nimg is not None and nimg.size[0] > P['tex']: nimg.scale(P['tex'], P['tex'])
     if P.get('glow'):
         # the ember glow: the base colour where it is fire coloured (the bed in the bowl, the holes in its sides)
         W, Hh = img.size
@@ -295,4 +309,5 @@ def convert(name, P):
 os.makedirs(OUT, exist_ok=True)
 for n, P in PROPS.items():
     if ONLY and n not in ONLY: continue
+    if not ONLY and P.get('scan'): continue  # (the scans: tools/make-rocks.sh)
     convert(n, P)

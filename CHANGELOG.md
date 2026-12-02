@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.71.0
+
+- **Ember Throne**: real rocks. The boulders and every scattered stone are a photo-scanned weathered boulder, and the
+  canyon's, heights' and wood's standing rocks a scanned block of rock stood up as a column, both CC0 from Poly Haven
+  (see CREDITS), with their colour and normal maps; the white faceted boxes are gone. tools/make-rocks.sh fetches and
+  converts them (headless Blender, the props' converter). Each fills the footprint the old one did, so the bodies,
+  the stones' fit (tests/emberthrone-stones.mjs) and the grounding check pass as before. The launcher art is
+  recaptured.
+
 ## 0.70.0
 
 - **Ember Throne**: the world's light and stone, the first part of a new look. Shade keeps its detail: the sky's fill

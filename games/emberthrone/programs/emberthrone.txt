@@ -683,3 +683,25 @@ standard+map+vcol+rep+nmap+ao+rmap+shadow+senv+fog2+l1801+s100
 standard+map+vcol+rep+nmap+ao+rmap+shadow+senv+fog2+l1801+s100+xcluster
 # closure (tools/programs.mjs): 1 state(s), the surveyed materials in the environments surveyed for their class
 basic+map+trans+rep+fog2+ds+xhfog
+# surveyed (tools/programs.mjs): 4 state(s) the runs drew
+standard+map+rep+nmap+senv+fog2+l0001+xcluster_csm
+standard+map+rep+instbig+nmap+senv+fog2+l0001+xcluster_csm
+standard+map+rep+instbig+nmap+senv+fog2+l0001+xcluster_csm_plain
+standard+map+rep+nmap+senv+fog2+l0001+xcluster_csm_plain
+# closure (tools/programs.mjs): 16 state(s), the surveyed materials in the environments surveyed for their class
+standard+map+rep+instbig+nmap+senv+fog2+l1801
+standard+map+rep+instbig+nmap+senv+fog2+l1801+xcluster
+standard+map+rep+instbig+nmap+senv+fog2+l1801+xcluster_csm
+standard+map+rep+instbig+nmap+senv+fog2+l1801+xcluster_csm_plain
+standard+map+rep+instbig+nmap+senv+fog2+l1801+xcsm
+standard+map+rep+instbig+nmap+senv+fog2+l1801+xcsm_plain
+standard+map+rep+instbig+nmap+shadow+senv+fog2+l1801+s100
+standard+map+rep+instbig+nmap+shadow+senv+fog2+l1801+s100+xcluster
+standard+map+rep+nmap+senv+fog2+l1801
+standard+map+rep+nmap+senv+fog2+l1801+xcluster
+standard+map+rep+nmap+senv+fog2+l1801+xcluster_csm
+standard+map+rep+nmap+senv+fog2+l1801+xcluster_csm_plain
+standard+map+rep+nmap+senv+fog2+l1801+xcsm
+standard+map+rep+nmap+senv+fog2+l1801+xcsm_plain
+standard+map+rep+nmap+shadow+senv+fog2+l1801+s100
+standard+map+rep+nmap+shadow+senv+fog2+l1801+s100+xcluster
