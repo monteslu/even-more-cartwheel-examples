@@ -36,10 +36,26 @@ function post(tool, args, session, timeoutMs) {
 
 export class RomdevError extends Error {}
 
+// Every call is counted, and the count printed when the run ends (`romdev calls: N` on stderr), so whoever runs a gate
+// sees what it cost the shared server. romdev answers a session that loops (hundreds of small calls) with a
+// floodWarning naming the range form to use instead; the first one of a run goes to stderr as well.
+export const romdevStats = { calls: 0, byTool: {}, floodWarned: false };
+process.on('exit', () => {
+  if (romdevStats.calls) process.stderr.write(`romdev calls: ${romdevStats.calls} (${Object.entries(romdevStats.byTool).map(([t, n]) => `${t} ${n}`).join(', ')})\n`);
+});
+function noteFlood(body) {
+  if (romdevStats.floodWarned || !body || typeof body !== 'object' || !body.floodWarning) return;
+  romdevStats.floodWarned = true;
+  process.stderr.write(`romdev: ${body.floodWarning}\n`);
+}
+
 export async function call(tool, args, session, { timeoutMs = 600000 } = {}) {
+  romdevStats.calls++;
+  romdevStats.byTool[tool] = (romdevStats.byTool[tool] || 0) + 1;
   const r = await post(tool, args, session, timeoutMs);
   let body = r.data;
   try { body = JSON.parse(r.data); } catch { /* text */ }
+  noteFlood(body);
   if (body && Array.isArray(body.content)) {
     const t = body.content.find((c) => c.type === 'text');
     if (body.isError) throw new RomdevError(`romdev ${tool} ${JSON.stringify(args).slice(0, 200)}: ${t ? t.text : JSON.stringify(body)}`);
