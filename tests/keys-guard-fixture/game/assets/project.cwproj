@@ -1,0 +1,4 @@
+; a map with key bindings (the keys guard's control)
+input.jump = key:space, pad:south ; PLANTED
+input.fire = pad:west
+input.left = pad:left, key:a ; PLANTED

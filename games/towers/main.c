@@ -36,6 +36,7 @@
 #include "cartwheel/ui.h"
 #include "game.h"
 #include "../common/coplanar.h"
+#include "../common/pad_prompts.h"
 
 static double wall(void) {
   struct timespec ts;
@@ -735,7 +736,7 @@ static void cursor_layout(int i, const tower *t, int gold, float cx, float cy, f
     }
     if (g_hud_style && L->pills) { /* the diamond at the centre: the four face buttons where their pills are */
       cw_vec2 gs = cw_prompt_action_size(G.act[A_S], i, bs * DIAMOND_K);
-      bool pad = cw_prompt_device_of(i) == CW_PROMPT_PAD; /* a pad: one diamond; a keyboard or touch: its four glyphs round the centre */
+      bool pad = cw_prompt_device_of(i) == CW_PROMPT_PAD; /* a pad: one diamond; touch: its four glyphs round the centre */
       float r = pad ? 0 : gs.y * 0.9f, w = gs.x + 2 * r, h = gs.y + 2 * r;
       L->diamond = true, L->db = cw_rect_make(cx - w * 0.5f, cy - h * 0.5f, w, h);
       if (hint) {
@@ -1252,6 +1253,9 @@ static void hud(void) {
 
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * a match, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   cw_shell_screen sc = cw_shell_screen_now();
   g_fx_level = CW_MAX(0, cw_gfx_effective(CW_GFX_EFFECTS) - 1);
   if (G.built) {

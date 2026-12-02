@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.68.2
+
+- **Every game** reads the controller only and binds no keys. Every wasmcart host maps the keyboard to pad 0 with one
+  common keymap, so the games' own keyboard bindings (`key:` in each input map: beatsync, destructo, detexto, Ember
+  Throne, jewels, lanternfall, pinball, skate and towers) are gone; every action keeps its pad, stick, trigger, mouse
+  and touch bindings, and no action was bound to keys alone. A keyboard player is pad 0 and reads the pad's glyphs.
+- **Every game** draws the pad's glyphs for a keyboard player: with no key bindings, a raw key a host passes outside
+  its keymap (or the mouse moved over the picture during play) would leave the engine's prompts on a device with
+  nothing to draw. Each game now asks `games/common/pad_prompts.h` once a frame, which draws those seats' prompts as
+  the pad (jewels keeps the mouse's own look, since the mouse plays there), undoing only its own forcing so a test's
+  forced device stands. Jewels' cursor and hint button no longer have a keyboard branch.
+- **Docs**: the controls tables (lanternfall, towers, skate) lose their keyboard column, and the READMEs, design notes,
+  input map comments and AGENTS.md say the keyboard plays as pad 0; AGENTS.md states the rule.
+- **Tests**: `tests/check-no-keys.mjs` (in CI) fails on a `key:` binding in any game's input map and on a key name
+  (Space, Enter, Esc, WASD, arrow keys, letters such as "Z / C") in a game's strings; its control,
+  `tests/keys-guard-fixture`, must be caught line for line. `tests/emberthrone-one-seat.mjs`: on the cart through
+  romdev, Start and play's presses as pad 0 alone seat exactly one player, and a raw key alone leaves P1's prompts on
+  the pad (the build before turns them to the keyboard, which fails); its control (the same presses with raw Enter and
+  Space alongside pad 0) seats two. beatsync's newcomer gate and pinball's flipper gate play on the pad only (their
+  keyboard runs removed). Every game builds (native and cart) and passes its prompt check, cart art, version and smoke.
+
 ## 0.68.1
 
 - **Every game** moves to cartwheel-engine 0.93.0 (three.c 0.187.26 as before). The engine's water reflection no

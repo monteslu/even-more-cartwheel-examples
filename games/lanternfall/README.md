@@ -9,16 +9,18 @@ between, and a map that fills in as you go and marks what you have seen but not 
 
 ## Controls
 
-| | pad | keyboard |
-|---|---|---|
-| move, aim | d-pad or left stick | arrows or WASD |
-| jump | south | K, Space |
-| strike | west | J |
-| dash (down + dash in the air: plunge) | east | L, Left Shift |
-| spark (down + spark on the ground: mend) | north | I |
-| grapple line | shoulders | U |
-| map | Back | M, Tab |
-| rest at a shrine | up beside it | up |
+| | pad |
+|---|---|
+| move, aim | d-pad or left stick |
+| jump | south |
+| strike | west |
+| dash (down + dash in the air: plunge) | east |
+| spark (down + spark on the ground: mend) | north |
+| grapple line | shoulders |
+| map | Back |
+| rest at a shrine | up beside it |
+
+The game binds no keys: every wasmcart host maps the keyboard to pad 0, so a keyboard plays as that pad.
 
 ## Apps
 

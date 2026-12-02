@@ -50,8 +50,8 @@ jackpot, multiball and the wizard mode. The camera never moves for a nudge or a 
 
 ## Controls
 
-Flippers: west and east, the shoulders, the d-pad's sides or the triggers (the keyboard's shifts, arrows, Z and /).
-Hold the launch button (south, d-pad down, Space) to pull the plunger and let go to fire; once no ball waits on the
+Flippers: west and east, the shoulders, the d-pad's sides or the triggers. The game binds no keys: every wasmcart host
+maps the keyboard to pad 0. Hold the launch button (south, d-pad down) to pull the plunger and let go to fire; once no ball waits on the
 plunger, a fresh press of it flips both flippers. Nudge: north or d-pad up (the stick's sides nudge sideways). Start
 pauses; in a game the pause menu also restarts the game on the same table with the same players, or goes back
 to the table select (a game left either way keeps no score).
@@ -85,4 +85,4 @@ substep (flipper turning included) and passes them all.
 | `tests/pinball-perf.mjs` | GPU time at 1080p High on the test GPU, GL and WebGPU, every table, three balls in play: 1.6 ms GL and 1.9 to 2.0 ms WebGPU on the Radeon 890M (bound 4.1) |
 | `tests/pinball-gates.json` | `pinball-play`: a person's start (title, table, plunger, flippers: two presses to the plunger) gives the same game bit for bit natively and in the dual cart on romdev; `pinball-face`: the face buttons alone flip (every press counted), the same on both |
 | `tests/pinball-table-select.mjs` | the table select on romdev with the pad alone: the d-pad, the shoulders, the stick and a second pad change the table, d-pad down does not start a game, every change's frame under 400 ms, and each table chosen and played (its table read back in play, a ball launched, a frame kept in out/pinball-select); the control, the published 0.60.0 cart, must fail |
-| `tests/pinball-flippers.mjs` | every flipper binding (shoulders, triggers, d-pad, face buttons, keyboard) through the real input path, natively and on romdev: each press seen in its frame, the flipper moving on that step, full stroke in 15 to 25 ms, held without sag, back within two ticks; the control delays the buttons a tick and must fail |
+| `tests/pinball-flippers.mjs` | every flipper binding (shoulders, triggers, d-pad, face buttons) through the real input path, natively and on romdev: each press seen in its frame, the flipper moving on that step, full stroke in 15 to 25 ms, held without sag, back within two ticks; the control delays the buttons a tick and must fail |

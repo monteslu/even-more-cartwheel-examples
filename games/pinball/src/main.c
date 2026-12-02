@@ -34,6 +34,7 @@
 #include "sound.h"
 #include "view.h"
 #include "../../common/coplanar.h"
+#include "../../common/pad_prompts.h"
 
 #ifndef PINBALL_BENCH
 #define PINBALL_BENCH 0
@@ -893,6 +894,9 @@ static void hud(void) {
 
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   const float dt = 1.0f / 60.0f; /* the view animates by frames: the same pictures on every host */
   music_update();
   if (G.built) {

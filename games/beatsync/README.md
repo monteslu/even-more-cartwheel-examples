@@ -8,7 +8,8 @@ the style changing with the music.
 
 - **Three buttons, one thumb**: the kick, the clap and the bass on the three lower face buttons (left, bottom,
   right). Never two notes at once. In a cart the host's on-screen pad shows those three buttons on a phone; a native
-  build has three touch zones across the bottom of the screen; J K L on a keyboard.
+  build has three touch zones across the bottom of the screen; a keyboard plays as pad 0 (every wasmcart host maps it:
+  the game binds no keys).
 - **One or two players**: one player on the three lanes, or on two lanes (the drums: kick and clap; or the groove:
   bass and the synth, the chords and stabs of the record); two players side by side on their own pads, each on a pair on their own road
   at their own difficulty, each with their own streak, one score between them. Two lanes play on West and South, both at once,

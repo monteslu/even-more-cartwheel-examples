@@ -5,24 +5,25 @@ main_scene = scenes/main.cwscene
 app_id = org.cartwheel.emberthrone
 ; gameplay actions; the menus' (ui_*, pause) come from the engine's shell. Movement has the d-pad as well as the stick,
 ; and the camera follows by itself, so a pad with no sticks plays the whole game.
-input.move_left = key:a, pad:left, axis:lx-
-input.move_right = key:d, pad:right, axis:lx+
-input.move_up = key:w, pad:up, axis:ly-
-input.move_down = key:s, pad:down, axis:ly+
-input.cam_left = key:left, axis:rx-
-input.cam_right = key:right, axis:rx+
-input.cam_up = key:up, axis:ry-
-input.cam_down = key:down, axis:ry+
-input.attack = key:j, mouse:left, pad:west
-input.heavy = key:k, mouse:right, pad:north
-input.dodge = key:space, pad:south
-input.use = key:e, pad:east
-input.lock = key:l, key:tab, pad:rshoulder, pad:rstick
-input.tonic = key:q, pad:lshoulder
+; The game binds no keys: every host maps the keyboard to pad 0.
+input.move_left = pad:left, axis:lx-
+input.move_right = pad:right, axis:lx+
+input.move_up = pad:up, axis:ly-
+input.move_down = pad:down, axis:ly+
+input.cam_left = axis:rx-
+input.cam_right = axis:rx+
+input.cam_up = axis:ry-
+input.cam_down = axis:ry+
+input.attack = mouse:left, pad:west
+input.heavy = mouse:right, pad:north
+input.dodge = pad:south
+input.use = pad:east
+input.lock = pad:rshoulder, pad:rstick
+input.tonic = pad:lshoulder
 ; the guard (held; a press just before a blow parries it) and the special (a full ember meter)
-input.guard = key:c, mouse:middle, axis:lt+@0.4
-input.special = key:r, axis:rt+@0.4
-input.swap = key:f, pad:lstick
+input.guard = mouse:middle, axis:lt+@0.4
+input.special = axis:rt+@0.4
+input.swap = pad:lstick
 render.width = 1280
 render.height = 720
 render.msaa = 1

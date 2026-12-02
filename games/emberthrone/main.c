@@ -39,6 +39,7 @@
 #include "game.h"
 #include "tale.h"
 #include "../common/coplanar.h"
+#include "../common/pad_prompts.h"
 
 void view_fixed(void);
 
@@ -580,6 +581,9 @@ static void hud(void) {
 /* ── frame ──────────────────────────────────────────────────────────── */
 static void render(void *u, double alpha) {
   (void)u;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   cw_shell_screen sc = cw_shell_screen_now();
   g_fx_level = CW_MAX(0, cw_gfx_effective(CW_GFX_EFFECTS) - 1);
   if (G.built) {

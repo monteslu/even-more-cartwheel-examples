@@ -1,7 +1,7 @@
 /* beatsync: a house-music rhythm game on three buttons (docs/DESIGN.md).
  *
  * Instrumental house songs split into stems. The player plays the kick, the clap and the bass: three lanes, left to
- * right, on the three lower face buttons (west, south, east; J K L on a keyboard; three zones across the bottom of
+ * right, on the three lower face buttons (west, south, east; a keyboard is pad 0 by the host's keymap, the game binds no keys; three zones across the bottom of
  * a touch screen in a native build, the host's on-screen pad in a cart). A hit punches that part of the song up; a miss
  * dips its track alone, which comes back by itself over a beat.
  *
@@ -49,6 +49,7 @@
 #include "music.h"
 #include "song.h"
 #include "styles.h"
+#include "../../common/pad_prompts.h"
 
 
 /* the tempo on the shoulders, in percent of the song's own */
@@ -871,6 +872,9 @@ static void play_tick(float dt) {
  * pause menu all holds. The clock it runs is the audio's, as in play. */
 static void update(void *user, double dt) {
   (void)user;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAX_PLAYERS, pad_prompts_playing());
   G.vis_t += (float)dt;
   /* the styles follow the song shown (play, the previews, the title's demo) on its own clock */
   style_setting_apply();

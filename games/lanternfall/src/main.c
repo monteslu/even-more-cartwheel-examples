@@ -33,6 +33,7 @@
 #include "hud.h"
 #include "art.h"
 #include "view.h"
+#include "../../common/pad_prompts.h"
 
 static world W;
 static sim S;
@@ -419,6 +420,9 @@ static void fixed_update(void *u, double dt) {
 
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   if (!G.loaded) return;
   cw_shell_screen sc = cw_shell_screen_now();
   G.assist = G.in_match ? S.assist : assist_hits(); /* (here: the menus hold the tree, and its ticks, still) */

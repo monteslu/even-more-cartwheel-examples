@@ -20,7 +20,8 @@ colour, so the board reads without colour:
 
 ## Controls
 
-Any pad, the keyboard, the mouse and every finger drive the one board, all at once.
+Any pad, the mouse and every finger drive the one board, all at once. The game binds no keys: every wasmcart host maps
+the keyboard to pad 0.
 
 - Pad: the d-pad or the left stick moves the cursor; the pick button picks a stone up, and with one held a
   direction swaps it that way (or pick a neighbour, or the same stone again to put it down); the hint button shows

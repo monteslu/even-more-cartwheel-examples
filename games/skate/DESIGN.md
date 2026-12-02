@@ -6,16 +6,18 @@ score. Everything is original: the parks, the skaters, the trick names.
 
 ## Play
 
-| | pad | keyboard |
-|---|---|---|
-| steer, push (up), brake (down), balance a manual (up and down) or a grind (left and right) | left stick or d-pad | WASD or the arrows |
-| crouch, let go to pop (an ollie) | south | K or Space |
-| flip (the stick picks which: nine flips) | west | J |
-| grab, held for points (the stick picks which: nine grabs) | east | L |
-| grind, near a rail, a ledge's lip or a coping | north | I |
-| manual (or hold it into a landing to land in one) | either shoulder | U or O |
-| back to a start point (each press the next one) | back | R |
-| pause (in a run the menu also has Restart run, and Change park back to the setup) | start | Escape |
+| | pad |
+|---|---|
+| steer, push (up), brake (down), balance a manual (up and down) or a grind (left and right) | left stick or d-pad |
+| crouch, let go to pop (an ollie) | south |
+| flip (the stick picks which: nine flips) | west |
+| grab, held for points (the stick picks which: nine grabs) | east |
+| grind, near a rail, a ledge's lip or a coping | north |
+| manual (or hold it into a landing to land in one) | either shoulder |
+| back to a start point (each press the next one) | back |
+| pause (in a run the menu also has Restart run, and Change park back to the setup) | start |
+
+The game binds no keys: every wasmcart host maps the keyboard to pad 0, so a keyboard plays as that pad.
 
 A flip pressed on the ground pops and flips at once. In the air the stick spins the rider (spins score by the 180).
 Landings are judged: the board's heading against the run along the surface (within 26 degrees clean, 46 sketchy and

@@ -12,7 +12,6 @@ import { openCart, call, ROOT } from './romdev.mjs';
 
 export const GAME = join(ROOT, 'games/beatsync');
 export const LANE_BUTTON = ['west', 'south', 'east']; // kick, clap, bass: input.lane_* in project.cwproj
-export const LANE_KEY = ['j', 'k', 'l'];
 export const DIFFS = ['easy', 'medium', 'hard'];
 export const SCREEN = { select: 1, diff: 2, play: 3, results: 4, calib: 5 }; // src/main.c SCR_*
 
@@ -45,11 +44,11 @@ export async function openBeatsync(app, { gpu = 'gl', seed = 1, tag = '' } = {})
     async stepTo(frame) { const n = frame - (h.frame + extra); if (n > 0) await h.step(n); },
     /** debug fields as { name: value } */
     fields: () => h.state(),
-    /** a range in ONE request: [{ pads: [{ buttons }], keys?, frames }, ...] held in turn; with `fields` the values
+    /** a range in ONE request: [{ pads: [{ buttons }], frames }, ...] held in turn (the pad only: the game binds no keys); with `fields` the values
      * after the last frame come back with it, and `stopWhen` ({ field, equals } or { field, atLeast }) ends the range
      * the frame the field gets there. Returns { fields, stopped, framesRun }. */
     async run(segments, { fields = null, stopWhen = null } = {}) {
-      const steps = segments.filter((s) => s.frames > 0).map((s) => ({ input: { ports: ports(s.pads), ...(s.keys?.length ? { keys: s.keys } : {}) }, frames: s.frames }));
+      const steps = segments.filter((s) => s.frames > 0).map((s) => ({ input: { ports: ports(s.pads) }, frames: s.frames }));
       if (!steps.length) return { fields: fields ? await h.state() : null, stopped: false, framesRun: 0 };
       const total = steps.reduce((a, s) => a + s.frames, 0);
       const r = await call('input', { op: 'sequence', steps, ...(fields ? { fields } : {}), ...(stopWhen ? { stopWhen } : {}) }, h.session, { timeoutMs: 600000 + total * 3000 });

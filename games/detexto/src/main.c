@@ -43,6 +43,7 @@
 #include "dither.h"
 #include <cartwheel/quality_menu.h>
 #include "../../common/coplanar.h"
+#include "../../common/pad_prompts.h"
 
 #ifndef DETEXTO_BENCH
 #define DETEXTO_BENCH 0
@@ -1482,6 +1483,9 @@ static void hud(void) {
 
 static void render(void *u, double alpha) {
   (void)u;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   double t_render = perf_now();
   dither_set_level(G.have_game ? G.g.level : -1); /* the level in view's tone (dither.h) */
   menus_look(); /* (a look set any other way, a loaded save: the menus follow; nothing when it is unchanged) */

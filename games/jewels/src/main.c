@@ -1,10 +1,10 @@
 /* jewels (working title): a calm, untimed match-three, readable from a couch. The original's rules on a 10 x 8
  * board of six cut stones, each its own shape as well as its own colour, ray traced through their facets.
  *
- *   play   the d-pad (or a stick, or the arrow keys) moves the cursor; the pick button picks a stone up and a
+ *   play   the d-pad (or a stick) moves the cursor; the pick button picks a stone up and a
  *          direction swaps it; the hint button shows a move. Touch or mouse: tap a stone then its neighbour, or drag
- *          it onto the neighbour; tap the hint button on the panel. Any pad, the keyboard, the mouse and every
- *          finger drive the one board.
+ *          it onto the neighbour; tap the hint button on the panel. Any pad (the keyboard is pad 0: every host maps it with its
+ *          keymap, the game binds no keys), the mouse and every finger drive the one board.
  *   jewels_auto plays itself through the same controls (pad, touch, mouse and drags in turn).
  *   jewels_bench is the perf gate's scene: a long cascade with big clears, again and again.
  * Environment (native, development): JEWELS_SEED=n, JEWELS_QUALITY=0..4. */
@@ -27,6 +27,7 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/shell.h"
 #include "cartwheel/ui.h"
+#include "../../common/pad_prompts.h"
 #include "cuts.h"
 #include "fx.h"
 #include "game.h"
@@ -336,7 +337,7 @@ static void frame_fn(jw_frame *f, double alpha, void *u) {
   }
   jw_fx_frame(&G.fx, f, (float)alpha / 60.0f);
   cw_prompt_device dev = cw_prompt_device_of(0);
-  f->cursor_on = G.in_match && (dev == CW_PROMPT_PAD || dev == CW_PROMPT_KEYBOARD) && g->state == JW_IDLE;
+  f->cursor_on = G.in_match && dev == CW_PROMPT_PAD && g->state == JW_IDLE;
   f->cursor_x = jw_cell_cx(g->cur_x), f->cursor_y = jw_cell_cy(g->cur_y);
   f->sel_on = g->sel_x >= 0;
   f->sel_x = jw_cell_cx(g->sel_x), f->sel_y = jw_cell_cy(g->sel_y);
@@ -481,7 +482,7 @@ static void hud(void) {
   if (status == 2) ptext(sans, "No moves left: reshuffled.", px, sy, 24, rgba(0.6f, 0.95f, 1, sa), 0);
   /* the hint button's label (the button itself is drawn on the panel, in the scene) */
   float by = JW_HINT_Y + JW_HINT_H * 0.5f;
-  if (dev == CW_PROMPT_PAD || dev == CW_PROMPT_KEYBOARD) pprompt(serif, "{hint}  HINT", px, by - 26, 44, PALE);
+  if (dev == CW_PROMPT_PAD) pprompt(serif, "{hint}  HINT", px, by - 26, 44, PALE);
   else ptext(serif, "HINT", px, by - 26, 48, PALE, 6);
   lay_check();
   /* the gains, rising from where they cleared, outlined so they read over the stones */
@@ -497,6 +498,9 @@ static void hud(void) {
 
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
+  /* a raw key outside a host's keymap draws the pad's glyphs (the game binds no keys); the mouse plays here, so it
+   * keeps its own look (common/pad_prompts.h) */
+  pad_prompts_seats(4, false);
   jw_sound_update();
   if (G.in_match && cw_shell_hud_shown() && !getenv("JEWELS_NO_HUD")) {
     cw_r2d_begin(NULL);

@@ -7,15 +7,17 @@ three levels each: chain lightning, freeze fields, beams and mortars. 30 maps in
 
 ## Playing
 
-| | Pad | Keyboard (player 1) |
-|---|---|---|
-| hop between your pads | d-pad or left stick | W A S D or the arrows |
-| build on an empty pad | the four face buttons, as a diamond: north bolt, west frost, east beam, south mortar | I J L K |
-| on your tower: upgrade / aim / sell (hold) | south / north / west | K or Space / I / J |
-| on your tower at its second level: the third level's other branch | east | L |
-| call the next wave early | a shoulder | Q |
-| the storm: lightning round your cursor (every 30 s) | a trigger | E |
-| pause (in a match the menu also has Restart map and Choose map) | Start | Escape |
+| | Pad |
+|---|---|
+| hop between your pads | d-pad or left stick |
+| build on an empty pad | the four face buttons, as a diamond: north bolt, west frost, east beam, south mortar |
+| on your tower: upgrade / aim / sell (hold) | south / north / west |
+| on your tower at its second level: the third level's other branch | east |
+| call the next wave early | a shoulder |
+| the storm: lightning round your cursor (every 30 s) | a trigger |
+| pause (in a match the menu also has Restart map and Choose map) | Start |
+
+The game binds no keys: every wasmcart host maps the keyboard to pad 0, so a keyboard plays as that pad.
 
 The build diamond round your cursor shows which button builds what and its price. The third level comes in two
 branches, each tower's choice for good (bolt storm or arc, frost shatter or blizzard, beam lance or prism, mortar

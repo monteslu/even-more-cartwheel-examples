@@ -9,7 +9,7 @@ needs something different.
 ## Play
 
 - **Three buttons, one thumb.** The three lower face buttons: west, south, east (left, bottom, right of the diamond).
-  Lanes from left to right: **kick** (west), **clap** (south), **bass** (east). Keyboard fallback: J, K, L. Touch:
+  Lanes from left to right: **kick** (west), **clap** (south), **bass** (east). A keyboard plays as pad 0 (every host maps it; the game binds no keys). Touch:
   three wide zones across the bottom of the screen, in the same order.
 - **One or two players** (below): one player on the three lanes, one player on two lanes (a pair of parts), or two
   players side by side, each on a pair on their own pad.
@@ -125,7 +125,7 @@ players jam together, each on two.
   kept; the song clock counts song time, so the charts need nothing; the judgement windows are in real time (scaled
   by the tempo in song time); the device offset too. A hit scores its points times the tempo. Previews and the title
   play as recorded. Gate: tests/beatsync-tempo.mjs (sync at 120% with an open-loop bot, the kick heard on the clock,
-  the pitch kept; controls: the bot at the song's own speed, the chart moved, the tempo by playback rate). Keyboard fallback: J and K. No touch layout of the game's own: a touch
+  the pitch kept; controls: the bot at the song's own speed, the chart moved, the tempo by playback rate). A keyboard plays as pad 0. No touch layout of the game's own: a touch
   device gets the host's gamepad overlay, which draws every button the input map names.
 - **Joining.** Play opens the shell's join screen: South takes a seat, Start plays (alone, Start plays at once). A
   second pad can also join with one press on the song select or the difficulties. A pad that goes away frees its

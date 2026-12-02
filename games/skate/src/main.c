@@ -28,6 +28,7 @@
 #include "cartwheel/ui.h"
 #include "view.h"
 #include "../../common/coplanar.h"
+#include "../../common/pad_prompts.h"
 
 #ifdef SKATE_AUTOPILOT
 #define AUTO 1
@@ -442,6 +443,9 @@ static void fixed_update(void *u, double dt) {
 
 static void render(void *u, double alpha) {
   (void)u;
+  /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
+   * play, draws the pad's glyphs (common/pad_prompts.h) */
+  pad_prompts_seats(MAXP, pad_prompts_playing());
   cw_shell_screen sc = cw_shell_screen_now();
   float dt = 1.0f / 60.0f;
   G.t += dt;

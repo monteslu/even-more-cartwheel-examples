@@ -1,4 +1,4 @@
-// pinball flipper gate: every flipper binding pressed through the real input path (the host's pad or keyboard, the
+// pinball flipper gate: every flipper binding pressed through the real input path (the host's pad, the
 // engine's input snapshot, the game's tick), on the game as it ships. For every press it reads the game's flipper
 // history (debug fields flip.*: the tick the coil came on, the tick the flipper first moved, its stroke's time to full,
 // its drop's time back to rest, how low it sagged while held) and holds:
@@ -9,8 +9,8 @@
 //     (16.7 ms) later at best, so 25 ms of stroke is the most that still looks like a real machine (8.3 + 16.7 + 25 =
 //     50); a press that lands just after a step waits the whole tick (16.7 + 25 = 42 ms to full in the simulation)
 //   - it holds at full while held (no sag) and is back at rest within two ticks (33.4 ms) of the release
-// Bindings: the shoulders, the triggers, the d-pad's sides, the face buttons (west left, east right) and on native the
-// keyboard (both shifts, Z and /, the arrows). The ball waits on the plunger meanwhile (the flippers work there too).
+// Bindings: the shoulders, the triggers, the d-pad's sides, the face buttons (west left, east right); the game binds no
+// keys (every host maps the keyboard to pad 0). The ball waits on the plunger meanwhile (the flippers work there too).
 // The control: the same pad run with the buttons injected a tick late (PINBALL_TEST_FLIP_DELAY=1, native): it must fail.
 //
 //   node tests/pinball-flippers.mjs [--hosts native,romdev] [--gpu gl|webgpu] [--no-control]
@@ -43,11 +43,6 @@ const PAD = [
   ['d-pad sides', { buttons: ['left'] }, { buttons: ['right'] }],
   ['face buttons', { buttons: ['west'] }, { buttons: ['east'] }],
 ];
-const KEYS = [
-  ['shifts', { keys: ['lshift'] }, { keys: ['rshift'] }],
-  ['Z and /', { keys: ['z'] }, { keys: ['slash'] }],
-  ['arrows', { keys: ['left'] }, { keys: ['right'] }],
-];
 // per binding: left held 14 frames, right held 14, both together 10, then a two-frame tap of each; a press is
 // [binding, flipper side, frame, frames held]
 function script(set) {
@@ -57,8 +52,8 @@ function script(set) {
   for (const [name, L, R] of set) {
     hold(L, f, 14), presses.push([name, 0, f, 14]), f += 22;
     hold(R, f, 14), presses.push([name, 1, f, 14]), f += 22;
-    const both = { buttons: [...(L.buttons || []), ...(R.buttons || [])], keys: [...(L.keys || []), ...(R.keys || [])], axes: { ...(L.axes || {}), ...(R.axes || {}) } };
-    for (const k of ['buttons', 'keys']) if (!both[k].length) delete both[k];
+    const both = { buttons: [...(L.buttons || []), ...(R.buttons || [])], axes: { ...(L.axes || {}), ...(R.axes || {}) } };
+    for (const k of ['buttons']) if (!both[k].length) delete both[k];
     if (!Object.keys(both.axes).length) delete both.axes;
     hold(both, f, 10), presses.push([name, 0, f, 10], [name, 1, f, 10]), f += 18;
     hold(L, f, 2), presses.push([name, 0, f, 2]), f += 10;
@@ -123,9 +118,9 @@ function summary(rows) {
 }
 
 let bad = 0;
-const pad = script(PAD), keys = script(KEYS);
+const pad = script(PAD);
 for (const host of hosts) {
-  const sets = [['pad', pad], ...(host === 'native' ? [['keys', keys]] : [])]; // romdev has no keyboard op
+  const sets = [['pad', pad]];
   for (const [what, sc] of sets) {
     const name = `${host}-${gpu}-${what}`;
     const { why, rows } = judge(run(host, name, sc), sc);

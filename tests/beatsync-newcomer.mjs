@@ -8,23 +8,22 @@
 //   - it is a human, not a machine: it presses each note with a timing error (human.sigmaMs about a late bias,
 //     human.biasMs) and holds the button about human.pressMs; one romdev request a note (the frames up to and through
 //     the press, returning the next cue);
-//   - it plays on a pad (west, south, east), the device every player has; --input keys plays the lanes' keys (J K L)
-//     instead (the keyboard is a fallback: not part of the gate unless asked for).
+//   - it plays on a pad (west, south, east), the device every player has (the game binds no keys: every host maps the
+//     keyboard to pad 0, so a keyboard player is this pad player).
 // It passes when the song is cleared (tests/beatsync-game.json newcomer.goal: the crowd never left) within maxSeconds.
 //
 // The CONTROL must fail: the same bot ignoring the cue (it presses a lane at random on a steady pulse of its own, as
 // a player who cannot read the rivers would). A control that clears the song means the song clears itself.
 //
-//   node tests/beatsync-newcomer.mjs [--gpu gl|webgpu|both] [--input pad|keys] [--seed N] [--no-control] [--song <index>] [--max-seconds N]
+//   node tests/beatsync-newcomer.mjs [--gpu gl|webgpu|both] [--seed N] [--no-control] [--song <index>] [--max-seconds N]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './lib/romdev.mjs';
-import { LANE_BUTTON, LANE_KEY, SCREEN, enterSong, gpusOf, openBeatsync } from './lib/beatsync.mjs';
+import { LANE_BUTTON, SCREEN, enterSong, gpusOf, openBeatsync } from './lib/beatsync.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const GPUS = gpusOf(argv);
-const INPUTS = [opt('input', 'pad')];
 const CFG = JSON.parse(readFileSync(join(ROOT, 'tests/beatsync-game.json'), 'utf8')).newcomer;
 const HUMAN = { sigmaMs: 30, biasMs: 12, pressMs: 120, ...(CFG.human || {}) };
 const OUT = join(ROOT, 'out/gate/beatsync-newcomer');
@@ -38,11 +37,11 @@ function rng(seed) {
 const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
 const LOOK = ['song.ms', 'cue.lane', 'cue.ms', 'song.done', 'song.failed', 'game.screen', 'game.energy', 'notes.hit', 'notes.miss', 'notes.total'];
 
-async function play(gpu, input, seed, blind) {
+async function play(gpu, seed, blind) {
   const r = await openBeatsync('beatsync', { gpu, tag: blind ? 'newcomer-control' : 'newcomer' });
   const rand = rng(seed);
   const log = [];
-  const hold = (lane, frames) => (input === 'keys' ? { pads: [{ buttons: [] }], keys: [LANE_KEY[lane]], frames } : { pads: [{ buttons: [LANE_BUTTON[lane]] }], frames });
+  const hold = (lane, frames) => ({ pads: [{ buttons: [LANE_BUTTON[lane]] }], frames });
   const idle = (frames) => ({ pads: [{ buttons: [] }], frames });
   const stopWhen = { field: 'game.screen', equals: SCREEN.results };
   try {
@@ -64,7 +63,7 @@ async function play(gpu, input, seed, blind) {
       log.push([r.now() - t0, f['song.ms'], f['cue.lane'], f['notes.hit'], f['notes.miss'], +f['game.energy'].toFixed(2)]);
     }
     const done = f['song.done'] === 1;
-    if (!done) await r.shotTo(join(OUT, `${gpu}-${input}-${blind ? 'control' : seed}-end.png`));
+    if (!done) await r.shotTo(join(OUT, `${gpu}-pad-${blind ? 'control' : seed}-end.png`));
     return { done, secs: ((r.now() - t0) / 60).toFixed(1), hit: f['notes.hit'], miss: f['notes.miss'], total: f['notes.total'], failed: f['song.failed'], log };
   } finally {
     await r.close();
@@ -74,15 +73,15 @@ async function play(gpu, input, seed, blind) {
 let failed = 0;
 const seed0 = +opt('seed', 1);
 for (const gpu of GPUS) {
-  for (const input of INPUTS) {
-    const res = await play(gpu, input, seed0, false);
-    const tag = `newcomer (${gpu}, ${input === 'keys' ? 'keyboard' : 'pad'}, Easy, seed ${seed0})`;
-    writeFileSync(join(OUT, `${gpu}-${input}-${seed0}.json`), JSON.stringify(res.log));
+  {
+    const res = await play(gpu, seed0, false);
+    const tag = `newcomer (${gpu}, pad, Easy, seed ${seed0})`;
+    writeFileSync(join(OUT, `${gpu}-pad-${seed0}.json`), JSON.stringify(res.log));
     if (res.done) console.log(`ok   ${tag}: cleared the song in ${res.secs} s, ${res.hit} hit, ${res.miss} missed of ${res.total}`);
-    else { console.log(`FAIL ${tag}: not cleared (${res.failed ? 'the crowd left' : 'time ran out'}; ${res.hit} hit, ${res.miss} missed of ${res.total}); its trace: out/gate/beatsync-newcomer/${gpu}-${input}-${seed0}.json`); failed++; }
+    else { console.log(`FAIL ${tag}: not cleared (${res.failed ? 'the crowd left' : 'time ran out'}; ${res.hit} hit, ${res.miss} missed of ${res.total}); its trace: out/gate/beatsync-newcomer/${gpu}-pad-${seed0}.json`); failed++; }
   }
   if (!argv.includes('--no-control')) {
-    const res = await play(gpu, "pad", seed0, true); // the cue-ignoring control is the same on any device
+    const res = await play(gpu, seed0, true); // the cue-ignoring control
     if (res.done) { console.log(`FAIL newcomer control (${gpu}, cue ignored) cleared the song: the gate cannot tell a player who reads the rivers from one who does not`); failed++; }
     else console.log(`ok   newcomer control (${gpu}, cue ignored): did not clear the song, as it must (${res.failed ? 'the crowd left' : 'not finished'}, ${res.hit} hit, ${res.miss} missed)`);
   }
