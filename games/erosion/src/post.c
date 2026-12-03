@@ -1,0 +1,270 @@
+/* erosion: Erosion's picture (port.h), after his post-processing.js, exposure.js and display-transform.js.
+ *
+ *   ero_meter     (POST 285) his camera's metering: a grid of 32 x 18 points of the lit frame, weighted to the
+ *                 middle, the sky and the far sunlit rim weighing a fifth; the log average held within a stop under
+ *                 and .4 over the mean; held up so the sunlit rock and sand (their cube mean, within 20 m) stand no
+ *                 more than HEADROOM stops over it; the EV100 that renders it middle grey, less the compensation; a
+ *                 partial grey-world white balance; both eased towards over a second or two. Into a 1 x 1 target
+ *                 that the next pass reads (no readback).
+ *   ero_expose    (POST 290) the frame times his exposure (1 / (2^EV100 x 1.2)), his white balance (a camera set for
+ *                 6900 K) and the metered balance: the engine's bloom (300) then glows from what is exposed, as his
+ *                 does. What is exposed far past white (the pools of sun on the sand, many times white) is rolled
+ *                 off from HIGHLIGHT_KNEE towards HIGHLIGHT_MAX, by its brightest channel so its colour holds,
+ *                 after the metering, so the exposure and everything under the knee are his
+ *   ero_response  (POST 490) his vignette and his camera response, filmicHDR (a straight line of slope 1.4 in stops
+ *                 about middle grey from a little flare to a soft shoulder, each channel alike, SDR): linear display
+ *                 values, which the engine's tone map (set to NONE) only encodes */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cartwheel/gpu.h"
+#include "cartwheel/pipeline.h"
+#include "port.h"
+
+/* the highlight roll-off (ero_expose): at his full exposure a pool of sun on the sand is many times white, clips and
+ * glows, and with the camera rolling past them at the finish of Ember Slot the lower screen swung between sand and
+ * white three times a second (the flash limit). EROSION_HIGHLIGHT=<knee>,<max> sets another (development; 0 is his). */
+static const float HIGHLIGHT_KNEE = 1.5f, HIGHLIGHT_MAX = 4.0f;
+static const float COMPENSATION = 0.8f, AUTO_BALANCE = 0.1f, WHITE_BALANCE = 6900, CONTRAST = 1.4f, SATURATION = 1, VIGNETTE = 0.7f, RATE = 1.2f;
+
+static struct {
+  unsigned meter, expose, response;
+  int cur, snap;
+  double last;
+  float balance[3];
+  bool wg;
+} P;
+
+#define REC "vec3(0.2126, 0.7152, 0.0722)"
+
+static const char *METER_GLSL =
+  "uniform sampler2D u_scene; uniform sampler2D u_depth; uniform sampler2D u_prev;\n"
+  "uniform vec4 u_p; uniform vec4 u_q;\n"
+  "out vec4 o;\n"
+  "float away(float d) { return u_q.y * u_q.z / (u_q.z - d * (u_q.z - u_q.y)); }\n"
+  "void main() {\n"
+  "  vec3 sum = vec3(0.0); float weight = 0.0, cubes = 0.0;\n"
+  "  for (int j = 0; j < 18; j++) for (int i = 0; i < 32; i++) {\n"
+  "    vec2 at = vec2((float(i) + 0.5) / 32.0, (float(j) + 0.5) / 18.0);\n"
+  "    vec3 rgb = clamp(textureLod(u_scene, at, 0.0).rgb, 1e-3, 4e3);\n"
+  "    vec2 d = (at - 0.5) * vec2(1.1, 1.3); float w = exp(-dot(d, d));\n"
+  "    float z = textureLod(u_depth, at, 0.0).r, dist = away(z);\n"
+  "    float sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
+  "    sum += log2(rgb) * w * sky; weight += w * sky;\n"
+  "    float l = dot(rgb, " REC ");\n"
+  "    float h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * (z < 0.99999 ? 1.0 : 0.0);\n"
+  "    cubes += h * h * h * w;\n"
+  "  }\n"
+  "  vec3 logs = sum / weight;\n"
+  "  float mean = log2(dot(exp2(logs), " REC "));\n"
+  "  float clipped = 0.0, cw = 0.0;\n"
+  "  for (int j = 0; j < 18; j++) for (int i = 0; i < 32; i++) {\n"
+  "    vec2 at = vec2((float(i) + 0.5) / 32.0, (float(j) + 0.5) / 18.0);\n"
+  "    float l = log2(dot(clamp(textureLod(u_scene, at, 0.0).rgb, 1e-3, 4e3), " REC "));\n"
+  "    vec2 d = (at - 0.5) * vec2(1.1, 1.3); float w = exp(-dot(d, d));\n"
+  "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
+  "  }\n"
+  "  float logL = clipped / cw, highlights = log2(max(cubes / weight, 1e-9)) / 3.0;\n"
+  "  float held = max(logL, highlights - 3.9);\n"
+  "  float tgt = held + 3.0 - u_p.z;\n"
+  "  vec3 gains = exp2((logL - logs) * u_p.w); gains /= dot(gains, " REC ");\n"
+  "  float k = u_q.x > 0.5 ? 1.0 : 1.0 - exp(-u_p.x * u_p.y);\n"
+  "  vec4 prev = texelFetch(u_prev, ivec2(0), 0);\n"
+  "  o = u_q.x > 0.5 ? vec4(tgt, gains) : mix(prev, vec4(tgt, gains), k);\n"
+  "}\n";
+
+static const char *METER_WGSL =
+  "struct U { u_p: vec4f, u_q: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_scene: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_depth: texture_2d<f32>;\n"
+  "@group(0) @binding(3) var u_prev: texture_2d<f32>;\n"
+  "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  var sum = vec3f(0.0); var weight = 0.0; var cubes = 0.0;\n"
+  "  for (var j = 0; j < 18; j++) { for (var i = 0; i < 32; i++) {\n"
+  "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
+  "    let rgb = clamp(textureSampleLevel(u_scene, cw_linear, at, 0.0).rgb, vec3f(1e-3), vec3f(4e3));\n"
+  "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d));\n"
+  "    let dist = cw_load(u_depth, at).r;\n"
+  "    let sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
+  "    sum += log2(rgb) * w * sky; weight += w * sky;\n"
+  "    let l = dot(rgb, REC);\n"
+  "    let h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * select(0.0, 1.0, dist < 1e30);\n"
+  "    cubes += h * h * h * w;\n"
+  "  } }\n"
+  "  let logs = sum / weight;\n"
+  "  let mean = log2(dot(exp2(logs), REC));\n"
+  "  var clipped = 0.0; var cw = 0.0;\n"
+  "  for (var j = 0; j < 18; j++) { for (var i = 0; i < 32; i++) {\n"
+  "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
+  "    let l = log2(dot(clamp(textureSampleLevel(u_scene, cw_linear, at, 0.0).rgb, vec3f(1e-3), vec3f(4e3)), REC));\n"
+  "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d));\n"
+  "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
+  "  } }\n"
+  "  let logL = clipped / cw; let highlights = log2(max(cubes / weight, 1e-9)) / 3.0;\n"
+  "  let held = max(logL, highlights - 3.9);\n"
+  "  let tgt = held + 3.0 - u.u_p.z;\n"
+  "  var gains = exp2((logL - logs) * u.u_p.w); gains /= dot(gains, REC);\n"
+  "  let k = select(1.0 - exp(-u.u_p.x * u.u_p.y), 1.0, u.u_q.x > 0.5);\n"
+  "  let prev = textureLoad(u_prev, vec2i(0), 0);\n"
+  "  return select(mix(prev, vec4f(tgt, gains), k), vec4f(tgt, gains), u.u_q.x > 0.5);\n"
+  "}\n";
+
+static const char *EXPOSE_GLSL =
+  "uniform sampler2D u_src; uniform sampler2D u_state; uniform vec4 u_bal; uniform vec4 u_cap;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
+  "  vec4 s = texelFetch(u_state, ivec2(0), 0);\n"
+  "  float exposure = 1.0 / (exp2(s.x) * 1.2);\n"
+  "  vec3 c = texture(u_src, v_uv).rgb * exposure * u_bal.rgb * s.gba;\n"
+  "  float m = max(c.r, max(c.g, c.b)), r = u_cap.y - u_cap.x;\n"
+  "  if (r > 0.0 && m > u_cap.x) c *= (u_cap.x + r * (1.0 - exp((u_cap.x - m) / r))) / m;\n"
+  "  o = vec4(c, 1.0);\n"
+  "}\n";
+static const char *EXPOSE_WGSL =
+  "struct U { u_bal: vec4f, u_cap: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_state: texture_2d<f32>;\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  let s = textureLoad(u_state, vec2i(0), 0);\n"
+  "  let exposure = 1.0 / (exp2(s.x) * 1.2);\n"
+  "  var c = textureSampleLevel(u_src, cw_linear, uv, 0.0).rgb * exposure * u.u_bal.rgb * s.yzw;\n"
+  "  let m = max(c.r, max(c.g, c.b)); let r = u.u_cap.y - u.u_cap.x;\n"
+  "  if (r > 0.0 && m > u.u_cap.x) { c = c * ((u.u_cap.x + r * (1.0 - exp((u.u_cap.x - m) / r))) / m); }\n"
+  "  return vec4f(c, 1.0);\n"
+  "}\n";
+
+/* display-transform.js filmicHDR at a headroom of 1 (SDR), with his vignette */
+static const char *RESPONSE_GLSL =
+  "uniform sampler2D u_src; uniform vec4 u_p;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
+  "  float vignette = 1.0 - smoothstep(0.3, 0.9, length(v_uv - 0.5)) * u_p.z * 0.3;\n"
+  "  vec3 light = max(texture(u_src, v_uv).rgb * vignette, 0.0);\n"
+  "  float lum = dot(light, " REC ");\n"
+  "  vec3 x = pow((max(mix(vec3(lum), light, u_p.x), 0.0) + 0.006) / (0.006 + 0.18), vec3(u_p.y)) * 0.18;\n"
+  "  o = vec4(x / pow(pow(x, vec3(1.6)) + 1.0, vec3(1.0 / 1.6)), 1.0);\n"
+  "}\n";
+static const char *RESPONSE_WGSL =
+  "struct U { u_p: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+  "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  let vignette = 1.0 - smoothstep(0.3, 0.9, length(uv - 0.5)) * u.u_p.z * 0.3;\n"
+  "  let light = max(textureSampleLevel(u_src, cw_linear, uv, 0.0).rgb * vignette, vec3f(0.0));\n"
+  "  let lum = dot(light, REC);\n"
+  "  let x = pow((max(mix(vec3f(lum), light, u.u_p.x), vec3f(0.0)) + 0.006) / (0.006 + 0.18), vec3f(u.u_p.y)) * 0.18;\n"
+  "  return vec4f(x / pow(pow(x, vec3f(1.6)) + 1.0, vec3f(1.0 / 1.6)), 1.0);\n"
+  "}\n";
+
+static void kelvin(float k, float out[3]) {
+  float T = fmaxf(1667, fminf(25000, k)), t = 1e3f / T, t2 = t * t, t3 = t2 * t;
+  float x = T <= 4000 ? -.2661239f * t3 - .234358f * t2 + .8776956f * t + .17991f : -3.0258469f * t3 + 2.1070379f * t2 + .2226347f * t + .24039f;
+  float x2 = x * x, x3 = x2 * x;
+  float y = T <= 2222 ? -1.1063814f * x3 - 1.3481102f * x2 + 2.18555832f * x - .20219683f
+          : T <= 4000 ? -.9549476f * x3 - 1.37418593f * x2 + 2.09137015f * x - .16748867f
+                      : 3.081758f * x3 - 5.8733867f * x2 + 3.75112997f * x - .37001483f;
+  float X = x / y, Z = (1 - x - y) / y;
+  float r = 3.2404542f * X - 1.5371385f - .4985314f * Z, g = -.969266f * X + 1.8760108f + .041556f * Z, b = .0556434f * X - .2040259f + 1.0572252f * Z;
+  float l = .2126f * r + .7152f * g + .0722f * b;
+  out[0] = fmaxf(0, r) / l, out[1] = fmaxf(0, g) / l, out[2] = fmaxf(0, b) / l;
+}
+
+static unsigned prog(const char *name, const char *glsl, const char *wgsl) {
+  return P.wg ? cw_pass_program_wgsl(name, wgsl) : cw_pass_program(name, glsl);
+}
+
+static void meter_exec(cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  if (!P.meter) P.meter = prog("ero_meter", METER_GLSL, METER_WGSL);
+  if (!P.meter || !ctx->depth_tex) return;
+  bool fresh0, fresh1;
+  const cw_rt *a = cw_pipeline_rt_persistent(ctx->pipeline, "ero.meter0", 1, 1, CW_RT_RGBA16F, &fresh0);
+  const cw_rt *b = cw_pipeline_rt_persistent(ctx->pipeline, "ero.meter1", 1, 1, CW_RT_RGBA16F, &fresh1);
+  if (fresh0 || fresh1) P.snap = 3;
+  const cw_rt *prev = P.cur ? b : a, *next = P.cur ? a : b;
+  double dt = P.last > 0 ? ctx->time - P.last : 1.0 / 60;
+  P.last = ctx->time;
+  float lin[3];
+  cw_pass_linear_depth_params(ctx, lin);
+  cw_pass_bind_target(ctx, next);
+  cw_pass_use(P.meter);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  cw_pass_bind_texture(1, ctx->depth_tex);
+  cw_pass_bind_texture(2, prev->tex);
+  if (!P.wg) cw_pass_uniform1i(P.meter, "u_scene", 0), cw_pass_uniform1i(P.meter, "u_depth", 1), cw_pass_uniform1i(P.meter, "u_prev", 2);
+  cw_pass_uniform4f(P.meter, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
+  cw_pass_uniform4f(P.meter, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
+  cw_pass_fullscreen();
+  P.cur = !P.cur;
+  if (P.snap > 0) P.snap--;
+}
+
+static const cw_rt *meter_state(cw_pass_ctx *ctx) {
+  bool fresh;
+  return cw_pipeline_rt_persistent(ctx->pipeline, P.cur ? "ero.meter1" : "ero.meter0", 1, 1, CW_RT_RGBA16F, &fresh);
+}
+
+static void expose_exec(cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  if (!P.expose) P.expose = prog("ero_expose", EXPOSE_GLSL, EXPOSE_WGSL);
+  cw_pass_bind_target(ctx, ctx->dst);
+  cw_pass_use(P.expose);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  cw_pass_bind_texture(1, meter_state(ctx)->tex);
+  if (!P.wg) cw_pass_uniform1i(P.expose, "u_src", 0), cw_pass_uniform1i(P.expose, "u_state", 1);
+  cw_pass_uniform4f(P.expose, "u_bal", P.balance[0], P.balance[1], P.balance[2], 1);
+  float knee = HIGHLIGHT_KNEE, top = HIGHLIGHT_MAX;
+  const char *hl = getenv("EROSION_HIGHLIGHT");
+  if (hl) { char *end; knee = strtof(hl, &end); top = *end == ',' ? strtof(end + 1, NULL) : 0; }
+  cw_pass_uniform4f(P.expose, "u_cap", knee, top, 0, 0);
+  cw_pass_fullscreen();
+}
+
+static void response_exec(cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  if (!P.response) P.response = prog("ero_response", RESPONSE_GLSL, RESPONSE_WGSL);
+  cw_pass_bind_target(ctx, ctx->dst);
+  cw_pass_use(P.response);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  if (!P.wg) cw_pass_uniform1i(P.response, "u_src", 0);
+  cw_pass_uniform4f(P.response, "u_p", SATURATION, CONTRAST, VIGNETTE, 0);
+  cw_pass_fullscreen();
+}
+
+void post_snap(void) { P.snap = 3; }
+float post_ev100(void) { return 0; }
+
+void post_install(cw_tree *tree) {
+  /* EROSION_POST=0: the engine's own exposure and tone map instead (development) */
+  if (getenv("EROSION_POST") && !atoi(getenv("EROSION_POST"))) {
+    cw_post_settings *s = cw_pipeline_settings(cw_pipeline_of(tree));
+    s->hdr = true, s->tonemap = CW_TONEMAP_ACES_FILMIC, s->auto_exposure = true, s->auto_exposure_min_ev = -20, s->auto_exposure_max_ev = 20;
+    return;
+  }
+  memset(&P, 0, sizeof P);
+  P.wg = cw_gpu_backend() == CW_GPU_WEBGPU;
+  P.snap = 3;
+  /* a camera balanced for WHITE_BALANCE kelvin: neutral there (post-processing.js apply()) */
+  float day[3], white[3];
+  kelvin(6500, day), kelvin(WHITE_BALANCE, white);
+  for (int k = 0; k < 3; k++) P.balance[k] = day[k] / white[k];
+  float l = P.balance[0] * .2126f + P.balance[1] * .7152f + P.balance[2] * .0722f;
+  for (int k = 0; k < 3; k++) P.balance[k] /= l;
+  cw_pipeline *p = cw_pipeline_of(tree);
+  cw_post_settings *s = cw_pipeline_settings(p);
+  s->hdr = true;
+  s->tonemap = CW_TONEMAP_NONE;
+  s->exposure = 1, s->exposure_ev = 0;
+  s->auto_exposure = false;
+  s->taa = true;
+  s->bloom = true, s->bloom_intensity = 0.07f, s->bloom_threshold = 1.2f;
+  s->vignette = false;
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_meter", .phase = CW_PHASE_POST, .order = 285, .reads = CW_RES_COLOR | CW_RES_DEPTH, .execute = meter_exec, .webgpu = true });
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_expose", .phase = CW_PHASE_POST, .order = 290, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = expose_exec, .webgpu = true });
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_response", .phase = CW_PHASE_POST, .order = 490, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = response_exec, .webgpu = true });
+}

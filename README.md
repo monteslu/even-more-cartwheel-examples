@@ -178,16 +178,18 @@ city in ink on paper and lava in half blocks. The rivers and notes never
 fade, and every style is held to a contrast bound for the notes and to the
 photosensitive flash rules. Settings can hold one style instead.
 
-### Narrowline
+### Erosion
 
-![Narrowline: the steel ball in a slot canyon of cross-bedded sandstone, pools of sun on the sand](docs/screenshots/narrowline.jpg)
+![Erosion: the steel ball in a slot canyon of cross-bedded sandstone, pools of sun on the sand](docs/screenshots/erosion.jpg)
 
-A polished steel ball rolled against the clock round slot canyons for one
-player. Each course is a loop of sandstone canyon grown from its own seed by
-a port of mrdoob's "Erosion" (MIT): the walls carved and worn by floods, the
-light of the sun bounced down them, the cross-bedded sandstone, the sand and
-the stones, the sky, the camera's metering and the canyon's sound as
-Erosion makes them.
+A port of Mr.doob's [Erosion](https://mrdoob.github.io/codevember-2026/19/)
+(Codevember 2026, MIT), extended into a game. His code grows the canyons: the
+walls carved and worn by floods, the light of the sun bounced down them, the
+cross-bedded sandstone, the sand and the stones, the sky, the camera's
+metering and the canyon's sound are all his, ported to the engine, and the
+game's credits carry his licence. What the game adds: a polished steel ball
+rolled against the clock for one player, round courses that are loops of his
+canyon grown from seeds of our own.
 Roll the ball with the left stick (the right turns the view), through the
 checkpoints all the way round the loop to the start line again, on three
 courses: Ember Slot, Copper Narrows and Saltlight Gorge, with the best time on

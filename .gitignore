@@ -7,5 +7,5 @@
 *.wasc
 *.sav
 .claude
-/games/narrowline/tools/erosion/node_modules/
-/games/narrowline/tools/erosion/out/
+/games/erosion/tools/erosion/node_modules/
+/games/erosion/tools/erosion/out/

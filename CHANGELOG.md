@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.76.0
+
+- **Erosion** (was Narrowline): the game takes the name of the work it is a port of, Mr.doob's Erosion (Codevember
+  2026, MIT), extended into a game. Its name, description, README and credits all say so. The cart and its apps are
+  `erosion` and `erosion_auto` (`org.cartwheel.erosion`), the title reads EROSION, and its directory, tests, program
+  table, debug switches (`EROSION_*`) and every CI and release list follow. The launcher logo, title, cover and
+  screenshots are made again from the game's own frames with the new name. The three courses keep their names.
+- **Erosion**: the pools of sun on the sand no longer clip to white. At the exposure the canyon is metered to, a pool
+  where the sun reaches the sand is many times white; it clipped and bloomed, and with the camera rolling past them at
+  the finish of Ember Slot the lower screen swung between sand and white three times in one second, the flash limit.
+  The exposure pass now rolls off what is far past white (from 1.5 towards 4 times white, by the brightest channel, so
+  the colour holds), after the metering, so the exposure and everything under the knee are as his. The flash sweep's
+  lap of Ember Slot now peaks at 2 flashes in a second (was 3), on GL and WebGPU; with the roll-off switched off
+  (`EROSION_HIGHLIGHT=0`) the same lap still gives 3.
+
 ## 0.75.1
 
 - **Narrowline**: its launcher description opens by naming what it is, a port of Mr.doob's Erosion (Codevember 2026,

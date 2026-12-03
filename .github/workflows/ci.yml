@@ -17,11 +17,11 @@ concurrency:
 
 env:
   # every game in the repo (the release ships one cart each)
-  GAMES: "beatsync destructo detexto emberthrone jewels lanternfall narrowline pinball skate towers"
+  GAMES: "beatsync destructo detexto emberthrone erosion jewels lanternfall pinball skate towers"
   # games with a self-playing <game>_auto cart (the others smoke-test their own cart)
-  AUTO_GAMES: "beatsync destructo detexto emberthrone jewels lanternfall narrowline pinball skate towers"
+  AUTO_GAMES: "beatsync destructo detexto emberthrone erosion jewels lanternfall pinball skate towers"
   # games whose text passes the engine's prompt check (tools/check-prompts.mjs)
-  PROMPT_GAMES: "beatsync destructo detexto emberthrone jewels lanternfall narrowline pinball skate towers"
+  PROMPT_GAMES: "beatsync destructo detexto emberthrone erosion jewels lanternfall pinball skate towers"
 
 # The games ship as dual GL + WebGPU carts (.wasc), built against the prebuilt
 # cart SDK pinned in scripts/deps.lock (cartwheel-engine's release asset):
@@ -157,12 +157,12 @@ jobs:
               npm ci --prefix games/beatsync/tools
               npm test --prefix games/beatsync/tools
               node games/beatsync/tools/check-songs.mjs
-          # Narrowline's stones: every stone of every course sits in the sand or against the rock as the cart draws
+          # Erosion's stones: every stone of every course sits in the sand or against the rock as the cart draws
           # them (the control, every stone raised 3 cm, must fail)
-          - name: narrowline stones
+          - name: erosion stones
             cmd: |
-              npm ci --prefix games/narrowline/tools/erosion
-              node tests/narrowline-grounding.mjs
+              npm ci --prefix games/erosion/tools/erosion
+              node tests/erosion-grounding.mjs
           # the movement's feel stays in its bounds
           - name: lanternfall feel
             cmd: |

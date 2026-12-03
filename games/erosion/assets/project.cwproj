@@ -1,0 +1,24 @@
+; erosion project settings (packed into the carts: the actions and their bindings)
+name = Erosion
+app = erosion
+app_id = org.cartwheel.erosion
+; the ball rolls on the left stick or the d-pad, relative to the camera; the view turns on the right stick or the
+; shoulders; south brakes (and rolls again from the finish); north puts the ball back on the last checkpoint; back
+; takes it to the start line. The menus'
+; actions (ui_*, pause) come from the engine's shell.
+; The game binds no keys: every host maps the keyboard to pad 0.
+input.roll_left = pad:left, axis:lx-
+input.roll_right = pad:right, axis:lx+
+input.roll_up = pad:up, axis:ly-
+input.roll_down = pad:down, axis:ly+
+input.look_left = pad:lshoulder, axis:rx-
+input.look_right = pad:rshoulder, axis:rx+
+input.look_up = axis:ry-
+input.look_down = axis:ry+
+input.brake = pad:south
+input.checkpoint = pad:north
+input.restart = pad:back
+render.width = 1280
+render.height = 720
+render.msaa = 1
+render.vsync = true

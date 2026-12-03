@@ -28,7 +28,7 @@ const LOADING = { beatsync: 150, emberthrone: 260 };
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));
 const OUT = resolve(opt('--out', join(ROOT, 'out/cart-smoke')));
 const PLAYER = (process.env.WASMCART || 'npx --yes wasmcart@0.36.2').split(' ');
-const ALL = ['beatsync', 'destructo', 'detexto', 'emberthrone', 'jewels', 'lanternfall', 'narrowline', 'pinball', 'skate', 'towers'];
+const ALL = ['beatsync', 'destructo', 'detexto', 'emberthrone', 'erosion', 'jewels', 'lanternfall', 'pinball', 'skate', 'towers'];
 const games = argv.filter((a, i) => !a.startsWith('--') && !VALUED.has(argv[i - 1]));
 
 /** the distinct colours of an RGB PNG as wasmcart writes it (8 bit, filter none on every row) */
