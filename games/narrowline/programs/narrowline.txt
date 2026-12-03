@@ -1,0 +1,39 @@
+# r187 program states narrowline draws (tools/programs.mjs fills this list from the game's runs)
+# extend: ../shaders/erorock.mjs
+# extend: ../shaders/erosand.mjs
+# extend: ../shaders/erostone.mjs
+# extend: ../shaders/erosteel.mjs
+# extend: ../shaders/erostream.mjs
+# extend: ../shaders/erodust.mjs
+# surveyed (tools/programs.mjs): 8 state(s) the runs drew
+depth+xerostone
+depth+xerosand
+lambert+vcol+shadow+lmap+ds+c1lmap+l1000+xerorock
+lambert+vcol+shadow+lmap+ds+c1lmap+l1000+xerosand
+lambert+vcol+shadow+lmap+ds+c1lmap+l1000+xerostone
+depth+xerosteel_gi
+depth+xerorock
+standard+shadow+l1000+xerosteel_gi
+# closure (tools/programs.mjs): 4 state(s), the surveyed materials in the environments surveyed for their class
+depth+xerorock_gi
+depth+xerosand_gi
+depth+xerosteel
+depth+xerostone_gi
+# surveyed (tools/programs.mjs): 4 state(s) the runs drew
+depth+xerosteel_plain
+standard+shadow+l1000+xerosteel_plain
+depth+xerosteel_plain_gi
+standard+shadow+l1000+xerosteel_plain_gi
+# surveyed (tools/programs.mjs --carts): 8 state(s) the runs drew
+lambert+shadow+ds+l1010+s100
+lambert+trans+lmap+ds+c1lmap+l1010+xerodust
+lambert+trans+shadow+lmap+c1lmap+l1010+s100+xerostream
+lambert+vcol+shadow+lmap+ds+c1lmap+l1010+s100+xerorock
+lambert+vcol+shadow+lmap+ds+c1lmap+l1010+s100+xerosand
+lambert+vcol+shadow+lmap+ds+c1lmap+l1010+s100+xerostone
+standard+shadow+l1010+s100+xerosteel_gi
+standard+shadow+l1010+s100+xerosteel_plain_gi
+# closure (tools/programs.mjs): 3 state(s), the surveyed materials in the environments surveyed for their class
+lambert+trans+lmap+c1lmap+l1010+xerostream
+lambert+trans+shadow+lmap+ds+c1lmap+l1010+s100+xerodust
+standard+shadow+l1010+s100+xerosteel_plain

@@ -1,0 +1,56 @@
+Narrowline
+
+The game is grown from a port of mrdoob's "Erosion", Codevember 2026 / 19 (https://mrdoob.github.io/codevember-2026/19/,
+source in the codevember-2026 repository): his canyon, its floods and light, his materials, sky, picture, sound and
+walk. Erosion is under the MIT License:
+
+  MIT License
+
+  Copyright (c) 2026 mrdoob
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+  the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+(The same text is in tools/erosion/vendor/LICENSE.)
+
+His files, and where they are in this game:
+- tools/erosion/vendor/: canyon.js, canyon-geometry.js, breaks.js, noise.js, strata.js, viewer.js and noise-volume.js
+  (its field() only) are his files, unchanged but for their three.js import lines; the cart's canyon assets are made
+  by running them at build time (tools/erosion/build-canyon.mjs for his canyon; build-course.mjs for the game's
+  courses, which runs a copy of them with our own seed in canyon.js's noise and harmonics).
+- tools/erosion/build-canyon.mjs: streams.js's sources() (where the sand streams leave the rock), at build time.
+- tools/erosion/erosion-cpu.js: erosion.js's floods, its four compute kernels written as CPU loops.
+- tools/erosion/bake-cpu.js: bake.js's bounce light (the radiosity passes, the despeckling, the edge-avoiding
+  smoothing, the light's directions, the sunlit sand's spots, the points by the aretes, turned()), on the CPU.
+- tools/erosion/sky-cpu.js, build-sky.mjs: sky.js (the sun's light, kelvinToLinear) and three's SkyMesh as his sky
+  sets it.
+- shaders/erorock.mjs, erosand.mjs, erostone.mjs, shaders/lib/erosion.mjs: materials.js's sandstone, sand and stones,
+  noise-gpu.js, and bake.js's turned(), as cartwheel surfaces.
+- shaders/erosteel.mjs: ball.js's dents and scratches, and the scratches' glint in the sun.
+- shaders/erostream.mjs: streams.js's threads, dashes, haze, pulse and phase; shaders/erodust.mjs: ball.js's dust.
+- src/fx.c: streams.js's ribbons, ball.js's groove (stamp(), lay()), dust puffs, measureSunlit() and its spotlight.
+- src/sound.c: soundscape.js (the slot's ring, the wind and its whistle, the sand in the beams, the ball rolling and
+  its knocks), on the engine's mixer.
+- src/post.c: post-processing.js, exposure.js and display-transform.js (the metering, white balance, exposure,
+  vignette and filmicHDR).
+- src/walk.c: viewer.js's walk and follow camera, ball.js's roll().
+- src/world.c: main.js's scene.
+
+The game itself is original to this repository (MIT, see LICENSE): its name, its courses (canyons grown from our
+own seeds), the run round them (the start line, the checkpoints, the clock and best times), its controls, title,
+HUD and bot (src/main.c, src/hud.c, the game's parts of src/walk.c and src/fx.c).
+
+Built on cartwheel-engine and three.c (MIT; three.c ports three.js, MIT, Copyright (c) 2010-2026 three.js authors),
+three.js, three-mesh-bvh and meshoptimizer (MIT; the build tools, and meshoptimizer's decoders in the engine),
+and Box3D (MIT).

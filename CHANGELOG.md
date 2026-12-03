@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.75.0
+
+- **Narrowline**: a new game. A polished steel ball rolled against the clock round slot canyons for one player: from
+  the start line through the checkpoints all the way round a loop of sandstone canyon to the start line again, on three
+  courses (Ember Slot, Copper Narrows and Saltlight Gorge), the best time on each kept. The left stick or the d-pad
+  rolls the ball the way the camera looks, the right stick or the shoulders turn the view; brake, back to the last
+  checkpoint and back to the start line are on the pad, and a knock off the rock rumbles the pad, never the camera.
+  Each checkpoint's number and the finish card swell in and fade, never flash.
+- **Narrowline**: the canyons are grown by a port of mrdoob's "Erosion" (Codevember 2026 / 19, MIT; the game's CREDITS
+  has the licence): his canyon, floods, bounce light, sandstone, sand, stones, steel, sky, metering, exposure,
+  vignette and tone map, sand streams, the ball's groove and dust, his sound and his walk under the title, each course
+  from a seed of its own. The canyon assets are made by the game's tools at build time and kept in the repository.
+- **Narrowline**: every stone sits in the sand. The stones are laid on the canyon's analytic floor, and the sand the
+  player sees lies a centimetre or two under it here and there, so 60 to 116 small stones in each course stood clear
+  of it; each is now lowered into the sand under it (tools/erosion/seat-stones.mjs, run by the packing). A new check
+  (tests/narrowline-grounding.mjs, in CI) finds every stone in the open touching the ground or a wall, with a control
+  (every stone raised 3 cm) that must fail.
+- **Narrowline**: the laminae's table is in half floats, so the canyon draws on every WebGPU device (a float texture
+  cannot be filtered on a device without float32-filterable).
+- **Tests**: Narrowline is in every list the release uses: CI's games, its self-playing cart, the prompt check, the
+  keys guard, the cart smoke, the launcher art and version checks, and the flash sweep (a lap to the finish card on GL
+  and WebGPU, with the strobe control). Its own checks run through romdev on GL and WebGPU: a newcomer's lap on the pad
+  alone to the finish card, the bot's lap, the camera held steady over a lap (with two shaken controls that must
+  fail), the look and port frames, and the first frames' GPU errors.
+
 ## 0.74.1
 
 - **Tests**: the cart smoke runs Ember Throne's cart 260 frames (was 150): with 815 programs its shader warm-up under the
