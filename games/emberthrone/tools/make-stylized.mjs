@@ -219,7 +219,7 @@ function plain(name, src, k, opt = {}) {
   o.write(join(MOD, `${name}.glb`));
 }
 // the rocks' painted atlas a touch cooler and less green than the kit's, so stone reads as stone next to the grass
-const ROCK_GRADE = { modulate: [100, 80, 100] };
+const ROCK_GRADE = { modulate: [122, 70, 98] };
 // the cliffs a little darker and warmer than the boulders: big faces of a sandy grey stone under the grass
 const CLIFF_GRADE = { modulate: [82, 75, 96] };
 const PROP_MAT = { size: 1024, nsize: 512, rough: 0.8 };
@@ -227,6 +227,13 @@ const MODELS = {
   // the meadow's oaks and birches (the old species' heights: 7 and 7.7 m)
   flora_oak: () => tree('oak', 'CommonTree_1', 7.0, { modulate: [104, 95, 100] }),
   flora_birch: () => tree('birch', 'CommonTree_3', 7.8, { modulate: [112, 92, 96] }),
+  // the other regions' species, each the kit's tree graded to its region's palette (the old species' heights)
+  flora_pine: () => tree('pine', 'Pine_1', 7.0, { modulate: [96, 90, 100] }),
+  flora_fir: () => tree('fir', 'Pine_3', 6.6, { modulate: [112, 55, 112] }), // frosted blue-green
+  flora_aspen: () => tree('aspen', 'CommonTree_5', 6.2, { modulate: [125, 130, 84] }), // the canyon's gold
+  flora_willow: () => tree('willow', 'CommonTree_2', 6.4, { modulate: [100, 95, 118] }), // the marsh's teal
+  flora_windswept: () => tree('windswept', 'CommonTree_4', 6.0, { modulate: [108, 92, 98] }),
+  flora_deepwood: () => tree('deepwood', 'CommonTree_1', 9.0, { modulate: [78, 90, 122] }), // the wood's deep teal, a tall oak
   // the boulders in the old props' boxes (rock.glb: -0.74..0.74, 0..1.16, -1.05..1.05; rock_tall stood up: -0.86..0.86, 0..2.6, -1.1..1.1)
   rock: () => rockFit('rock', 'Rock_Medium_2', [-0.74, 0, -1.05], [0.74, 1.16, 1.05], false),
   rock_tall: () => rockFit('rock_tall', 'Rock_Medium_3', [-0.86, 0, -1.1], [0.86, 2.6, 1.1], true),

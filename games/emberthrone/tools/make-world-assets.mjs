@@ -327,8 +327,8 @@ function glowcap() { // the wood's giant mushroom: a pale stem, a glowing cap (t
   glb.write(join(MOD, 'flora_glowcap.glb'));
   console.log('flora glowcap');
 }
-// (the oaks and birches are the Stylized Nature kit's trees now: tools/make-stylized.mjs; the rest follow region by region)
-const STYLIZED_SPECIES = ['oak', 'birch'];
+// (every species but the glowcap is the Stylized Nature kit's trees now: tools/make-stylized.mjs)
+const STYLIZED_SPECIES = ['oak', 'birch', 'aspen', 'willow', 'pine', 'fir', 'windswept', 'deepwood'];
 if (want('flora')) {
   leafTexture(LEAF_PNG);
   for (const [n, sp] of Object.entries(SPECIES)) if (!STYLIZED_SPECIES.includes(n)) writeSpecies(n, sp);

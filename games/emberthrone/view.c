@@ -507,9 +507,11 @@ static void rig_make(int i, int kind) {
     cw_node_add_child(V_world, r->trail);
     bool boss = IS_BOSS(kind);
     cw_node_set(r->trail, "length", cw_val_int(boss ? 12 : 10));
-    cw_node_set(r->trail, "width", cw_val_float(boss ? 0.6f : 0.3f)); /* (round the tip's path) */
-    cw_node_set(r->trail, "color_ramp", cw_val_string(boss ? "0 1 0.62 0.3 0.75, 0.5 1 0.45 0.18 0.4, 1 0.9 0.3 0.1 0" : "0 1 0.95 0.82 0.8, 0.5 1 0.78 0.45 0.4, 1 1 0.55 0.25 0"));
-    cw_node_set(r->trail, "energy", cw_val_float(boss ? 1.6f : 1.8f));
+    cw_node_set(r->trail, "width", cw_val_float(boss ? 0.45f : 0.22f)); /* (round the tip's path) */
+    /* a soft arc, not a sheet: thin at the head, half its light gone a third of the way back, warm, and dim enough over
+     * bright sand that the added light never reads as a white wedge (it did at energy 1.8 with the head at 0.8) */
+    cw_node_set(r->trail, "color_ramp", cw_val_string(boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" : "0 1 0.9 0.7 0.45, 0.3 1 0.72 0.4 0.18, 1 1 0.55 0.25 0"));
+    cw_node_set(r->trail, "energy", cw_val_float(boss ? 0.9f : 0.8f));
     cw_node_set(r->trail, "emitting", cw_val_bool(false));
   }
   /* a shield bearer's shield: held up in front of it */

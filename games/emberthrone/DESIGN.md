@@ -125,8 +125,8 @@ round the edge. Painted by zone and slope, with soft edges where a path meets th
 the engine. The look is one stylized, hand-painted world that matches the characters: the trees, rocks, foliage, the buildings'
 materials and the village props come from the CC0 Quaternius kits (tools/make-stylized.mjs, CREDITS), and the ground is
 painted in the same style by our own code. Trees: nine species (oak, birch, aspen, willow, pine, fir, windswept, deepwood
-and the glowcap), a few per region (the oaks and birches the kit's painted trees; the rest the game's own leaf cards,
-following region by region), each a trunk and a crown, drawn in 48 m tiles (one instanced mesh
+and the glowcap), a few per region (every species but the glowcap the kit's painted trees, graded to its region: green oaks and
+birches, the canyon's gold, the marsh's teal, frosted firs), each a trunk and a crown, drawn in 48 m tiles (one instanced mesh
 per species, region and tile): full crowns that sway in the wind within 70 m, an impostor crown of a few large clusters
 out to 190 m, nothing past that (the haze has them). The ground is eight painted layers (tools/make-ground.mjs: grass in broad
 patches with brush strokes, snow, the paths' packed earth with a few pebbles, the canyon's rippled sand, rock in big
@@ -155,19 +155,19 @@ wide) shimmered about twice as much (9.85). Under the tufts, within 8 m of the e
 from tables (walls, ruined houses, stairs as solid steps, towers), merged into one mesh per material and region and
 one static body per region. Props are glTF instances seated on the lowest ground under their footprint. Paging: the
 regions more than one step from the player's are hidden and their foes stop. Walls carry broken tops and rubble at
-their feet; barrels, crates, sacks, carts and lantern posts dress the villages. In the hollow the kit's rocks lie heaped
-at the foot of every steep face (talus, drawn only; world.c place_cliffs) and the faces themselves are the painted rock
+their feet; barrels, crates, sacks, carts and lantern posts dress the villages. In the hollow and the canyon the kit's rocks lie
+heaped at the foot of every steep face (talus, drawn only; world.c place_cliffs) and the faces themselves are the painted rock
 layer (the hollow keeps its grass up to 45 degrees, so a slope reads as a grassy hill over a stone cliff); a rock set into
 a far face stood off it, as farther off the terrain is drawn coarser (its finest level now reaches 48 m, lod0_range).
-The sward carries the kit's foliage from the scene's own layers, drawn only: tall grass, wisps and flowers in a band
+The sward (and the canyon's sand) carries the kit's foliage from the scene's own layers, drawn only: tall grass, wisps and flowers in a band
 along the paths' edges, bushes (some flowering), ferns, flowers and clumps of grass in drifts out in the meadow, from
 two density maps world.c writes once the world is built (nothing on a path, a stair, a building, an object or the bot's
-way). Three rings of painted mountains stand round the world past the terrain (unlit, in vertex colour: a slate blue
-under the sky's haze, the farthest palest), so the far distance reads in layers; a painted cloud layer drifts over the
+way). Five rings of painted mountains stand round the world past the terrain (unlit, in vertex colour: rounded ridges of
+a slate blue, each fading down into the haze at its foot, the farthest palest), so the far distance reads in layers; a painted cloud layer drifts over the
 sky.
 
-Mood comes from colour, not darkness: a warm key sun and a cool blue fill from the sky, so shade reads coloured, a rim of
-light round every figure; each region has its own light (fog colour and density, ambient, sky and ground
+Mood comes from colour, not darkness: a warm key sun at mid-morning and a cool blue fill from the sky, so shade reads
+coloured and shadows are short and a little soft (1024 a cascade), a rim of light round every figure; each region has its own light (fog colour and density, ambient, sky and ground
 light, the sun's colour, exposure), blended by where the camera is: a clear gold morning in the hollow, amber in the
 canyon under a cool lavender haze, teal and violet mist on the marsh, a crimson sunset at the keep, cold bright air on
 the heights, lantern light in the underway, deep green and a violet glow in the wood. A contrast grade (an S-curve
@@ -293,7 +293,7 @@ region's colours (the outfit's material tinted per kind and region).
   tuft, seven a square metre to 16 m, shrinking away, varied by 0.35, no turf: `ADV_PROBE_GRASSSET`) must fail; the
   grass cut off hard at 9 m (`ADV_PROBE_GRASSPOP`) is reported beside it. The probes that put another mesh on the grass (the 0.51.0 tuft,
   `ADV_PROBE_GRASSSET` mesh=) put a new layer in its place under the same name (cartwheel-engine before 0.85 kept the mesh a live layer loaded first).
-- `tests/emberthrone-grounding.mjs`: 106 props, 546 building boxes, 4470 scattered stones and pebbles and 56 cliff rocks on the
+- `tests/emberthrone-grounding.mjs`: 106 props, 546 building boxes, 4470 scattered stones and pebbles and 71 cliff rocks on the
   ground (worst 0 cm); controls: a meadow tree and a cliff rock each lifted clear of the ground must be caught.
 - `tests/emberthrone-lockon.mjs` (romdev, the motion pad script, view.c's framing recorder): locked on, the foe whole on
   the screen, the hero over a quarter of its box in 5% of the frames at most, the hero at most 40% of the frame's height

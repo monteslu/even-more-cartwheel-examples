@@ -48,7 +48,7 @@ vignette_smoothness = 0.6
 
 [node name="Sky" parent="." type="ProceduralSky"]
 sun = "../Sun"
-time_of_day = 9.0
+time_of_day = 10.5
 latitude = 38
 declination = 12
 north = 205
@@ -58,15 +58,16 @@ rayleigh = 1.45
 mie = 0.4
 sun_disk_intensity = 0.35
 
-; aerial perspective: height fog in the sky's own horizon colour, thicker in the low ground and thinning with height, lit
+; aerial perspective: height fog in a light sky blue (the sky's own horizon colour washed the far hills white), thicker in the low ground and thinning with height, lit
 ; by a lobe toward the sun, nothing within 35 m of the camera and the sky itself left clear: far hills fade into the air
 ; by their distance and the valleys hold a haze
 [node name="Haze" parent="." type="HeightFog"]
 density = 0.0015
 height_falloff = 0.045
 base_height = 8
-use_sky_color = true
-sun_scatter = 0.5
+use_sky_color = false
+color = color(0.55, 0.68, 0.9, 1)
+sun_scatter = 0.35
 max_opacity = 0.3
 start_distance = 35
 sky_distance = 0
@@ -77,6 +78,8 @@ energy = 3.4
 shadow = true
 shadow_cascades = 2
 shadow_distance = 40
+; 1024 a cascade: the shadow edges a little soft (2048 drew them razor-sharp from the closer play camera)
+shadow_size = 1024
 ; each shadow lookup 5 cm off the surface along its normal: cloth at a glancing sun no longer shadows itself in
 ; streaks (tests/emberthrone-hair.mjs shade)
 shadow_normal_bias = 0.05
@@ -140,7 +143,7 @@ layer5_normal = "textures/terrain/mud_nr.png"
 layer5_uv_scale = 0.2
 layer6_albedo = "textures/terrain/cobble_ah.png"
 layer6_normal = "textures/terrain/cobble_nr.png"
-layer6_uv_scale = 0.35
+layer6_uv_scale = 0.55
 layer7_albedo = "textures/terrain/ash_ah.png"
 layer7_normal = "textures/terrain/ash_nr.png"
 layer7_uv_scale = 0.25
@@ -291,14 +294,15 @@ crest_foam = 0.15
 
 ; the meadow's foliage (the Stylized Nature kit, tools/make-stylized.mjs), drawn only: tall grass and flowers in a band
 ; along the paths' edges (world/foliage_edge.png), bushes, ferns, flowers and clumps of grass in drifts out in the sward
-; (world/foliage_field.png); world.c foliage_maps writes both once the world is built, nothing on a path, a stair, a
+; (world/foliage_field.png), the grasses and bushes on the canyon's sand too (layers 41: grass, sand, moss); world.c
+; foliage_maps writes both once the world is built, nothing on a path, a stair, a
 ; building, an object or the bot's way. No smooth_alpha on these textured cards: with it, their WebGPU program (the clustered
 ; lamps, the sun's cascades and the foliage part) needs a fifth bind group, past the four WebGPU allows. After the turf: the layers before keep their places (world.c reads them by index).
 [node name="PathGrass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/grass_tall.glb"
 density = 1.4
 density_map = "world/foliage_edge.png"
-layers = 33
+layers = 41
 min_slope = 32
 align = false
 scale_min = 0.55
@@ -322,7 +326,7 @@ seed = 6
 mesh = "models/grass_wispy.glb"
 density = 0.35
 density_map = "world/foliage_edge.png"
-layers = 33
+layers = 41
 min_slope = 32
 align = false
 scale_min = 0.6
@@ -368,7 +372,7 @@ seed = 8
 mesh = "models/bush.glb"
 density = 0.05
 density_map = "world/foliage_field.png"
-layers = 33
+layers = 41
 min_slope = 30
 align = false
 scale_min = 0.8
@@ -456,7 +460,7 @@ seed = 12
 mesh = "models/grass_tall.glb"
 density = 0.25
 density_map = "world/foliage_field.png"
-layers = 33
+layers = 41
 min_slope = 30
 align = false
 scale_min = 0.6

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.73.0
+
+- **Ember Throne**: every region's trees are the kit's painted trees now (the canyon's gold aspens, the marsh's teal
+  willows, the keep's and the heights' pines and frosted firs, the downs' and the wood's oaks); only the wood's glowing
+  mushrooms stay the game's own.
+- **Ember Throne**: the canyon floor is no longer an empty plane: tall grass, wisps and bushes grow on its sand in drifts and
+  along its paths, the kit's rocks lie at the foot of its walls, and the boulders are a lighter, warmer stone.
+- **Ember Throne**: the far mountains are five rings of rounded ridges, each fading down into the haze at its foot, the
+  farthest palest, and the height fog is a light sky blue (the sky's own horizon colour washed the far hills white).
+- **Ember Throne**: softer light. The sun stands at mid-morning (shorter shadows), its cascades are 1024 (a little soft
+  where 2048 drew razor edges from the closer camera), and the hollow's blue fill is stronger, so shade reads coloured.
+- **Ember Throne**: the blade's ribbon is a soft warm arc that fades a third of the way back, not a bright wedge; the
+  keep's paving is smaller, warm grey-brown stones beside the red brick.
+- **Ember Throne**: the launcher art is recaptured.
+
 ## 0.72.1
 
 - **Ember Throne**: the sacks (the kit's bag) stand on a flat base again: its rounded bottom touched the floor along a

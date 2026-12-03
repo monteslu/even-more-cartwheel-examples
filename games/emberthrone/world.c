@@ -1704,7 +1704,7 @@ typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi
 static const look LOOK[RG_COUNT] = {
   /* the meadow: a warm gold morning sun and a cool blue fill from the sky (the shade reads blue, not grey), a light haze
    * that leaves the hills their shapes and fades the far ranges into the sky */
-  { { 0.56f, 0.7f, 0.92f }, 0.0018f, { 0.72f, 0.84f, 1 }, 0.34f, { 0.55f, 0.72f, 1 }, { 0.46f, 0.52f, 0.24f }, 0.62f, { 1, 0.86f, 0.66f }, 4.2f, 1.08f },
+  { { 0.56f, 0.7f, 0.92f }, 0.0018f, { 0.66f, 0.8f, 1 }, 0.46f, { 0.52f, 0.7f, 1 }, { 0.46f, 0.52f, 0.24f }, 0.82f, { 1, 0.86f, 0.66f }, 4.2f, 0.96f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
   /* the marsh: teal and violet, a thicker cool mist */
@@ -2077,7 +2077,7 @@ int world_tree_check(float *worst) {
  * place). Clear of the paths, the buildings, the props, the objects and the foes' ground; no bodies. The regions in
  * CLIFFS_IN have them (the hollow first; the others as each is rebuilt in the same style). Drawn instanced per piece in
  * 64 m tiles, culled by tile, hidden past 130 m. */
-static const bool CLIFFS_IN[RG_COUNT] = { [RG_MEADOW] = true };
+static const bool CLIFFS_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true };
 #define MAXCLIFF 4096
 typedef struct cliff { float x, y, z, yaw, sx, sy, sz; int piece, rg, on; } cliff;
 static cliff CL[MAXCLIFF];
@@ -2204,30 +2204,30 @@ int world_cliff_check(float *worst) {
   return bad;
 }
 
-/* ── the far ranges: three rings of painted mountains round the world, past the terrain's own hills ─────────────
+/* ── the far ranges: five rings of painted mountains round the world, past the terrain's own hills ─────────────
  * Each a curtain of peaks (a ridged noise along the ring) from under the horizon to its silhouette, unlit and unfogged,
  * painted in vertex colour: a slate blue under the sky's haze, the farthest palest, so the distance reads in layers of
  * colour (aerial perspective) the way the fog cannot this far out (it has everything past 300 m). */
 static void build_ranges(cw_node world) {
-  static const float RAD[3] = { 640, 860, 1080 }, BASE[3] = { 40, 85, 130 }, AMP[3] = { 110, 150, 200 };
+  static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 30, 55, 80, 105, 130 }, AMP[5] = { 70, 95, 120, 150, 185 };
   enum { SEG = 384 };
-  for (int L = 0; L < 3; L++) {
+  for (int L = 0; L < 5; L++) {
     int nv = (SEG + 1) * 2, ni = SEG * 6;
     float *p = malloc(sizeof(float) * 3 * (size_t)nv), *c = malloc(sizeof(float) * 3 * (size_t)nv);
     uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float nx = ca * 6 + 50 * (float)L, nz = sa * 6;
-      float n = fbm(nx, nz, 1300 + (uint32_t)L, 5), ridge = 1 - fabsf(2 * n - 1), h = BASE[L] + AMP[L] * ridge * ridge * (0.6f + 0.4f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3));
+      float n = fbm(nx, nz, 1300 + (uint32_t)L, 4), ridge = 1 - fabsf(2 * n - 1), h = BASE[L] + AMP[L] * ridge * (0.6f + 0.4f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)); /* (rounded ridges: soft, not paper-cut spikes) */
       float x = 320 + ca * RAD[L], z = 320 + sa * RAD[L];
       p[s * 6] = x, p[s * 6 + 1] = -60, p[s * 6 + 2] = z;
       p[s * 6 + 3] = x, p[s * 6 + 4] = h, p[s * 6 + 5] = z;
       /* the hollow's slate blue under its haze, the farther the paler (aerial perspective), lighter toward the haze at the
        * foot; the far peaks' tips snow */
-      static const float RNG[3] = { 0.16f, 0.26f, 0.42f }, HAZE[3] = { 0.42f, 0.56f, 0.8f }, K[3] = { 0.3f, 0.5f, 0.68f };
+      static const float RNG[3] = { 0.14f, 0.24f, 0.4f }, HAZE[3] = { 0.46f, 0.6f, 0.86f }, K[5] = { 0.22f, 0.38f, 0.52f, 0.66f, 0.78f };
       for (int k = 0; k < 3; k++) {
         float col = lerpf(RNG[k], HAZE[k], K[L]);
-        c[s * 6 + k] = lerpf(col, HAZE[k], 0.5f), c[s * 6 + 3 + k] = col + (L == 2 && ridge > 0.85f ? 0.35f : 0);
+        c[s * 6 + k] = HAZE[k], c[s * 6 + 3 + k] = col; /* (the foot the haze itself: each ridge fades down into the air) */
       }
     }
     for (int s = 0; s < SEG; s++) {
@@ -2245,7 +2245,7 @@ static void build_ranges(cw_node world) {
     t3_mesh *mesh = t3_mesh_new(g, m);
     mesh->base.cast_shadow = false, mesh->base.receive_shadow = false, mesh->base.frustum_culled = false;
     char nm[16];
-    snprintf(nm, sizeof nm, "Range%d", L);
+    snprintf(nm, sizeof nm, "Range%d", L); /* (Range0 nearest) */
     cw_node node = cw_node_new("MeshInstance3D", nm);
     cw_node_add_child(world, node);
     cw_mesh3d_set_procedural(node, mesh);
@@ -2259,7 +2259,7 @@ static void build_ranges(cw_node world) {
  * them (assets/scenes/main.cwscene) and fill when they appear. */
 #define EDGE_MAP_PATH "world/foliage_edge.png"
 #define FIELD_MAP_PATH "world/foliage_field.png"
-static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true };
+static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true };
 static void foliage_maps(void) {
   enum { R = WORLD_N };
   uint8_t *edge = calloc((size_t)R * (R + 1), 1), *field = calloc((size_t)R * (R + 1), 1);
