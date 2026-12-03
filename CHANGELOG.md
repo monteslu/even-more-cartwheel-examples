@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.74.1
+
+- **Tests**: the cart smoke runs Ember Throne's cart 260 frames (was 150): with 815 programs its shader warm-up under the
+  loading bar outlasted 150 frames on a slow CI runner, so the shot caught the loading screen and the 0.74.0 release did not
+  publish. 0.74.0's game changes ship in this release.
+
 ## 0.74.0
 
 - **Ember Throne**: the cliffs are rock. Every face of the land steeper than 33 degrees, in every region, is heaped with

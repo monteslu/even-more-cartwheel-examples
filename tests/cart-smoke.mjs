@@ -22,8 +22,9 @@ const VALUED = new Set(['--frames', '--carts', '--out']);
 const FRAMES = +opt('--frames', 60);
 // a game whose cart draws every world once under a loading screen first runs at least this many frames, so the shot
 // is of the game, not the loading bar (beatsync: its style prewarm, about 90 frames; emberthrone: its shader warm-up under
-// the loading bar, which on lavapipe reaches past 60 frames since its table grew to 696 programs in 0.71.0)
-const LOADING = { beatsync: 150, emberthrone: 150 };
+// the loading bar, which on lavapipe reaches past 60 frames since its table grew to 696 programs in 0.71.0, and past 150 on
+// a slow CI runner with 815 programs in 0.74.0)
+const LOADING = { beatsync: 150, emberthrone: 260 };
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));
 const OUT = resolve(opt('--out', join(ROOT, 'out/cart-smoke')));
 const PLAYER = (process.env.WASMCART || 'npx --yes wasmcart@0.36.2').split(' ');
