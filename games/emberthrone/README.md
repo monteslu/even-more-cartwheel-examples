@@ -77,9 +77,9 @@ through them); after their biggest blows they stand spent for a moment, open to 
 | `tools/chars/build-cast.sh` | the characters: CC0 bases dressed and recoloured in headless Blender (`tools/chars/blender`), then written on the full source skeleton (`tools/chars/make-characters.mjs`) |
 | `tools/chars/fetch-anims.sh` | the motion: the CC0 Universal Animation Library 1 and 2 fetched and checked, the game's clips picked, joined, timed and filled in (`tools/chars/blender/build_anims.py`) into `assets/anim/ual.glb`, which the packer retargets onto each figure (`assets/models/*.glb.cwimport`) |
 | `tools/capture-chars.sh` | close-ups of the cast at the game camera's distance and at a portrait's |
-| `tools/make-ground.mjs` | the terrain's eight ground layers from CC0 photo-scanned PBR sets (see CREDITS), graded to each region's palette and checked to tile |
-| `tools/make-masonry.mjs` | the buildings' six materials (stone, the keep's sandstone, the temple's ashlar, flagstones, planks, slates) from CC0 photo-scanned sets (see CREDITS), graded and checked to tile |
-| `tools/make-world-assets.mjs` | the iron and metal textures, props, the trees and glowcaps (leaf cards), the cloud layer and the contrast grade |
+| `tools/make-ground.mjs` | the terrain's eight ground layers, painted in the world kit's hand-painted style (soft patches, brush strokes, pebbles, rock facets, paving stones) and checked to tile |
+| `tools/make-stylized.mjs` | the world kit from the CC0 Quaternius packs (see CREDITS): the trees, boulders and cliff pieces, the foliage the terrain scatters, the village props, and the buildings' six painted materials (stone, the keep's brick, the temple's ashlar, flagstones, planks, roof tiles) |
+| `tools/make-world-assets.mjs` | the iron and metal textures, props, the other regions' trees and the glowcaps (leaf cards), the painted cloud layer and the contrast grade |
 | `tools/make-flame.mjs` | the braziers' flame flipbook (8 x 8 frames: one tongue of fire over its life) |
 | `tools/survey.sh` | the program table from software GL runs (off the shared GPU) |
 | `tools/swshot.sh` | a screenshot on software GL |

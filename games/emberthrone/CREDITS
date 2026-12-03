@@ -37,59 +37,40 @@ Motion: the characters' clips, from CC0 motion libraries on the same rig as the 
               with the joints staggered). The result is assets/anim/ual.glb (with the libraries' mannequin to carry the
               rig); the engine's packer retargets it onto each figure (assets/models/*.glb.cwimport).
 
-Ground: the terrain's eight layers, from CC0 photo-scanned PBR sets (colour, normal, roughness, height, occlusion)
-  sources     Poly Haven, CC0 1.0 Universal (https://polyhaven.com/license):
-                dry_ground_rocks      (the paths)          https://polyhaven.com/a/dry_ground_rocks
-                gravelly_sand         (the canyon floor)   https://polyhaven.com/a/gravelly_sand
-                rock_face             (cliffs and rock)    https://polyhaven.com/a/rock_face
-                mud_forest            (the marsh, moss)    https://polyhaven.com/a/mud_forest
-                mossy_cobblestone     (paving)             https://polyhaven.com/a/mossy_cobblestone
-                burned_ground_01      (the keep's hill)    https://polyhaven.com/a/burned_ground_01
-              ambientCG, CC0 1.0 Universal (https://docs.ambientcg.com/license/):
-                Grass004              (grass)              https://ambientcg.com/view?id=Grass004
-                Snow006               (the heights)        https://ambientcg.com/view?id=Snow006
-              CC0 asks for nothing; the credit is given anyway.
-  changes     tools/make-ground.mjs fetches them, heals any faint step at their edges, takes their tile-sized patches
-              out, grades each to its region's palette and packs them as the engine's layers (albedo and height, normal
-              and roughness, 1024 square), checking that each one tiles.
-
-Buildings: the walls', stairs', roofs' and doors' six materials, from CC0 photo-scanned PBR sets (colour, normal,
-  roughness, occlusion)
-  sources     Poly Haven, CC0 1.0 Universal (https://polyhaven.com/license):
-                castle_wall_slates          (the hollow's ruins, stairs, buttresses)   https://polyhaven.com/a/castle_wall_slates
-                medieval_blocks_05          (the keep)                                https://polyhaven.com/a/medieval_blocks_05
-                white_sandstone_blocks_02   (the Tidecaller's temple)                 https://polyhaven.com/a/white_sandstone_blocks_02
-                grey_stone_path             (flagstones, copings)                     https://polyhaven.com/a/grey_stone_path
-                old_planks_02               (doors, timbers)                          https://polyhaven.com/a/old_planks_02
-                roof_slates_02              (the roofs)                               https://polyhaven.com/a/roof_slates_02
-              CC0 asks for nothing; the credit is given anyway.
-  changes     tools/make-masonry.mjs fetches them, darkens the joints with their occlusion, takes the tile-sized patches
-              out, grades each to its place's palette and writes the sets world.c loads (colour, normal, occlusion and
-              roughness, 1024 square), checking that each one tiles.
+World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the village props, from CC0 stylized packs
+  sources     Quaternius, "Stylized Nature MegaKit" (Standard, free), "Medieval Village MegaKit" (Standard, free) and
+              "Fantasy Props MegaKit" (Standard, free), CC0 1.0 Universal (public domain dedication):
+                https://opengameart.org/sites/default/files/stylized_nature_megakitstandard.zip
+                https://opengameart.org/sites/default/files/medieval_village_megakitstandard.zip
+                https://opengameart.org/sites/default/files/fantasy_props_megakitstandard.zip
+                https://quaternius.com
+                https://creativecommons.org/publicdomain/zero/1.0/
+              The files used: CommonTree_1 and _3 (the oaks and birches), Rock_Medium_1 to _3 (the boulders, the
+              standing rocks and the cliffs), Bush_Common, Bush_Common_Flowers, Fern_1, Flower_3_Group, Flower_4_Group,
+              Grass_Common_Tall, Grass_Wispy_Tall and Plant_1_Big (the foliage), Barrel, Crate_Wooden, Bag and Prop_Wagon
+              (the villages' barrels, crates, sacks and cart), and the village kit's painted tiling sets UnevenBrick,
+              RedBrick, Brick, RockTrim, WoodTrim and RoundTiles (the buildings' stone, the keep's brick, the temple's
+              ashlar, flagstones, planks and roof tiles). CC0 asks for nothing; the credit is given anyway.
+  changes     tools/make-stylized.mjs: each model re-packed as a self-contained glb (its textures resized, the leaves and
+              rocks graded to one palette), the trees split into the trunk and crown the game sways, the boulders and
+              the village props fitted to the boxes of the props they replaced (so their bodies are unchanged), the cliff
+              pieces scaled to a metre; the tiling sets resized, a band cut from the trim sheets, the roughness packed
+              into the game's occlusion-roughness maps. world.c stacks the cliff pieces on the steep ground; the scene
+              scatters the foliage over the terrain.
 
 Voices: every line spoken by Kokoro-82M v1.0 (hexgrad, Apache-2.0) in its ONNX build (onnx-community/Kokoro-82M-v1.0-ONNX,
   Apache-2.0), voices bf_isabella, af_bella, bm_george, bf_emma, am_onyx, bm_lewis and am_adam from the same release,
   run by kokoro-js (Apache-2.0) through the engine's tools/speech-bake.mjs (tools/story.sh). The model is a tool; only
   the audio it spoke ships (assets/story/ember.cwspeech).
-Rocks: the boulders (and every scattered stone) and the standing rocks, from CC0 photo-scanned models
-  sources     Poly Haven, CC0 1.0 Universal (https://polyhaven.com/license):
-                boulder_01               (rock: the boulders and the scattered stones)   https://polyhaven.com/a/boulder_01
-                namaqualand_boulder_03   (rock_tall: the standing rocks)                 https://polyhaven.com/a/namaqualand_boulder_03
-              CC0 asks for nothing; the credit is given anyway.
-  changes     tools/make-rocks.sh fetches their 1k glTF and runs tools/ai-props/convert_ai_props.py (headless Blender):
-              decimated to 600 and 1500 triangles, sized to the rocks they replaced (the standing rock stretched up to a
-              column's height), the base on the ground, the colour and normal maps kept at 512 and 1024.
-
-Props: the barrel, the crate, the sacks, the brazier and the pillars, generated by image-to-3D models
+Props: the brazier and the pillars, generated by image-to-3D models
   sources     each prop's reference image was made with Stable Diffusion XL base 1.0 (Stability AI, CreativeML Open
               RAIL++-M licence: https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0), its background cut away
               with BiRefNet (MIT: https://github.com/ZhengPeng7/BiRefNet), and the textured mesh generated from it:
-                barrel, sacks, pillar   TRELLIS.2 (Microsoft, MIT: https://github.com/microsoft/TRELLIS.2)
-                crate, brazier          Step1X-3D (StepFun, Apache 2.0: https://github.com/stepfun-ai/Step1X-3D)
+                pillar                  TRELLIS.2 (Microsoft, MIT: https://github.com/microsoft/TRELLIS.2)
+                brazier                 Step1X-3D (StepFun, Apache 2.0: https://github.com/stepfun-ai/Step1X-3D)
               The models are tools; only the meshes and textures they made ship.
   changes     tools/make-ai-props.sh runs tools/ai-props/convert_ai_props.py (headless Blender): each mesh welded,
-              decimated to a few thousand triangles (the sacks remeshed and their colour baked onto the new surface),
-              sized to the prop it replaced, its base put on the ground, its texture scaled to 512 or 1024 and its material
+              decimated to a few thousand triangles, sized to the prop it replaced, its base put on the ground, its texture scaled to 512 or 1024 and its material
               set to the game's values. The brazier's two baked flame tongues are cut away: the flame is the game's own
               glowing tongues, added there, and the glow in its bowl and through its holes is an emissive map made from
               its colour. The sources' sha256 are in tools/ai-props/sources.txt.
@@ -100,11 +81,13 @@ Combat ideas: the parry window, the special meter and its finisher, the assist c
 Everything else in this game is generated by this repository's own code:
   story       story/ember.story (the script), tale.c (scenes, barks, the people at the shrines, faces, shots)
   world       world.c (the terrain's heights and paint, every building, stair, gate and door, all from tables at
-              start-up) and tools/make-world-assets.mjs (the iron and metal textures and every prop:
-              weapons, keys, the heart vessel, chests, shrines, trees, banners; the props and rocks above excepted)
+              start-up, the far mountain ranges), tools/make-ground.mjs (the terrain's eight painted ground layers) and
+              tools/make-world-assets.mjs (the iron and metal textures and every prop:
+              weapons, keys, the heart vessel, chests, shrines, the other regions' trees, banners, the clouds; the kit's and
+              the generated props above excepted)
   sound       fx.c and main.c (every sound and the music are computed)
   fonts       the engine's built-in UI font (see the engine's NOTICE)
   art         tools/capture-art.sh and tools/make-art.mjs (the launcher art from the game's own frames; the name set in
               DejaVu Serif Bold, the system's free font, Bitstream Vera licence)
 
-Third-party assets: the CC0 character, motion and ground sources above; the generated props above; the launcher art's lettering uses the DejaVu Serif Bold font.
+Third-party assets: the CC0 character, motion and world kit sources above; the generated props above; the launcher art's lettering uses the DejaVu Serif Bold font.

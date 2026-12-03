@@ -132,7 +132,8 @@ static bool build_step(void) {
     extern int world_scatter(const float (**pos)[5], const int **layer);
     const float (*sp)[5];
     const int *sl;
-    fprintf(stderr, "adv-ground props=%d boxes=%d scatter=%d floating=%d worst_cm=%d\n", world_props(&pp), world_box_count(), world_scatter(&sp, &sl), bad, (int)(worst * 100));
+    extern int world_cliff_count(void);
+    fprintf(stderr, "adv-ground props=%d boxes=%d scatter=%d floating=%d worst_cm=%d cliffs=%d\n", world_props(&pp), world_box_count(), world_scatter(&sp, &sl), bad, (int)(worst * 100), world_cliff_count());
   }
   G.camera = cw_node_get(root, "World/Camera");
   { cw_value v; G.cam_fov = cw_node_get_prop(G.camera, "fov", &v) && v.f > 1 ? (float)v.f : 60; }

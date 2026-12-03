@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.72.0
+
+- **Ember Throne**: one stylized look, the hollow first. The world now matches its hand-painted characters instead of
+  setting photo scans beside them. The trees, boulders, cliff rocks, foliage, the buildings' materials and the
+  villages' barrels, crates, sacks and cart come from the CC0 Quaternius kits (Stylized Nature, Medieval Village and
+  Fantasy Props MegaKits; see CREDITS), converted by tools/make-stylized.mjs. The props and boulders fill the boxes of the
+  ones they replace, so every body and the grounding are unchanged. The photo-scan tools (make-masonry.mjs,
+  make-rocks.sh) are gone.
+- **Ember Throne**: the ground is painted. tools/make-ground.mjs paints the eight terrain layers in the kit's style:
+  grass in broad patches with brush strokes, earth paths with a few pebbles, rippled sand, rock in big lit facets, moss,
+  rounded paving stones, snow and ash, all at one saturation and each checked to tile.
+- **Ember Throne**: the hollow's big shapes. Its slopes keep their grass up to 45 degrees over painted stone faces, with
+  the kit's rocks heaped at the foot of every face (drawn only); three rings of painted mountains stand round the world,
+  the farthest palest; tall grass, wisps and flowers line the paths' edges and bushes, ferns, flowers and clumps of
+  grass grow in drifts across the sward (scatter layers on two density maps the game writes, nothing on a path, a stair,
+  a building or the bot's way); the oaks and birches are the kit's painted trees. The terrain's finest level reaches
+  48 m and its full shading 220 m, so near faces keep their shape and the hills stay painted instead of a flat colour.
+- **Ember Throne**: the hollow's light. A warm key sun with a cool blue fill (shade reads blue, not grey), a lighter haze
+  that leaves the hills their shapes, a deeper blue sky with a painted cloud layer, and the figures' rim of light on at
+  the play camera's distance.
+- **Ember Throne**: a closer camera. The play camera stands 4 m back looking at the shoulders (it was 5.6 m back at the
+  head), so the hero fills about two fifths of the frame. The camera is simulation, but only its distance and pitch
+  moved: the yaw the stick is read against is the same, so every gate's recorded state (positions, the rules' hash) holds
+  unchanged, on GL and WebGPU. The lock-on framing is unchanged.
+- **Ember Throne**: the program table (756 states) and the launcher art are regenerated. The grounding check also covers
+  the cliff rocks, with a second control (a rock lifted clear of the ground) that must fail.
+
 ## 0.71.1
 
 - **Tests**: the cart smoke test runs Ember Throne's cart 150 frames (as beatsync's). With its program table at 696

@@ -19,6 +19,12 @@
 #include "cartwheel/platform.h"
 #include "game.h"
 
+/* the play camera: 4 m behind, looking at the shoulders from a little above (before 0.72: 5.6 m back, at the head, the
+ * figure a quarter of the frame; now about two fifths, so the character reads). Locked on, the framing decides (below). */
+#define CAM_DIST 4.0f
+#define CAM_PITCH -0.22f
+#define CAM_LOOK_H 1.38f
+
 sim S;
 
 /* the blows: clip, length, hit window, damage, poise, reach, arc, lunge, stamina, combo window, knock, ring */
@@ -157,8 +163,8 @@ static void wake_at_shrine(void) {
   for (int i = 0; i < MAXP; i++)
     if (S.a[i].used) player_reset(&S.a[i], i, x + (float)i * 1.3f, z + (float)i * 0.6f, yaw);
   S.cam_yaw = yaw + CW_PI;
-  S.cam_pitch = -0.28f;
-  S.cam_dist = S.cam_dist_want = 5.6f;
+  S.cam_pitch = CAM_PITCH;
+  S.cam_dist = S.cam_dist_want = CAM_DIST;
   S.cam_idle = 999;
 }
 
@@ -236,10 +242,10 @@ static void camera_step(const input *in) {
   if (!p->used) return;
   float dt = 1.0f / TPS;
   t3_vec3 c = pos(p);
-  float tx = c.x, ty = c.y + 1.5f, tz = c.z;
+  float tx = c.x, ty = c.y + CAM_LOOK_H, tz = c.z;
   int np = 1;
   for (int i = 1; i < MAXP; i++)
-    if (S.a[i].used && S.a[i].state != ST_DEAD) tx += pos(&S.a[i]).x, ty += pos(&S.a[i]).y + 1.5f, tz += pos(&S.a[i]).z, np++;
+    if (S.a[i].used && S.a[i].state != ST_DEAD) tx += pos(&S.a[i]).x, ty += pos(&S.a[i]).y + CAM_LOOK_H, tz += pos(&S.a[i]).z, np++;
   tx /= (float)np, ty /= (float)np, tz /= (float)np;
   float spread = 0;
   for (int i = 1; i < MAXP; i++)
@@ -263,10 +269,10 @@ static void camera_step(const input *in) {
       float d = wrapf(behind - S.cam_yaw);
       float rate = 0.9f * dt * cw_clampf(fabsf(d), 0, 1.2f);
       if (fabsf(d) < 2.6f) S.cam_yaw = turn_to(S.cam_yaw, behind, rate);
-      S.cam_pitch += (-0.26f - S.cam_pitch) * 0.01f;
+      S.cam_pitch += (CAM_PITCH - S.cam_pitch) * 0.01f;
     }
   }
-  S.cam_dist_want = 5.6f + spread * 0.55f + (S.boss >= 0 ? 1.4f : 0);
+  S.cam_dist_want = CAM_DIST + spread * 0.55f + (S.boss >= 0 ? 1.4f : 0);
   /* locked on: the hero and the foe framed together (cartwheel/framing.h, an exact fit). The camera swings off the line
    * between them (the hero to the left of the picture, the foe clear past the right shoulder) and steps back until both
    * whole bodies fit with a margin, looking at the middle of the two; eased in over a third of a second and out again.

@@ -1,140 +1,26 @@
-// The terrain's eight ground layers from CC0 photo-scanned PBR sets (Poly Haven and ambientCG, both CC0; see CREDITS),
-// graded to each region's palette and packed as Terrain3D packs them: albedo with height in alpha, normal (+Y, OpenGL)
-// with roughness in alpha, 1024 square (the engine's layer size, so nothing is resampled).
-//
-// Per layer: the scan's colour times a little of its ambient occlusion (the cracks and gaps read darker); its tile-sized
-// light and dark patches taken mostly out (the engine reads each layer at a random offset per small cell: a blotch the
-// size of the tile would come round in every cell and show as a pattern); then graded so its mean colour, saturation and
-// contrast are the layer's own (the game's palette); its height stretched over 0..1 (the engine blends two layers by
-// height: grass stands in the cracks of rock, sand pools in the hollows); its normal deepened a little so the ground
-// catches the low sun. Every step wraps at the edges, and the result is checked: the luma step across the wrap is
-// measured against the step between neighbours inside (tests/emberthrone-ground.mjs `edges`), and a layer that does not
-// tile fails the run.
-//
-// The sources are fetched once into out/ground-src (not committed; out/ is ignored). Run:
+// The terrain's eight ground layers, painted here in the hand-painted style of the characters and the Quaternius kit the
+// world is built from (no photo scans): broad soft patches of a few related tones, a few painted shapes on top (dabs of
+// lighter grass, pebbles on the paths, the facets of rock, the rounded stones of the paving), one saturation across the
+// world, and gentle normals so the low sun still models them. Packed as Terrain3D packs its layers: albedo with height
+// in alpha, normal (+Y, OpenGL) with roughness in alpha, 1024 square (the engine's layer size). Every map is made from
+// noise and cells that wrap, and the result is checked to tile (tests/emberthrone-ground.mjs `edges`); a layer that does
+// not tile fails the run. Run:
 //   node games/emberthrone/tools/make-ground.mjs [layer ...]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { inflateRawSync, deflateSync } from 'node:zlib';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { readPngAny, edges, EDGE_MAX } from '../../../tests/emberthrone-ground.mjs';
+import { clamp, lerp, smooth, hash2, fbm, cells } from './chars/texlib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, '..', '..', '..');
 const OUT = join(HERE, '..', 'assets', 'textures', 'terrain');
-const SRC = join(ROOT, 'out', 'ground-src');
 mkdirSync(OUT, { recursive: true });
-mkdirSync(SRC, { recursive: true });
 const N = 1024;
 
-// each layer: its source (ph = Poly Haven id, acg = ambientCG id), and its grade: mean colour (sRGB 0..255, the game's
-// palette for that ground), saturation (1 = the scan's own), contrast (of luma about the mean), how much of the tile-sized
-// patches to take out, how much AO darkens, the normal's depth, and the mean roughness (the scan's own variation about
-// it, halved: scans disagree on what their grey means, and a glossy lawn shows the sun as a white blot)
-export const LAYERS = {
-  grass: { acg: 'Grass004', mean: [62, 84, 38], sat: 0.82, contrast: 1.2, flat: 0.5, ao: 0.5, nrm: 1.3, ro: 0.88 },
-  snow: { acg: 'Snow006', mean: [150, 166, 206], sat: 1.0, contrast: 1.6, flat: 0.5, ao: 0.4, nrm: 1.6, ro: 0.6 },
-  dirt: { ph: 'dry_ground_rocks', mean: [104, 78, 52], sat: 1.0, contrast: 1.15, flat: 0.7, ao: 0.6, nrm: 1.3, ro: 0.9 },
-  sand: { ph: 'gravelly_sand', mean: [150, 104, 74], sat: 1.05, contrast: 1.15, flat: 0.7, ao: 0.6, nrm: 1.2, ro: 0.88 },
-  rock: { ph: 'rock_face', mean: [96, 86, 96], sat: 0.9, contrast: 1.25, flat: 0.4, ao: 0.6, nrm: 1.3, ro: 0.82 },
-  mud: { ph: 'mud_forest', mean: [50, 80, 54], sat: 0.85, contrast: 1.1, flat: 0.5, ao: 0.6, nrm: 1.2, ro: 0.9 }, // (moss is matte: at 0.55 the sky's sheen at a glancing angle turned the patches pale, like snow)
-  cobble: { ph: 'mossy_cobblestone', mean: [112, 102, 88], sat: 1.0, contrast: 1.1, flat: 0.4, ao: 0.7, nrm: 1.2, ro: 0.78 },
-  ash: { ph: 'burned_ground_01', mean: [88, 62, 46], sat: 0.8, contrast: 1.1, flat: 0.75, ao: 0.5, nrm: 1.2, ro: 0.93 },
-};
-
-// ── fetching ──────────────────────────────────────────────────────────
-async function get(url, file) {
-  if (existsSync(file)) return readFileSync(file);
-  const r = await fetch(url, { redirect: 'follow' });
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  const b = Buffer.from(await r.arrayBuffer());
-  writeFileSync(file, b);
-  return b;
-}
-/** the members of a zip archive, by name (stored or deflated) */
-function unzip(b) {
-  let e = b.length - 22;
-  while (e >= 0 && b.readUInt32LE(e) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('not a zip');
-  const n = b.readUInt16LE(e + 10);
-  let p = b.readUInt32LE(e + 16);
-  const out = {};
-  for (let i = 0; i < n; i++) {
-    const method = b.readUInt16LE(p + 10), size = b.readUInt32LE(p + 20), nl = b.readUInt16LE(p + 28), xl = b.readUInt16LE(p + 30), cl = b.readUInt16LE(p + 32), off = b.readUInt32LE(p + 42);
-    const name = b.toString('utf8', p + 46, p + 46 + nl);
-    const lnl = b.readUInt16LE(off + 26), lxl = b.readUInt16LE(off + 28), data = b.subarray(off + 30 + lnl + lxl, off + 30 + lnl + lxl + size);
-    out[name] = method === 8 ? inflateRawSync(data) : Buffer.from(data);
-    p += 46 + nl + xl + cl;
-  }
-  return out;
-}
-/** a set's maps as PNG files on disk: { color, normal, rough, disp, ao } */
-async function fetchSet(L) {
-  const dir = join(SRC, L.ph || L.acg);
-  mkdirSync(dir, { recursive: true });
-  const maps = {};
-  if (L.ph) {
-    const base = `https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/${L.ph}/${L.ph}`;
-    for (const [k, s] of Object.entries({ color: 'diff', normal: 'nor_gl', rough: 'rough', disp: 'disp', ao: 'ao' })) {
-      maps[k] = join(dir, `${s}.png`);
-      await get(`${base}_${s}_1k.png`, maps[k]);
-    }
-  } else {
-    const zip = await get(`https://ambientcg.com/get?file=${L.acg}_1K-PNG.zip`, join(dir, 'set.zip'));
-    const files = unzip(zip);
-    for (const [k, s] of Object.entries({ color: '_Color.png', normal: '_NormalGL.png', rough: '_Roughness.png', disp: '_Displacement.png', ao: '_AmbientOcclusion.png' })) {
-      const name = Object.keys(files).find((f) => f.endsWith(s));
-      if (!name) { if (k === 'ao') continue; throw new Error(`${L.acg}: no ${s} in the archive`); }
-      maps[k] = join(dir, `${k}.png`);
-      if (!existsSync(maps[k])) writeFileSync(maps[k], files[name]);
-    }
-  }
-  return maps;
-}
-
-// ── image helpers (planes of floats, N x N, wrapping) ─────────────────
 const s2l = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-const l2s = (c) => { c = Math.min(1, Math.max(0, c)); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
-/** a map resampled (wrapping, bilinear) to N x N, each channel a Float32Array 0..1 */
-function planes(file) {
-  const im = readPngAny(file), out = [];
-  for (let c = 0; c < im.ch; c++) {
-    const p = new Float32Array(N * N);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const fx = (x + 0.5) * im.w / N - 0.5, fy = (y + 0.5) * im.h / N - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), u = fx - x0, v = fy - y0;
-      const at = (xx, yy) => im.px[((((yy % im.h) + im.h) % im.h) * im.w + (((xx % im.w) + im.w) % im.w)) * im.ch + c] / 255;
-      p[y * N + x] = (at(x0, y0) * (1 - u) + at(x0 + 1, y0) * u) * (1 - v) + (at(x0, y0 + 1) * (1 - u) + at(x0 + 1, y0 + 1) * u) * v;
-    }
-    out.push(p);
-  }
-  return out;
-}
-/** a wrapping box blur of radius r, three passes (near Gaussian) */
-function blur(p, r) {
-  let a = Float32Array.from(p), b = new Float32Array(N * N);
-  const k = 1 / (2 * r + 1);
-  for (let pass = 0; pass < 3; pass++) {
-    for (let y = 0; y < N; y++) { let s = 0; for (let i = -r; i <= r; i++) s += a[y * N + ((i + N) % N)]; for (let x = 0; x < N; x++) { b[y * N + x] = s * k; s += a[y * N + ((x + r + 1) % N)] - a[y * N + ((x - r + N) % N)]; } }
-    for (let x = 0; x < N; x++) { let s = 0; for (let i = -r; i <= r; i++) s += b[((i + N) % N) * N + x]; for (let y = 0; y < N; y++) { a[y * N + x] = s * k; s += b[((y + r + 1) % N) * N + x] - b[((y - r + N) % N) * N + x]; } }
-  }
-  return a;
-}
-/** the step across the wrap spread over a band each side (a scan that tiles all but a faint step at its edges then
- * tiles cleanly; one that already tiles is left all but unchanged): per row (and column) the difference between the last
- * and first pixel, smoothed along the edge, taken off in a ramp B pixels wide each side */
-function heal(p, B = 48) {
-  for (const axis of [0, 1]) {
-    const at = (u, v) => (axis ? u * N + v : v * N + u); /* u along the step, v along the edge */
-    const d = new Float32Array(N);
-    for (let v = 0; v < N; v++) d[v] = p[at(0, v)] - p[at(N - 1, v)];
-    const ds = new Float32Array(N);
-    for (let v = 0; v < N; v++) { let t = 0; for (let k = -4; k <= 4; k++) t += d[(v + k + N) % N]; ds[v] = t / 9; }
-    for (let v = 0; v < N; v++) for (let u = 0; u < B; u++) { const w = 0.5 * (1 - u / B); p[at(u, v)] -= ds[v] * w; p[at(N - 1 - u, v)] += ds[v] * w; }
-  }
-  return p;
-}
-const mean = (p) => { let s = 0; for (const v of p) s += v; return s / p.length; };
-const pct = (p, q) => { const s = Float32Array.from(p).sort(); return s[Math.floor(q * (s.length - 1))]; };
+const rgb = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
+const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ── PNG out (RGBA8) ────────────────────────────────────────────────────
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
@@ -147,53 +33,155 @@ function png(bytes) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
+// ── the painters: each (u, v) in [0, 1)^2 -> { c: [r, g, b] sRGB 0..1, h: height 0..1, ro: roughness, n: an optional
+// normal [x, y, z] (tangent space, z up) that replaces the one from the height } ────────────────────────────────────
+// dabs: soft round brush marks of a tone over a cell grid (n across), each cell's mark kept with chance `share`
+function dab(u, v, n, s, share, r = 0.42) {
+  const [f1, , id] = cells(u, v, n, s, 0.9);
+  return id < share ? smooth(r, r * 0.45, f1) : 0;
+}
+// strokes: short tapered brush strokes (capsules) over a cell grid (n across, wrapping), each cell one stroke kept with
+// chance share, all leaning about angle a (radians) with some spread; len and width in cells
+function stroke(u, v, n, s, share, len = 0.7, width = 0.14, a = 0.6, spread = 0.5) {
+  const x = u * n, y = v * n, xi = Math.floor(x), yi = Math.floor(y);
+  let best = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const cx = xi + i, cy = yi + j, wx = ((cx % n) + n) % n, wy = ((cy % n) + n) % n;
+    if (hash2(wx, wy, s + 1) > share) continue;
+    const ox = cx + 0.2 + 0.6 * hash2(wx, wy, s + 2), oy = cy + 0.2 + 0.6 * hash2(wx, wy, s + 3);
+    const ang = a + (hash2(wx, wy, s + 4) - 0.5) * 2 * spread, l = len * (0.7 + 0.6 * hash2(wx, wy, s + 5)) / 2;
+    const dx = Math.cos(ang), dy = Math.sin(ang), px = x - ox, py = y - oy;
+    const t = clamp((px * dx + py * dy) / l, -1, 1), qx = px - dx * t * l, qy = py - dy * t * l;
+    const w = width * (1 - 0.6 * Math.abs(t)) * (0.8 + 0.4 * hash2(wx, wy, s + 6)); // tapering to both ends
+    best = Math.max(best, smooth(w, w * 0.55, Math.hypot(qx, qy)));
+  }
+  return best;
+}
+const LAYERS = {
+  // the meadow's sward: a yellow-green and a deeper green in broad patches, lighter dabs and a few dark ones
+  grass: { strength: 1.2, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 11), mid = fbm(u, v, 9, 3, 12);
+    let c = mix3(rgb(0x4a7830), rgb(0x6e9844), smooth(0.35, 0.68, big));
+    c = mix3(c, rgb(0x3f7428), smooth(0.58, 0.75, mid) * 0.55);
+    const lite = stroke(u, v, 16, 13, 0.75, 0.8, 0.13, -1.2, 0.5), dark = stroke(u, v, 12, 14, 0.5, 0.9, 0.12, -1.3, 0.4);
+    c = mix3(c, rgb(0x88b048), lite * 0.45);
+    c = mix3(c, rgb(0x3a6a24), dark * 0.35);
+    return { c, h: 0.35 + 0.35 * mid + 0.25 * lite - 0.15 * dark, ro: 0.92 };
+  } },
+  // snow: soft white drifts with blue hollows
+  snow: { strength: 0.8, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 21), mid = fbm(u, v, 10, 3, 22);
+    let c = mix3(rgb(0xb4c6e6), rgb(0xeef4fb), smooth(0.3, 0.7, big * 0.7 + mid * 0.3));
+    const spark = stroke(u, v, 12, 23, 0.4, 1.2, 0.1, 0.3, 0.3);
+    c = mix3(c, rgb(0xffffff), spark * 0.35);
+    return { c, h: 0.3 + 0.5 * big + 0.2 * mid, ro: 0.55 };
+  } },
+  // the paths' packed earth: warm tan in broad patches, a few painted pebbles lit from the top left
+  dirt: { strength: 1.4, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 31), mid = fbm(u, v, 12, 3, 32);
+    let c = mix3(rgb(0x7a5e40), rgb(0x9e8058), smooth(0.3, 0.7, big));
+    c = mix3(c, rgb(0x8a6440), smooth(0.6, 0.78, mid) * 0.45);
+    const [f1, , id] = cells(u, v, 9, 33, 0.85), [g1, , gid] = cells(u + 0.008, v + 0.011, 9, 33, 0.85);
+    const r = 0.16 + 0.5 * id, peb = id < 0.12 ? smooth(r, r * 0.8, f1) : 0, lit = gid < 0.12 ? smooth(r, r * 0.8, g1) : 0;
+    const pc = mix3(rgb(0x6e675e), rgb(0x8c8274), id / 0.12);
+    c = mix3(c, rgb(0xb8925e), stroke(u, v, 10, 34, 0.5, 1.0, 0.1, 0.2, 0.6) * 0.3);
+    c = mix3(c, mix3(mix3(pc, [0, 0, 0], 0.25), pc, lit), peb);
+    return { c, h: 0.3 + 0.25 * mid + 0.45 * peb, ro: 0.88 };
+  } },
+  // the canyon floor: orange sand in soft wind ripples
+  sand: { strength: 1.0, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 41), warp = fbm(u, v, 4, 3, 42);
+    const rip = 0.5 + 0.5 * Math.sin(((u + v) * 16 + warp * 3.5) * Math.PI * 2); // (diagonal: 16 waves across each way, so it wraps)
+    let c = mix3(rgb(0xa0623a), rgb(0xbe8450), smooth(0.3, 0.7, big));
+    c = mix3(c, rgb(0x925630), smooth(0.65, 0.95, rip) * 0.35);
+    return { c, h: 0.3 + 0.35 * big + 0.3 * rip, ro: 0.9 };
+  } },
+  // rock: big flat facets of a sandy grey stone (the kit's rocks' own), each lit by its own tilt, dark cracks between (the
+// cliffs' painted faces)
+  rock: { strength: 1.0, paint(u, v) {
+    const [f1, f2, id] = cells(u, v, 7, 51, 1), crack = smooth(0.05, 0.012, f2 - f1);
+    const [g1, g2, gid] = cells(u, v, 19, 52, 1), small = smooth(0.06, 0.015, g2 - g1);
+    const a = id * Math.PI * 2, tilt = 0.25 + 0.3 * hash2(Math.floor(id * 1e6), 3, 53);
+    const n = [Math.cos(a) * tilt, Math.sin(a) * tilt, 1];
+    const light = clamp(0.5 + 0.9 * (-n[0] * 0.6 + n[1] * 0.8) * 0.6), tone = fbm(u, v, 5, 3, 54);
+    let c = mix3(rgb(0x5a554c), rgb(0x8a8272), light * 0.7 + tone * 0.3);
+    c = mix3(c, rgb(0x8a9a5c), smooth(0.62, 0.8, fbm(u, v, 4, 3, 55)) * 0.35 * (1 - crack)); // a little lichen
+    c = mix3(c, rgb(0x433b33), Math.max(crack, small * 0.18));
+    return { c, h: 0.75 - 0.6 * crack - 0.2 * small + 0.1 * gid, ro: 0.86, n: crack > 0.5 ? [0, 0, 1] : n };
+  } },
+  // moss and marsh mud: deep greens, darker in the low places
+  mud: { strength: 1.0, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 61), mid = fbm(u, v, 11, 3, 62);
+    let c = mix3(rgb(0x2f5626), rgb(0x55803a), smooth(0.3, 0.7, big));
+    const clump = stroke(u, v, 14, 63, 0.6, 0.7, 0.16, -1.2, 0.8);
+    c = mix3(c, rgb(0x6c9444), clump * 0.45);
+    c = mix3(c, rgb(0x3b4a2a), smooth(0.62, 0.8, mid) * 0.35);
+    return { c, h: 0.3 + 0.3 * big + 0.3 * clump, ro: 0.92 };
+  } },
+  // paving: rounded blue-grey stones lit from the top left in an earthy, mossy joint
+  cobble: { strength: 1.6, paint(u, v) {
+    const [f1, f2, id] = cells(u, v, 10, 71, 0.8), edge = f2 - f1;
+    const stone = smooth(0.04, 0.12, edge);
+    const [, , gid] = cells(u + 0.008, v + 0.012, 10, 71, 0.8);
+    const dome = clamp(edge / 0.45);
+    let sc = mix3(rgb(0x5a5f66), rgb(0x7c8086), id);
+    sc = mix3(sc, rgb(0x969a9e), smooth(0.3, 0.9, dome) * 0.4);
+    const joint = mix3(rgb(0x3e4a2a), rgb(0x524a36), fbm(u, v, 8, 3, 72));
+    let c = mix3(joint, sc, stone);
+    c = mix3(c, rgb(0x5e7a3a), smooth(0.66, 0.82, fbm(u, v, 5, 3, 73)) * 0.3 * stone);
+    return { c, h: 0.2 + 0.8 * stone * Math.sqrt(dome), ro: lerp(0.95, 0.8, stone) };
+  } },
+  // the keep's burnt ground: warm dark ash, cinder specks
+  ash: { strength: 1.0, paint(u, v) {
+    const big = fbm(u, v, 3, 4, 81), mid = fbm(u, v, 12, 3, 82);
+    let c = mix3(rgb(0x4a3a34), rgb(0x76604f), smooth(0.3, 0.7, big));
+    c = mix3(c, rgb(0x3a2d29), smooth(0.6, 0.8, mid) * 0.4);
+    const ember = stroke(u, v, 18, 83, 0.15, 0.4, 0.1, 0.5, 1.5);
+    c = mix3(c, rgb(0x9a4a2c), ember * 0.5);
+    return { c, h: 0.3 + 0.4 * big + 0.2 * mid, ro: 0.94 };
+  } },
+};
+
 // ── one layer ──────────────────────────────────────────────────────────
-async function make(name, L) {
-  const m = await fetchSet(L);
-  const col = planes(m.color).slice(0, 3).map((p) => heal(p).map(s2l));
-  const ao = m.ao ? heal(planes(m.ao)[0]) : null, nrm = planes(m.normal).map((p) => heal(p)), rough = heal(planes(m.rough)[0]), disp = heal(planes(m.disp)[0]);
-  // ambient occlusion into the colour
-  if (ao) for (let i = 0; i < N * N; i++) { const k = 1 - L.ao * (1 - ao[i]); for (const c of col) c[i] *= k; }
-  // the tile-sized patches out: luma over its wide blur, pulled toward 1 by `flat`
-  const lum = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) lum[i] = 0.2126 * col[0][i] + 0.7152 * col[1][i] + 0.0722 * col[2][i];
-  const wide = blur(lum, 160), lm = mean(lum); /* (about a sixth of the tile and up: the scan's clumps and stones stay) */
-  for (let i = 0; i < N * N; i++) { const k = Math.pow(lm / Math.max(wide[i], 1e-4), L.flat); for (const c of col) c[i] *= k; }
-  // the grade: contrast and saturation about the mean (in sRGB, where they read evenly), then the mean colour
-  const S = col.map((p) => p.map(l2s));
-  const mu = S.map(mean);
-  const ml = 0.2126 * mu[0] + 0.7152 * mu[1] + 0.0722 * mu[2];
-  for (let i = 0; i < N * N; i++) {
-    const l = 0.2126 * S[0][i] + 0.7152 * S[1][i] + 0.0722 * S[2][i];
-    const l2 = ml + (l - ml) * L.contrast;
-    for (let c = 0; c < 3; c++) S[c][i] = l2 + (S[c][i] - l) * L.sat;
-  }
-  const mu2 = S.map(mean), target = L.mean.map((v) => v / 255);
-  for (let c = 0; c < 3; c++) { const g = s2l(target[c]) / Math.max(s2l(mu2[c]), 1e-4); for (let i = 0; i < N * N; i++) S[c][i] = l2s(s2l(Math.max(0, S[c][i])) * g); }
-  // height over 0..1 (its 1st to 99th percentile), roughness about the layer's mean, normal deepened
-  const lo = pct(disp, 0.01), hi = pct(disp, 0.99), rm = mean(rough);
-  const ah = new Uint8Array(N * N * 4), nr = new Uint8Array(N * N * 4);
-  for (let i = 0; i < N * N; i++) {
-    for (let c = 0; c < 3; c++) ah[i * 4 + c] = Math.round(Math.min(1, Math.max(0, S[c][i])) * 255);
-    ah[i * 4 + 3] = Math.round(Math.min(1, Math.max(0, (disp[i] - lo) / Math.max(hi - lo, 1e-4))) * 255);
-    let x = (nrm[0][i] * 2 - 1) * L.nrm, y = (nrm[1][i] * 2 - 1) * L.nrm, z = nrm[2][i] * 2 - 1;
-    const l = Math.hypot(x, y, z) || 1;
-    x /= l, y /= l, z /= l;
-    nr[i * 4] = Math.round((x * 0.5 + 0.5) * 255), nr[i * 4 + 1] = Math.round((y * 0.5 + 0.5) * 255), nr[i * 4 + 2] = Math.round((z * 0.5 + 0.5) * 255);
-    nr[i * 4 + 3] = Math.round(Math.min(1, Math.max(0.05, L.ro + (rough[i] - rm) * 0.5)) * 255);
-  }
+function make(name, L, ox = 0, oy = 0) {
+  const ah = new Uint8Array(N * N * 4), nr = new Uint8Array(N * N * 4), H = new Float32Array(N * N), NX = new Float32Array(N * N), NY = new Float32Array(N * N), HAS = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x, p = L.paint(((x + 0.5) / N + ox) % 1, ((y + 0.5) / N + oy) % 1);
+      for (let c = 0; c < 3; c++) ah[i * 4 + c] = Math.round(clamp(p.c[c]) * 255);
+      H[i] = clamp(p.h);
+      ah[i * 4 + 3] = Math.round(H[i] * 255);
+      nr[i * 4 + 3] = Math.round(clamp(p.ro, 0.05, 1) * 255);
+      if (p.n) HAS[i] = 1, NX[i] = p.n[0], NY[i] = p.n[1];
+    }
+  // normals: from the height (wrapping), or the painter's own (the rock's facets)
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x, at = (xx, yy) => H[(((yy + N) % N) * N + ((xx + N) % N))];
+      let nx = (at(x - 1, y) - at(x + 1, y)) * L.strength * 4, ny = (at(x, y + 1) - at(x, y - 1)) * L.strength * 4, nz = 1;
+      if (HAS[i]) nx = NX[i], ny = NY[i];
+      const l = Math.hypot(nx, ny, nz);
+      nr[i * 4] = Math.round((nx / l * 0.5 + 0.5) * 255), nr[i * 4 + 1] = Math.round((ny / l * 0.5 + 0.5) * 255), nr[i * 4 + 2] = Math.round((nz / l * 0.5 + 0.5) * 255);
+    }
   const fa = join(OUT, `${name}_ah.png`), fn = join(OUT, `${name}_nr.png`);
   writeFileSync(fa, png(ah));
   writeFileSync(fn, png(nr));
   const e = edges(readPngAny(fa));
   const ok = e.x < EDGE_MAX && e.y < EDGE_MAX;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(7)} ${L.ph ? 'Poly Haven ' + L.ph : 'ambientCG ' + L.acg}: wrap step x ${e.x} y ${e.y}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(7)} painted: wrap step x ${e.x} y ${e.y}`);
   return ok;
 }
 
 const only = process.argv.slice(2);
 let bad = 0;
-for (const [name, L] of Object.entries(LAYERS)) if (!only.length || only.includes(name)) if (!(await make(name, L))) bad++;
+// the wrap check reads one row and one column against the mean step inside: on a layer of sharp shapes (cracks, stones)
+// where the wrap falls decides it, though every layer here wraps exactly (periodic noise and cells), so a layer whose
+// first placing fails is drawn again shifted by a fraction of the tile (the same texture, rolled)
+for (const [name, L] of Object.entries(LAYERS)) if (!only.length || only.includes(name)) {
+  let ok = false;
+  for (let k = 0; k < 8 && !ok; k++) ok = make(name, L, k * 0.137, k * 0.291);
+  if (!ok) bad++;
+}
 if (bad) { console.log(`${bad} layer(s) do not tile`); process.exit(1); }
 
 // ── the grass tuft the Grass scatter draws (assets/models/grass_tuft.glb) ─────

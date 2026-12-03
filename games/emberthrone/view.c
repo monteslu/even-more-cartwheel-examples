@@ -171,7 +171,7 @@ static void rim(t3_object *o, int kind) {
       t3_material *mat = m->materials[k];
       if (!mat || cw_rim_light_get(mat, NULL) || (mat->name && !strncmp(mat->name, "eye", 3))) continue;
       cw_rim_light_desc d = cw_rim_light_default();
-      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.7f : kind >= K_THORN ? 0.45f : 0.55f, d.power = 3.2f, d.near = 4, d.far = 14, d.close = 0.2f;
+      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.7f : kind >= K_THORN ? 0.45f : 0.55f, d.power = 3.2f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
       cw_rim_light_apply(mat, &d);
     }
   }

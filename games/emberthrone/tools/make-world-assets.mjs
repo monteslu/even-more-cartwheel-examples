@@ -1,7 +1,8 @@
-// Generates the world's textures and props into assets/ (the terrain's layers: make-ground.mjs): the building materials the world code builds walls, stairs and
-// gates from, and the props as textured glb (the held weapons, keys, the heart vessel, chests, shrines, trees,
-// crystals, the tonic flask). Every pixel and vertex is made here by our own code. The barrel, the crate, the sacks,
-// the brazier and the pillar are generated meshes instead (tools/make-ai-props.sh), the rocks photo scans (tools/make-rocks.sh; CREDITS). Run:
+// Generates the world's textures and props into assets/ (the terrain's layers: make-ground.mjs): the iron and metal
+// materials, and the props as textured glb (the held weapons, keys, the heart vessel, chests, shrines, the other regions'
+// trees, crystals, the tonic flask, the cloud layer). Every pixel and vertex is made here by our own code. The brazier and
+// the pillar are generated meshes instead (tools/make-ai-props.sh); the rocks, the oaks and birches, the barrel, crate,
+// sacks and cart and the building materials come from the Quaternius kits (tools/make-stylized.mjs). Run:
 //   node games/emberthrone/tools/make-world-assets.mjs [textures] [props]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +32,8 @@ function weather(px, seed, moss = 0.5) {
   };
 }
 // ── building materials (texture sets: _c, _n, _orm) ─────────────────────
-// (stone, stone_red, marble, flag, wood and slate are CC0 photo scans made by make-masonry.mjs; these two stay generated)
+// (stone, stone_red, marble, flag, wood and slate are the village kit's painted sets, made by make-stylized.mjs; these two
+// stay generated)
 const SETS = {
   iron: () => [bake(512, plate({ color: [0.26, 0.27, 0.3], seed: 106, rust: 0.25, diamonds: 0, panels: 2 })), 2.0],
   metal: () => [bake(256, metalTex({ seed: 107, rust: 0.05 })), 1.5],
@@ -325,22 +327,53 @@ function glowcap() { // the wood's giant mushroom: a pale stem, a glowing cap (t
   glb.write(join(MOD, 'flora_glowcap.glb'));
   console.log('flora glowcap');
 }
+// (the oaks and birches are the Stylized Nature kit's trees now: tools/make-stylized.mjs; the rest follow region by region)
+const STYLIZED_SPECIES = ['oak', 'birch'];
 if (want('flora')) {
   leafTexture(LEAF_PNG);
-  for (const [n, sp] of Object.entries(SPECIES)) writeSpecies(n, sp);
+  for (const [n, sp] of Object.entries(SPECIES)) if (!STYLIZED_SPECIES.includes(n)) writeSpecies(n, sp);
   glowcap();
 }
 
-// ── the sky's clouds: a tileable sheet of soft cumulus (white, alpha the cloud), drawn on a dome round the camera ──
+// ── the sky's clouds: a tileable sheet of painted cumulus (alpha the cloud), drawn on a dome round the camera: each
+// cloud a cluster of round puffs (bigger in the middle) with a crisp edge, lit white on its sun side and a cool lavender
+// away from it and in its thick middle (from the softened cover: thinner toward the sun is lit), painted volumes; a few
+// thin streaks of high cloud between them ──
 if (want('clouds')) {
-  const N = 1024, px = new Uint8Array(N * N * 4);
+  const N = 1024, A = new Float32Array(N * N), L = new Float32Array(N * N);
+  const sun = [0.6, -0.8];
+  for (let k = 0; k < 34; k++) {
+    const cx = hash2(k, 1, 501) * N, cy = hash2(k, 2, 501) * N, n = 5 + Math.floor(hash2(k, 3, 501) * 8), ang = (hash2(k, 4, 501) - 0.5) * 0.8, size = 18 + 30 * hash2(k, 5, 501);
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1)) * 2 - 1, r = size * (1 - 0.55 * t * t) * (0.75 + 0.5 * hash2(k, 10 + i, 502));
+      const ox = cx + Math.cos(ang) * t * size * n * 0.32 + (hash2(k, 30 + i, 503) - 0.5) * size * 0.6, oy = cy + Math.sin(ang) * t * size * n * 0.32 + (hash2(k, 50 + i, 503) - 0.5) * size * 0.6;
+      for (let y = Math.floor(oy - r - 2); y <= oy + r + 2; y++) for (let x = Math.floor(ox - r - 2); x <= ox + r + 2; x++) {
+        const dx = x - ox, dy = y - oy, d = Math.hypot(dx, dy);
+        const cov = smooth(r + 1.2, r - 1.2, d);
+        if (cov <= 0) continue;
+        const i2 = (((y % N) + N) % N) * N + (((x % N) + N) % N);
+        A[i2] = Math.max(A[i2], cov);
+      }
+    }
+  }
+  // the cover softened (three wrapping box passes of radius 22), then lit where it thins toward the sun
+  const B = Float32Array.from(A), T = new Float32Array(N * N), R = 22;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < N; y++) { let t = 0; for (let k = -R; k <= R; k++) t += B[y * N + ((k + N) % N)]; for (let x = 0; x < N; x++) { T[y * N + x] = t / (2 * R + 1); t += B[y * N + ((x + R + 1) % N)] - B[y * N + ((x - R + N) % N)]; } }
+    for (let x = 0; x < N; x++) { let t = 0; for (let k = -R; k <= R; k++) t += T[((k + N) % N) * N + x]; for (let y = 0; y < N; y++) { B[y * N + x] = t / (2 * R + 1); t += T[((y + R + 1) % N) * N + x] - T[((y - R + N) % N) * N + x]; } }
+  }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const u = x / N, v = y / N;
-    const base = fbm(u, v, 4, 6, 91), detail = fbm(u, v, 16, 4, 92);
-    const d = smooth(0.5, 0.78, base * 0.8 + detail * 0.3);
-    const shade = 0.78 + 0.22 * smooth(0.3, 0.9, detail); // brighter tops, greyer bellies
-    const o = (y * N + x) * 4;
-    px[o] = Math.round(255 * shade); px[o + 1] = Math.round(255 * shade); px[o + 2] = Math.round(255 * Math.min(1, shade * 1.04)); px[o + 3] = Math.round(255 * d);
+    const sx = (x + Math.round(sun[0] * 26) + N) % N, sy = (y + Math.round(sun[1] * 26) + N) % N;
+    L[y * N + x] = 0.55 + (B[y * N + x] - B[sy * N + sx]) * 3.5 - (B[y * N + x] - 0.5) * 0.5;
+  }
+  const px = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, u = x / N, v = y / N;
+    const streak = smooth(0.6, 0.72, fbm(u, v, 2, 5, 93)) * smooth(0.45, 0.6, fbm(u * 1, v, 6, 2, 94)) * 0.3;
+    const k = smooth(0.2, 0.75, L[i]);
+    const c = [0.8 + 0.2 * k, 0.82 + 0.18 * k, 0.95 + 0.05 * k];
+    const a = Math.max(A[i], streak), o = i * 4;
+    px[o] = Math.round(255 * c[0]); px[o + 1] = Math.round(255 * c[1]); px[o + 2] = Math.round(255 * c[2]); px[o + 3] = Math.round(255 * a);
   }
   save(join(TEX, 'clouds_c.png'), N, N, 4, px);
   console.log('clouds');
