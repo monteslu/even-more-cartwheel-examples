@@ -10,5 +10,5 @@ export.macos-arm64.platform = "macos"
 export.android-arm64.platform = "android-arm64"
 # launcher art and credits, packed into the cart (art/art.json)
 art = art
-description = "A polished steel ball rolled against the clock round slot canyons of cross-bedded sandstone, worn by floods and lit by sunlight bounced down their walls."
+description = "A port of Mr.doob's Erosion (Codevember 2026, MIT) grown into a game: roll a polished steel ball against the clock round his slot canyons of cross-bedded sandstone, worn by floods and lit by sunlight bounced down their walls."
 author = "Luis Montes"

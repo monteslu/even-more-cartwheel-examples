@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.75.1
+
+- **Narrowline**: its launcher description opens by naming what it is, a port of Mr.doob's Erosion (Codevember 2026,
+  MIT) grown into a game, so the credit shows wherever the cart is listed.
+
 ## 0.75.0
 
 - **Narrowline**: a new game. A polished steel ball rolled against the clock round slot canyons for one player: from
