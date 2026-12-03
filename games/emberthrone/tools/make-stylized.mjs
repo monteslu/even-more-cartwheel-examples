@@ -204,6 +204,7 @@ function rockFit(name, src, lo, hi, stand, dir = NATURE, opt = { size: 1024, rou
   const ps = prims(src, dir);
   if (stand) turnX(ps, -Math.PI / 2);
   fitBox(ps, lo, hi);
+  if (opt.flat) xform(ps, (p, n) => (p[1] < opt.flat ? [[p[0], 0, p[2]], n] : [p, n])); // a rounded bottom pressed flat on the floor, so it stands
   const o = new Out();
   o.node(name, ps.map((p) => ({ p, mat: o.material(p, opt) })));
   o.write(join(MOD, `${name}.glb`));
@@ -237,7 +238,7 @@ const MODELS = {
   // gives them (dress: HR, HH) and the grounding hold: barrels, crates, sacks, the cart
   barrel: () => rockFit('barrel', 'Barrel', [-0.36, 0, -0.36], [0.36, 0.83, 0.36], false, PROPS, PROP_MAT),
   crate: () => rockFit('crate', 'Crate_Wooden', [-0.4, 0, -0.37], [0.4, 0.61, 0.37], false, PROPS, PROP_MAT),
-  sacks: () => rockFit('sacks', 'Bag', [-0.47, 0, -0.32], [0.47, 0.57, 0.32], false, PROPS, PROP_MAT),
+  sacks: () => rockFit('sacks', 'Bag', [-0.47, 0, -0.32], [0.47, 0.57, 0.32], false, PROPS, { ...PROP_MAT, flat: 0.08 }),
   cart: () => rockFit('cart', 'Prop_Wagon', [-0.79, 0, -2.4], [0.79, 1.23, 1.0], false, VILLAGE, PROP_MAT),
   // the foliage the terrain scatters: about a metre each (the layers scale them)
   bush: () => plain('bush', 'Bush_Common', 1, { size: 512, rough: 0.85, cutoff: 0.35, base: false, grade: { all: { modulate: [80, 85, 160] } } }), // (its leaf sheet is the kit's autumn red: turned green)

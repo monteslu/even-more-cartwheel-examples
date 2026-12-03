@@ -53,7 +53,12 @@ const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const towerMaps = Number(readFileSync(join(ROOT, 'games/towers/assets/maps/count.txt'), 'utf8').trim());
 const GAMES = {
   towers: range(towerMaps, (i) => ({ name: `map ${i + 1}`, app: 'towers_auto', frames: 90, env: { TOWERS_MAP: String(i + 1) }, field: 'game.map' })),
-  emberthrone: [{ name: 'the world', app: 'emberthrone_auto', frames: 120, env: {}, field: 'game.region' }],
+  // (the meadow's eight foliage layers out, ADV_PROBE_NOFOLIAGE: kit plants the engine scatters at random places and
+  // turns, so no two share a plane, and their hundreds of thousands of card faces took the scan past an hour; every
+  // mesh the game builds or places is still scanned. The scan reads geometry only, so the run draws cheaply (no sun
+  // shadow, the terrain at its lowest shading, no bloom or TAA) for 40 frames: the same 261 meshes and faces as at 120,
+  // in 187 s on two cores where 120 frames of the full picture took over 300)
+  emberthrone: [{ name: 'the world', app: 'emberthrone_auto', frames: 40, env: { ADV_PROBE_NOFOLIAGE: '1', ADV_PROBE_NOSHADOW: '1', ADV_PROBE_TERRAINQ: '0', ADV_PROBE_NOBLOOM: '1', ADV_PROBE_NOTAA: '1' }, field: 'game.region' }],
   skate: range(5, (i) => ({ name: `park ${i}`, app: 'skate_auto', frames: 150, env: { SKATE_PARK: String(i) }, field: 'game.park' })),
   pinball: range(3, (i) => ({ name: `table ${i}`, app: 'pinball_auto', frames: 90, env: { PINBALL_TABLE: String(i) }, field: 'game.table' })),
 };

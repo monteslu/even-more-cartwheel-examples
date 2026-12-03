@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.72.1
+
+- **Ember Throne**: the sacks (the kit's bag) stand on a flat base again: its rounded bottom touched the floor along a
+  strip a quarter of a metre wide, and tests/emberthrone-props.mjs wants a real stance; the bottom eight centimetres are
+  pressed flat.
+- **Tests**: the depth-fighting scan of Ember Throne's world leaves out the meadow's eight foliage layers (kit plants the
+  engine scatters at random places and turns, which cannot share a plane; their card faces took the scan past CI's
+  limit), and draws the run cheaply (no sun shadow, the terrain at its lowest shading, no bloom or TAA) for 40 frames:
+  the scan reads geometry only and sees the same 261 meshes as at 120 frames. Every mesh the game builds or places is
+  still scanned.
+
 ## 0.72.0
 
 - **Ember Throne**: one stylized look, the hollow first. The world now matches its hand-painted characters instead of

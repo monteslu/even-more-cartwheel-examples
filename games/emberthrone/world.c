@@ -1616,6 +1616,7 @@ void world_build(cw_tree *tree) {
     cw_node g = cw_node_get(W_root, "World/Terrain/Grass");
     cw_node_set(g, "fade_mode", cw_val_enum("SHRINK")), cw_node_set(g, "fade", cw_val_float(0)), cw_node_set(g, "lod_blend", cw_val_float(0)), cw_node_set(g, "visible_range", cw_val_float(9));
   }
+  if (getenv("ADV_PROBE_NOFOLIAGE")) { const char *n[8] = { "PathGrass", "PathWisps", "PathFlowers", "Bushes", "FlowerBushes", "Ferns", "FieldFlowers", "FieldGrass" }; for (int i = 0; i < 8; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } } /* (the meadow's foliage layers out) */
   if (getenv("ADV_PROBE_NOPEBBLES")) cw_node_free(cw_node_get(W_root, "World/Terrain/Pebbles"));
   if (getenv("ADV_PROBE_NOSCATTER")) { const char *n[6] = { "Trees", "Pines", "Mangroves", "Stones", "Pebbles", "CanyonStones" }; for (int i = 0; i < 6; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } }
   if (getenv("ADV_PROBE_NOSHADOW")) cw_node_set(W_sun, "shadow", cw_val_bool(false));
