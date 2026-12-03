@@ -76,17 +76,14 @@ const LAYERS = {
     c = mix3(c, rgb(0xffffff), spark * 0.35);
     return { c, h: 0.3 + 0.5 * big + 0.2 * mid, ro: 0.55 };
   } },
-  // the paths' packed earth: warm tan in broad patches, a few painted pebbles lit from the top left
+  // the paths' packed earth: warm tan in broad patches and brush strokes (no painted pebbles: lit from one side they read as
+  // holes in the path from the play camera; the Pebbles scatter lays the kit's real ones)
   dirt: { strength: 1.4, paint(u, v) {
     const big = fbm(u, v, 3, 4, 31), mid = fbm(u, v, 12, 3, 32);
     let c = mix3(rgb(0x7a5e40), rgb(0x9e8058), smooth(0.3, 0.7, big));
     c = mix3(c, rgb(0x8a6440), smooth(0.6, 0.78, mid) * 0.45);
-    const [f1, , id] = cells(u, v, 9, 33, 0.85), [g1, , gid] = cells(u + 0.008, v + 0.011, 9, 33, 0.85);
-    const r = 0.16 + 0.5 * id, peb = id < 0.12 ? smooth(r, r * 0.8, f1) : 0, lit = gid < 0.12 ? smooth(r, r * 0.8, g1) : 0;
-    const pc = mix3(rgb(0x6e675e), rgb(0x8c8274), id / 0.12);
     c = mix3(c, rgb(0xb8925e), stroke(u, v, 10, 34, 0.5, 1.0, 0.1, 0.2, 0.6) * 0.3);
-    c = mix3(c, mix3(mix3(pc, [0, 0, 0], 0.25), pc, lit), peb);
-    return { c, h: 0.3 + 0.25 * mid + 0.45 * peb, ro: 0.88 };
+    return { c, h: 0.3 + 0.25 * mid + 0.2 * big, ro: 0.88 };
   } },
   // the canyon floor: orange sand in soft wind ripples
   sand: { strength: 1.0, paint(u, v) {
@@ -96,8 +93,8 @@ const LAYERS = {
     c = mix3(c, rgb(0x925630), smooth(0.65, 0.95, rip) * 0.35);
     return { c, h: 0.3 + 0.35 * big + 0.3 * rip, ro: 0.9 };
   } },
-  // rock: big flat facets of a sandy grey stone (the kit's rocks' own), each lit by its own tilt, dark cracks between (the
-// cliffs' painted faces)
+  // rock: flat facets of a grey stone in shadow (what shows of a face between the kit's rocks heaped over it, world.c
+  // place_cliffs: the shade between them, not a face of its own), each lit by its own tilt, dark cracks between
   rock: { strength: 1.0, paint(u, v) {
     const [f1, f2, id] = cells(u, v, 7, 51, 1), crack = smooth(0.05, 0.012, f2 - f1);
     const [g1, g2, gid] = cells(u, v, 19, 52, 1), small = smooth(0.06, 0.015, g2 - g1);
@@ -107,6 +104,7 @@ const LAYERS = {
     let c = mix3(rgb(0x5a554c), rgb(0x8a8272), light * 0.7 + tone * 0.3);
     c = mix3(c, rgb(0x8a9a5c), smooth(0.62, 0.8, fbm(u, v, 4, 3, 55)) * 0.35 * (1 - crack)); // a little lichen
     c = mix3(c, rgb(0x433b33), Math.max(crack, small * 0.18));
+    c = c.map((v) => v * 0.7); // (in shadow)
     return { c, h: 0.75 - 0.6 * crack - 0.2 * small + 0.1 * gid, ro: 0.86, n: crack > 0.5 ? [0, 0, 1] : n };
   } },
   // moss and marsh mud: deep greens, darker in the low places
@@ -244,4 +242,5 @@ export function makePebble(file) {
   glb.write(file);
   console.log(`ok   pebble  ${g.idx.length / 3} triangles: ${file}`);
 }
-if (!only.length || only.includes('pebble')) makePebble(join(HERE, '..', 'assets', 'models', 'pebble.glb'));
+// (the scatter's pebble is the kit's now, tools/make-stylized.mjs; this one only on request)
+if (only.includes('pebble')) makePebble(join(HERE, '..', 'assets', 'models', 'pebble.glb'));

@@ -14,9 +14,7 @@ models/charm.glb
 models/chest.glb
 models/chest_lid.glb
 models/cleaver.glb
-models/cliff_a.glb
-models/cliff_b.glb
-models/cliff_c.glb
+models/cliffs.glb
 models/crate.glb
 models/crystal.glb
 models/emberking.glb
@@ -72,6 +70,7 @@ models/tidecaller.glb.cwimport
 models/tonic.glb
 models/tree.glb
 models/tree_gold.glb
+models/village.glb
 models/warden.glb
 models/warden.glb.cwimport
 models/wayfarer.glb

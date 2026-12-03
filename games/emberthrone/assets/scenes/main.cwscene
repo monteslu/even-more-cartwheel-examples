@@ -137,7 +137,7 @@ layer3_normal = "textures/terrain/sand_nr.png"
 layer3_uv_scale = 0.2
 layer4_albedo = "textures/terrain/rock_ah.png"
 layer4_normal = "textures/terrain/rock_nr.png"
-layer4_uv_scale = 0.12
+layer4_uv_scale = 0.22
 layer5_albedo = "textures/terrain/mud_ah.png"
 layer5_normal = "textures/terrain/mud_nr.png"
 layer5_uv_scale = 0.2
@@ -479,3 +479,30 @@ tint_jitter = 0.18
 bend = 1.1
 shadow_at_root = true
 seed = 13
+
+; reeds along the marsh water line, from the shallows to just over it (world.c foliage_maps: the reeds map), the kit's
+; wispy grass grown tall and graded to the marsh's olive (tools/make-stylized.mjs reeds); the last layer, so every other
+; layer keeps its places
+[node name="Reeds" parent="Terrain" type="TerrainScatter3D"]
+mesh = "models/reeds.glb"
+density = 0.9
+density_map = "world/foliage_reeds.png"
+layers = 37
+min_slope = 32
+align = false
+scale_min = 0.7
+scale_max = 1.3
+visible_range = 60
+fade = 10
+fade_mode = DITHER
+lod_blend = 3
+wind_strength = 0.12
+wind_frequency = 0.6
+wind_direction = vec2(0.8, 0.6)
+wind_gust = 0.45
+wind_gust_scale = 14
+two_sided_lighting = true
+tint_jitter = 0.2
+bend = 1.1
+shadow_at_root = true
+seed = 14

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.74.0
+
+- **Ember Throne**: the cliffs are rock. Every face of the land steeper than 33 degrees, in every region, is heaped with
+  the kit's painted rocks (over 7,000 of them): each its own size, stretch and turn, leaned out along the face and
+  overlapping the next, so a wall reads as broken stone in ledges and overhangs instead of one flat painted plane. The
+  canyon and the keep take the kit's desert stone, the other regions its grey, each tinted to its region and varied rock
+  by rock; grass, ferns and bushes grow on the flatter rock tops, and talus lies along the foot of the faces everywhere.
+  The rocks are drawn only: the land's own collider is still the wall.
+- **Ember Throne**: the rocks are seated against the land as it is drawn, not the height lookup. The terrain draws far
+  ground on a coarser grid, so a far face stands metres from its true place; each rock's base is put under the land as
+  every terrain level that can draw it at the distance it shows draws it (a rock that would sink too deep for that shows
+  only nearer). The grounding check tests every rock against those levels and every ledge plant on its rock, with a new
+  control (the far rocks seated by the height lookup alone) that must fail.
+- **Ember Throne**: the flanks between the cliffs keep their region's ground (the canyon's sand, the underway's earth),
+  and what shows of a face between the rocks is a darker, finer stone.
+- **Ember Throne**: the houses are the village kit's buildings: brick walls with a timber beam along the top, plaster
+  inside, windows here and there, round-tiled roofs and gables, fitted to the old wall boxes (the walls collide exactly as
+  before). The spire's tower is built of the same walls, ten storeys with a beam at each and a flagstone top.
+- **Ember Throne**: the raiders carry the kit's bronze axe, and the maul has a forged eight-sided head with chamfered
+  faces, bronze bands and a socket, in place of flat boxes.
+- **Ember Throne**: the marsh's sand path no longer shows white dots (the paths' painted pebbles, lit from one side, read
+  as holes); the pebbles are the kit's, darker than the path. Reeds grow along the marsh's water line, and the marsh, the
+  spire's downs and the glowcap wood get the hollow's foliage on their dry ground.
+- **Ember Throne**: the glowcaps are the kit's mushroom grown to tree size, its painted violet cap glowing softly.
+- **Ember Throne**: program table regenerated; launcher art recaptured.
+
 ## 0.73.0
 
 - **Ember Throne**: every region's trees are the kit's painted trees now (the canyon's gold aspens, the marsh's teal

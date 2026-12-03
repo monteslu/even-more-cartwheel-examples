@@ -184,7 +184,7 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     if (w > best) best = w, rg = zn->region;
   }
   if (best < 0.5f) { /* the highlands take the colour of the nearest region: grass, sand, moss, ash */
-    static const int HIGH[RG_COUNT] = { 0, 4, 0, 7, 1, 4, 0, 5 };
+    static const int HIGH[RG_COUNT] = { 0, 3, 0, 7, 1, 2, 0, 5 }; /* (the canyon's sand and the underway's earth: the rock is the kit's, place_cliffs) */
     float bd = 1e30f;
     int nr = 0;
     for (int i = 0; i < NZONES; i++) {
@@ -298,13 +298,14 @@ static void col_box(int rg, float cx, float cy, float cz, float hx, float hy, fl
 /* the box catalogue: each box remembers its region and material; walkable tops are found by world_ground */
 typedef struct sbox { float cx, cy, cz, hx, hy, hz, yaw; int rg, mt; bool span; } sbox;
 static bool g_span; /* boxes added while set are spans (a bridge deck): they stand on their ends */
+static bool g_nodraw; /* boxes added while set collide and are catalogued but draw nothing (the kit's buildings draw over them) */
 static sbox *BOX;
 static int nbox, capbox;
 static void box_add(int rg, int mt, float cx, float cy, float cz, float hx, float hy, float hz, float yaw, bool solid) {
   if (nbox == capbox) capbox = capbox * 2 + 256, BOX = realloc(BOX, sizeof(sbox) * (size_t)capbox);
   BOX[nbox++] = (sbox){ cx, cy, cz, hx, hy, hz, yaw, rg, mt, g_span };
   static const float TILE[MT_COUNT] = { 2.6f, 2.2f, 2.6f, 2.4f, 1.6f, 2.0f, 3.6f };
-  mb_box(&MB[rg][mt], cx, cy, cz, hx, hy, hz, yaw, TILE[mt]);
+  if (!g_nodraw) mb_box(&MB[rg][mt], cx, cy, cz, hx, hy, hz, yaw, TILE[mt]);
   if (solid) col_box(rg, cx, cy, cz, hx, hy, hz, yaw);
 }
 /* the lowest terrain under a footprint (a box sinks to it so no edge hangs in the air) */
@@ -333,8 +334,19 @@ static float ground_max(float cx, float cz, float hx, float hz, float yaw) {
  * flagstones overhanging the top, piers (buttresses) along a long wall rising a little over it, quoins at its ends, and
  * on the keep's tall walls merlons along the coping. Every piece breaks the slab's silhouette or its long flat face; all
  * of them stand on or in the wall or sink into the ground under it, so nothing floats. */
+static bool g_kit; /* walls built while set are a house's: the village kit's modules draw over their boxes (house) */
+static float g_kit_cx, g_kit_cz, g_kit_top;
+static void kit_wall(int rg, float cx, float cz, float len, float thick, float yaw, float lo, float top);
 static void wall_trim(int rg, int mt, float cx, float cz, float len, float thick, float yaw, float lo, float hi, float h) {
   float c = cw_cos(yaw), s = cw_sin(yaw), foot = hi - h;
+  if (g_kit) { /* a house's wall: only quoins, closing the ends of the kit's modules (their brick and plaster are two faces) */
+    if (len > 0.9f)
+      for (int e = -1; e <= 1; e += 2) {
+        float d = (float)e * (len / 2 - 0.28f), qt = fmaxf(hi, g_kit_top) + 0.22f; /* (over the beam's top: not in its plane) */
+        mb_box(&MB[rg][mt], cx + c * d, (lo + qt) / 2, cz - s * d, 0.3f, (qt - lo) / 2, thick / 2 + 0.1f, yaw, 2.6f);
+      }
+    return;
+  }
   mbuf *M = &MB[rg][mt], *F = &MB[rg][MT_FLAG];
   static const float TILE[MT_COUNT] = { 2.6f, 2.2f, 2.6f, 2.4f, 1.6f, 2.0f, 3.6f };
   float t = TILE[mt];
@@ -361,8 +373,10 @@ static void wall(int rg, int mt, float x0, float z0, float x1, float z1, float h
   float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz), yaw = cw_atan2(dx, dz) - CW_PI / 2;
   float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   float lo = ground_min(cx, cz, len / 2, thick / 2, yaw) - 0.6f, hi = ground_max(cx, cz, len / 2, thick / 2, yaw) + h;
+  g_nodraw = g_kit;
   box_add(rg, mt, cx, (lo + hi) / 2, cz, len / 2, (hi - lo) / 2, thick / 2, yaw, true);
   wall_trim(rg, mt, cx, cz, len, thick, yaw, lo, hi, h);
+  if (g_kit) kit_wall(rg, cx, cz, len, thick, yaw, lo, fmaxf(hi, g_kit_top));
   /* weathering: a broken course or two standing up from the top, a fallen block at the foot */
   uint32_t hs = (uint32_t)(int)(cx * 13 + cz * 7);
   float c = cw_cos(yaw), s = cw_sin(yaw);
@@ -370,6 +384,7 @@ static void wall(int rg, int mt, float x0, float z0, float x1, float z1, float h
     float t = (hash01((int)hs, k, 801) - 0.5f) * (len - 1.2f), w = 0.4f + 0.5f * hash01((int)hs, k, 802), hh = 0.15f + 0.35f * hash01((int)hs, k, 803);
     box_add(rg, mt, cx + c * t, hi + hh / 2 - 0.02f, cz - s * t, w / 2, hh / 2 + 0.02f, thick / 2 - 0.04f, yaw, true);
   }
+  g_nodraw = false;
   if (h > 1.4f && hash01((int)hs, 3, 804) < 0.7f) {
     float t = (hash01((int)hs, 4, 805) - 0.5f) * (len - 1), side = hash01((int)hs, 5, 806) < 0.5f ? -1.f : 1.f, d = thick / 2 + 0.45f;
     float rx = cx + c * t + s * d * side, rz = cz - s * t + c * d * side, g = ground_min(rx, rz, 0.3f, 0.25f, yaw + 0.4f);
@@ -398,8 +413,12 @@ static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float
     }
 }
 /* a ruined house: four walls with a door gap toward `door` (0 south, 1 east, 2 north, 3 west), a broken top */
+static void kit_add(int kind, int rg, float x, float y, float z, float yaw, float sx, float sy, float sz);
+enum { KB_WALL, KB_WINDOW, KB_ROOF, KB_GABLE, KB_COUNT };
 static void house(int rg, float cx, float cz, float w, float d, float h, int door, bool roofed) {
   float x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
+  /* the village kit's walls over the boxes (a roofed house's drawn up to its eaves), its round-tiled roof and gables */
+  g_kit = true, g_kit_cx = cx, g_kit_cz = cz, g_kit_top = roofed ? ground_max(cx, cz, w / 2, d / 2, 0) + h : 0;
   float gap = 1.6f;
   /* south (z1), east (x1), north (z0), west (x0); the door side in two pieces */
   float hs[4] = { h, h * 0.85f, h * 1.0f, h * 0.7f };
@@ -411,7 +430,16 @@ static void house(int rg, float cx, float cz, float w, float d, float h, int doo
   else wall(rg, MT_STONE, x0, z0, x1, z0, hs[2], 0.5f);
   if (door == 3) wall(rg, MT_STONE, x0, z0, x0, cz - gap / 2, hs[3], 0.5f), wall(rg, MT_STONE, x0, cz + gap / 2, x0, z1, hs[3], 0.5f);
   else wall(rg, MT_STONE, x0, z0, x0, z1, hs[3], 0.5f);
-  if (roofed) { /* a slate roof as two pitched slabs over the walls */
+  g_kit = false;
+  if (roofed) { /* the kit's roof (its ridge along the longer side, its eaves on the walls) and a gable over each end wall */
+    float top = g_kit_top, span = fminf(w, d), run = fmaxf(w, d), yaw = w <= d ? 0 : CW_PI / 2, k = span / 6;
+    kit_add(KB_ROOF, rg, cx, top, cz, yaw, k, k * 0.8f, run / 8);
+    for (int e = -1; e <= 1; e += 2) {
+      float o = (float)e * (run / 2 + 0.25f);
+      kit_add(KB_GABLE, rg, cx + (w <= d ? 0 : o), top, cz + (w <= d ? o : 0), yaw + (e < 0 ? CW_PI : 0), k, k * 0.8f, 0.5f / 0.25f);
+    }
+  }
+  if (0) { /* (the old slate slabs) */
     float top = ground_max(cx, cz, w / 2, d / 2, 0) + h;
     for (int sd = -1; sd <= 1; sd += 2) {
       float pitch = 0.5f;
@@ -433,12 +461,81 @@ static void house(int rg, float cx, float cz, float w, float d, float h, int doo
   }
 }
 
+/* the village kit's building pieces (village.glb, tools/make-stylized.mjs: a straight wall and a windowed wall, each a
+ * 2 m module of brick outside, plaster inside and a beam along its top; a round-tiled roof for a 6 by 8 m house; a gable),
+ * drawn instanced per piece and region (build_kit). A house's wall box is filled with modules side by side, each
+ * stretched to the box's length, height and thickness, the brick outward; the box still collides and is what the
+ * grounding check reads (the modules stand on the box's sunk foot). Drawn only. */
+typedef struct kitb { float x, y, z, yaw, sx, sy, sz; int kind, rg; } kitb;
+#define MAXKB 512
+static kitb KB[MAXKB];
+static int nkb;
+static void kit_add(int kind, int rg, float x, float y, float z, float yaw, float sx, float sy, float sz) {
+  if (nkb < MAXKB) KB[nkb++] = (kitb){ x, y, z, yaw, sx, sy, sz, kind, rg };
+}
+static void kit_wall(int rg, float cx, float cz, float len, float thick, float yaw, float lo, float top) {
+  float c = cw_cos(yaw), s = cw_sin(yaw);
+  /* the house's outside: the side of the box away from its middle */
+  float side = ((g_kit_cx - cx) * s + (g_kit_cz - cz) * c) > 0 ? -1.f : 1.f;
+  int n = CW_MAX(1, (int)roundf(len / 2.2f));
+  if (fabsf(s) > 0.5f) lo += 0.009f, top += 0.009f; /* (walls meeting at a corner: the beams of the two ways 9 mm apart in height) */
+  for (int i = 0; i < n; i++) {
+    /* (each module 6 mm short of its share and its faces 8 mm out from the box's: no face of it shares a plane with a
+     * neighbour's or with the drawn trim, tests/coplanar.mjs) */
+    float xo = -len / 2 + ((float)i + 0.5f) * len / (float)n, zo = side * (thick / 2 + 0.008f);
+    bool win = n >= 2 && top - lo > 2.4f && hash01((int)(cx * 5) + i, (int)(cz * 5), 4501) < 0.45f;
+    kit_add(win ? KB_WINDOW : KB_WALL, rg, cx + c * xo + s * zo, lo, cz - s * xo + c * zo, yaw + (side < 0 ? CW_PI : 0), (len / (float)n - 0.006f) / 2, (top - lo) / 3, (thick + 0.016f) / 0.2f);
+  }
+}
+static t3_object *prop_obj(const char *file);
+static void build_kit(void) {
+  static const char *const NODE[KB_COUNT] = { "wall", "window", "roof", "gable" };
+  for (int rg = 0; rg < RG_COUNT; rg++)
+    for (int k = 0; k < KB_COUNT; k++) {
+      int n = 0;
+      for (int i = 0; i < nkb; i++) n += KB[i].rg == rg && KB[i].kind == k;
+      if (!n) continue;
+      t3_object *o = prop_obj("village");
+      t3_object *src = o ? t3_object_get_by_name(o, NODE[k]) : NULL;
+      /* each of the piece's parts (a mesh a material) one instanced draw */
+      t3_object *parts[8];
+      int np = 0;
+      if (src && src->type == T3_MESH) parts[np++] = src;
+      for (int c = 0; src && c < src->child_count && np < 8; c++) if (src->children[c]->type == T3_MESH) parts[np++] = src->children[c];
+      if (!np) cw_error("emberthrone: village.glb has no %s", NODE[k]);
+      for (int p = 0; p < np; p++) {
+        t3_mesh *sm = (t3_mesh *)parts[p];
+        for (int mi = 0; mi < sm->material_count; mi++) {
+          t3_instanced_mesh *im = t3_instanced_mesh_new(sm->geometry, sm->materials[mi], n);
+          im->mesh.base.cast_shadow = true, im->mesh.base.receive_shadow = true;
+          int j = 0;
+          for (int i = 0; i < nkb; i++) {
+            if (KB[i].rg != rg || KB[i].kind != k) continue;
+            t3_mat4 m;
+            t3_mat4_compose(&m, (t3_vec3){ KB[i].x, KB[i].y, KB[i].z }, (t3_quat){ 0, cw_sin(KB[i].yaw * 0.5f), 0, cw_cos(KB[i].yaw * 0.5f) }, (t3_vec3){ KB[i].sx, KB[i].sy, KB[i].sz });
+            t3_instanced_mesh_set_matrix_at(im, j++, &m);
+          }
+          char nm[32];
+          snprintf(nm, sizeof nm, "Kit%d_%s_%d_%d", rg, NODE[k], p, mi);
+          cw_node node = cw_node_new("MeshInstance3D", nm);
+          cw_node_add_child(W_region_node[rg], node);
+          cw_mesh3d_set_procedural(node, &im->mesh);
+          t3_release(im);
+          if (sm->material_count > 1) break; /* (a mesh with groups: one draw of its first; the kit's parts are one material each) */
+        }
+      }
+      if (o) t3_release(o);
+    }
+  cw_info("emberthrone: %d village kit pieces", nkb);
+}
+
 /* ── props: glTF instances seated on the ground ────────────────────── */
 #define MAXPROP 512
 static wprop PROP[MAXPROP];
 static int nprop;
-static cw_res PROP_RES[32];
-static const char *PROP_FILE[32];
+#define MAXPROPRES 64
+static cw_res PROP_RES[MAXPROPRES];
+static const char *PROP_FILE[MAXPROPRES];
 static int nprop_res;
 int world_props(const wprop **out) { *out = PROP; return nprop; }
 int world_box_count(void) { return nbox; }
@@ -446,6 +543,7 @@ static t3_object *prop_obj(const char *file) {
   int k = 0;
   for (; k < nprop_res; k++) if (!strcmp(PROP_FILE[k], file)) break;
   if (k == nprop_res) {
+    if (k == MAXPROPRES) { cw_error("emberthrone: more than %d prop models (%s)", MAXPROPRES, file); return NULL; }
     char path[64];
     snprintf(path, sizeof path, "models/%s.glb", file);
     PROP_FILE[k] = file, PROP_RES[k] = cw_res_load(path, CW_RES_GLTF), nprop_res++;
@@ -912,9 +1010,10 @@ static void paint_and_shape(void) {
       }
 #undef PATCH
       if (bl[i] > 0) over = ov[i], blend = bl[i]; /* a path's soft edge */
-      /* rock on the steep; the hollow keeps its grass up to 45 degrees (its cliffs are the kit's rocks, place_cliffs) */
+      /* rock (in shadow) only on the steep, where the kit's rocks heap over it (place_cliffs, from 33 degrees); the gentler
+       * flanks keep their region's ground; the hollow keeps its grass up to 45 degrees */
       bool hollow = slope > 0.55f && (rgn[i] >= 0 ? rgn[i] : world_region_at((float)x, (float)z)) == RG_MEADOW;
-      float rock0 = hollow ? 0.85f : 0.55f, rock1 = hollow ? 1.2f : 0.9f;
+      float rock0 = hollow ? 0.85f : 0.72f, rock1 = hollow ? 1.2f : 1.05f;
       if (slope > rock0) { over = 4, blend = (int)(cw_clampf((slope - rock0) * 3.0f, 0, 1) * 255); }
       if (slope > rock1) base = 4, blend = 0;
       /* no uv rotation or scale step: the engine takes both from the nearest control texel unblended, so a change between
@@ -1255,7 +1354,23 @@ static void build_spire(void) {
   const int R = RG_SPIRE;
   shrine(R, 190, 448, 0);
   float base = world_height(SPIRE_X, SPIRE_Z), top = base + 30;
+  /* the tower's body collides as one box; it is drawn as the village kit's walls in ten storeys of three modules a face
+   * (brick, a beam along each storey, a window here and there), with a flagstone floor on its top */
+  g_nodraw = true;
   box_add(R, MT_STONE, SPIRE_X, (top + base - 1) / 2, SPIRE_Z, 3.0f, (top - base + 1) / 2, 3.0f, 0, true);
+  g_nodraw = false;
+  mb_box(&MB[R][MT_FLAG], SPIRE_X, top - 0.1f, SPIRE_Z, 3.06f, 0.1f, 3.06f, 0, 2.4f);
+  for (int f = 0; f < 4; f++) {
+    float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0, yaw = cw_atan2(nx, nz), tx = cw_cos(yaw), tz = -cw_sin(yaw);
+    const int TIERS = 10;
+    float th = (top - base + 1) / (float)TIERS;
+    for (int t = 0; t < TIERS; t++)
+      for (int c = 0; c < 3; c++) {
+        float o = (float)(c - 1) * 2.02f;
+        bool win = t > 0 && t < TIERS - 1 && c == 1 && hash01(f, t, 4601) < 0.4f;
+        kit_add(win ? KB_WINDOW : KB_WALL, R, SPIRE_X + nx * 3.03f + tx * o, base - 1 + th * (float)t, SPIRE_Z + nz * 3.03f + tz * o, yaw, 1.01f, th / 3, 1);
+      }
+  }
   spire_steps = (int)((top - base) / SPIRE_STEP);
   for (int i = 0; i < spire_steps; i++) {
     float a = (float)i * SPIRE_TURN, y = base + (float)(i + 1) * SPIRE_STEP;
@@ -1490,6 +1605,7 @@ static void stones_density_map(void) {
 static void build_flora(void);
 static void build_sky(cw_node world);
 static void build_cliffs(void);
+static void cliffs_drop(void);
 static void build_ranges(cw_node world);
 static void foliage_maps(void);
 int world_cliff_check(float *worst);
@@ -1536,7 +1652,7 @@ void world_build(cw_tree *tree) {
     W_region_node[r] = cw_node_new("Node3D", nm);
     cw_node_add_child(world, W_region_node[r]);
   }
-  g_nobj = g_nfoe = g_nroute = nbox = nprop = nshrine = nfixed = 0;
+  g_nobj = g_nfoe = g_nroute = nbox = nprop = nshrine = nfixed = nkb = 0;
   build_meadow();
   build_canyon();
   build_marsh();
@@ -1547,7 +1663,7 @@ void world_build(cw_tree *tree) {
   build_wood();
   build_route();
   build_flora();
-  build_cliffs();
+  build_kit();
   build_ranges(world);
   build_sky(world);
   scatter_bodies();
@@ -1591,6 +1707,9 @@ void world_build(cw_tree *tree) {
     }
     cw_info("emberthrone: %d vertices moved off shared planes in %.0f ms, %d pairs left", moved, ms, left);
   }
+  /* the cliffs' rocks and ledge plants after: thousands of the kit's rocks at random sizes, leans and turns share no plane
+   * (and the separation's pairing of every instance against the next would take minutes) */
+  build_cliffs();
   g_world_paged = (1 << RG_COUNT) - 1;
   /* perf probes (development, native): what each part of the picture costs */
   if (getenv("ADV_PROBE_NOGRASS")) cw_node_free(cw_node_get(W_root, "World/Terrain/Grass")), cw_node_free(cw_node_get(W_root, "World/Terrain/Turf"));
@@ -1616,7 +1735,7 @@ void world_build(cw_tree *tree) {
     cw_node g = cw_node_get(W_root, "World/Terrain/Grass");
     cw_node_set(g, "fade_mode", cw_val_enum("SHRINK")), cw_node_set(g, "fade", cw_val_float(0)), cw_node_set(g, "lod_blend", cw_val_float(0)), cw_node_set(g, "visible_range", cw_val_float(9));
   }
-  if (getenv("ADV_PROBE_NOFOLIAGE")) { const char *n[8] = { "PathGrass", "PathWisps", "PathFlowers", "Bushes", "FlowerBushes", "Ferns", "FieldFlowers", "FieldGrass" }; for (int i = 0; i < 8; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } } /* (the meadow's foliage layers out) */
+  if (getenv("ADV_PROBE_NOFOLIAGE")) { const char *n[8] = { "PathGrass", "PathWisps", "PathFlowers", "Bushes", "FlowerBushes", "Ferns", "FieldFlowers", "FieldGrass" }; for (int i = 0; i < 8; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } cw_node_free(cw_node_get(W_root, "World/Terrain/Reeds")); cliffs_drop(); } /* (the foliage layers, the reeds and the cliffs' rocks and ledge plants out: random sizes and turns, no shared planes) */
   if (getenv("ADV_PROBE_NOPEBBLES")) cw_node_free(cw_node_get(W_root, "World/Terrain/Pebbles"));
   if (getenv("ADV_PROBE_NOSCATTER")) { const char *n[6] = { "Trees", "Pines", "Mangroves", "Stones", "Pebbles", "CanyonStones" }; for (int i = 0; i < 6; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } }
   if (getenv("ADV_PROBE_NOSHADOW")) cw_node_set(W_sun, "shadow", cw_val_bool(false));
@@ -2008,9 +2127,12 @@ static void build_flora(void) {
 }
 /* the trees' level of detail from the camera, every frame (render only): full crowns near, impostor crowns farther,
  * nothing past FLORA_FAR (the fog has them by then) */
-/* the cliffs' rock tiles (build_cliffs) */
-typedef struct cbatch { int piece, rg, first, n; float cx, cz, r; cw_node node; bool shown; } cbatch;
-#define MAXCB 512
+/* the cliffs' rock and ledge plant tiles (build_cliffs): the far class to CLIFF_FAR, the near class and the plants to
+ * CLIFF_NEAR (each rock seated for the terrain levels that draw the land out to its class's distance) */
+#define CLIFF_NEAR 120.0f
+#define CLIFF_FAR 300.0f
+typedef struct cbatch { int kind, rg, first, n, far; float cx, cz, r; cw_node node; bool shown; } cbatch;
+#define MAXCB 2048
 static cbatch CB[MAXCB];
 static int ncb;
 struct cw_terrain *world_terrain(void) { return W_terrain; }
@@ -2018,9 +2140,8 @@ void world_flora_lod(float x, float z) {
   static int off = -1;
   if (off < 0) off = getenv("ADV_PROBE_NOTREES") != NULL;
   if (off) return;
-  /* the cliffs' tiles past 130 m are hidden: out there the terrain is drawn too coarsely for a rock to sit on its face */
   for (int c = 0; c < ncb; c++) {
-    bool on = sqrtf(dist2(x, z, CB[c].cx, CB[c].cz)) - CB[c].r < 130;
+    bool on = sqrtf(dist2(x, z, CB[c].cx, CB[c].cz)) - CB[c].r < (CB[c].far ? CLIFF_FAR : CLIFF_NEAR);
     if (on != CB[c].shown) cw_node_set(CB[c].node, "visible", cw_val_bool(on)), CB[c].shown = on;
   }
   for (int f = 0; f < nfb; f++) {
@@ -2068,23 +2189,55 @@ int world_tree_check(float *worst) {
   return bad;
 }
 
-/* ── cliffs: the kit's painted rocks heaped at the foot of the steep faces (drawn only) ────────────────────────────
- * Where the land rises steeper than 45 degrees within a few metres uphill, rocks (cliff_a..c: the Stylized Nature kit's
- * three, a metre high at scale 1, tools/make-stylized.mjs) lie along the foot of the face, each its own size (1.6 to 5 m),
- * stretch and turn, sunk a third of its height: the talus a face sheds, so a slope meets the meadow with a broken line
- * of stone instead of a smooth fold. On the faces themselves the terrain's painted rock layer carries the cliff (a rock
- * set into a far face stood off it: farther off the terrain is drawn coarser and a steep face moves metres from its true
- * place). Clear of the paths, the buildings, the props, the objects and the foes' ground; no bodies. The regions in
- * CLIFFS_IN have them (the hollow first; the others as each is rebuilt in the same style). Drawn instanced per piece in
- * 64 m tiles, culled by tile, hidden past 130 m. */
-static const bool CLIFFS_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true };
-#define MAXCLIFF 4096
-typedef struct cliff { float x, y, z, yaw, sx, sy, sz; int piece, rg, on; } cliff;
+/* ── cliffs: the kit's painted rocks heaped over the steep faces and at their feet (drawn only) ─────────────────────
+ * Every face of the land steeper than 35 degrees is built over with rocks (cliff_a..c: the Stylized Nature kit's three,
+ * a metre high at scale 1; crag_a..c the same three in its desert stone for the canyon and the keep; tools/
+ * make-stylized.mjs): each its own size (2 to 7 m), stretch and turn, leaned most of the way out along the face (so
+ * the face reads as broken rock in ledges and overhangs, never one painted plane), overlapping the next; each tinted
+ * by its region and a little lighter or darker, warmer or cooler than the next. Along the foot of a face, talus: rocks
+ * the face has shed, nearly upright. Grass, ferns and bushes grow on the flatter rock tops (the ledges).
+ *
+ * Seated against the drawn land, not the height lookup: the terrain draws in levels (CDLOD), level L a grid 2^L metres
+ * apart, so a far face is drawn metres from its true place. Each rock's base (its middle, two rings round its foot at
+ * the height the kit's rounded bottoms reach) is put under the land as EVERY level that can draw it at the distances the
+ * rock shows draws it (drawn_h: that level's triangles over the same samples; a morph between two levels lies between
+ * them): to 300 m (levels 0..3) when that buries it no more than half, else to 120 m (levels 0..2), else not at all.
+ * Nothing stands over walkable ground (a face rock's body above the land only over ground steeper than 27 degrees) or
+ * on a path, a building, a prop, an object or the bot's way. No bodies: the land's own collider is the wall. Drawn
+ * instanced per piece and region in 64 m tiles, culled by tile at their class's distance; world_cliff_check re-checks
+ * every base against every level (tests/emberthrone-grounding.mjs, with a control placed by the height lookup). */
+#define NPIECE 6
+#define MAXCLIFF 24576
+typedef struct cliff { float x, y, z, q[4], sx, sy, sz, col[3]; int piece, rg, far, kind; } cliff;
 static cliff CL[MAXCLIFF];
 static int ncl;
 static const float CLIFF_HALF[3][2] = { { 0.714f, 0.661f }, { 0.802f, 0.652f }, { 0.737f, 0.749f } }; /* each piece's half width and depth a metre of height (centred on its origin) */
+static const float CLIFF_TOP[3] = { 0.985f, 0.943f, 0.975f }; /* its top over its middle, a metre of height */
+/* the region's stone: the desert set (crag) or the grey (cliff), and its tint */
+static const bool CLIFF_SAND[RG_COUNT] = { [RG_CANYON] = true, [RG_KEEP] = true };
+static const float CLIFF_TINT[RG_COUNT][3] = {
+  [RG_MEADOW] = { 1.0f, 0.98f, 0.94f }, [RG_CANYON] = { 1.0f, 0.9f, 0.82f }, [RG_MARSH] = { 0.86f, 0.88f, 0.82f }, [RG_KEEP] = { 0.9f, 0.72f, 0.64f },
+  [RG_HEIGHTS] = { 0.96f, 0.98f, 1.04f }, [RG_UNDER] = { 0.78f, 0.76f, 0.74f }, [RG_SPIRE] = { 0.94f, 0.94f, 0.9f }, [RG_WOOD] = { 0.66f, 0.76f, 0.74f },
+};
+/* the plants on the ledges: per region two of the kit's foliage (bush, fern, grass_tall, grass_wispy, plant) */
+enum { LP_BUSH, LP_FERN, LP_GRASS, LP_WISPY, LP_PLANT, LP_COUNT };
+static const char *const LP_FILE[LP_COUNT] = { "bush", "fern", "grass_tall", "grass_wispy", "plant" };
+static const int LEDGE_PLANT[RG_COUNT][2] = {
+  [RG_MEADOW] = { LP_BUSH, LP_GRASS }, [RG_CANYON] = { LP_WISPY, LP_BUSH }, [RG_MARSH] = { LP_FERN, LP_GRASS }, [RG_KEEP] = { LP_WISPY, LP_WISPY },
+  [RG_HEIGHTS] = { LP_WISPY, LP_FERN }, [RG_UNDER] = { LP_FERN, LP_FERN }, [RG_SPIRE] = { LP_GRASS, LP_BUSH }, [RG_WOOD] = { LP_FERN, LP_PLANT },
+};
+static const float LP_SCALE[LP_COUNT] = { 1.0f, 6.0f, 1.3f, 1.3f, 1.6f };
+typedef struct ledge { float x, y, z, yaw, s; int kind, rg, rock; } ledge;
+#define MAXLEDGE 8192
+static ledge LG[MAXLEDGE];
+static int nlg;
 static float land_slope(float x, float z) {
   float dx = land(x + 1, z, NULL, NULL) - land(x - 1, z, NULL, NULL), dz = land(x, z + 1, NULL, NULL) - land(x, z - 1, NULL, NULL);
+  return sqrtf(dx * dx + dz * dz) * 0.5f;
+}
+/* the same from the terrain's samples (cheaper than the analytic land, and what the collider is) */
+static float tslope(float x, float z) {
+  float dx = world_height(x + 1, z) - world_height(x - 1, z), dz = world_height(x, z + 1) - world_height(x, z - 1);
   return sqrtf(dx * dx + dz * dz) * 0.5f;
 }
 static bool route_clear(float x, float z, float r) {
@@ -2103,18 +2256,133 @@ static bool route_clear(float x, float z, float r) {
   }
   return true;
 }
+/* the land as terrain level L draws it: that level's grid (2^L samples apart) split into triangles the way every level
+ * splits its quads (the diagonal from the (x, z + 1) corner to the (x + 1, z) corner) */
+static float drawn_samp(int ix, int iz) { return world_height((float)CW_CLAMP(ix, 0, WORLD_N), (float)CW_CLAMP(iz, 0, WORLD_N)); }
+static float drawn_h(int L, float x, float z) {
+  const int s = 1 << L;
+  float fx = x / (float)s, fz = z / (float)s, gx = floorf(fx), gz = floorf(fz), u = fx - gx, v = fz - gz;
+  int cx = (int)gx * s, cz = (int)gz * s;
+  float h00 = drawn_samp(cx, cz), h10 = drawn_samp(cx + s, cz), h01 = drawn_samp(cx, cz + s), h11 = drawn_samp(cx + s, cz + s);
+  return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+}
+/* a point of a rock in the world from its own unit frame (u, w: across its footprint, -1..1; y: up its height, 0..1) */
+static void rock_pt(const cliff *c, float u, float y, float w, float *o) {
+  const int pc = c->piece % 3;
+  float l[3] = { u * CLIFF_HALF[pc][0] * c->sx, y * c->sy, w * CLIFF_HALF[pc][1] * c->sz };
+  qrot(c->q, l, o);
+  o[0] += c->x, o[1] += c->y, o[2] += c->z;
+}
+/* how far the rock's base stands over the land as drawn by levels 0..lmax (> 0: that far out; the base points: its
+ * middle, a ring at half its radius 4 cm up and one at its rim as high as the kit's rounded bottoms reach) */
+static float rock_base_gap(const cliff *c, int lmax) {
+  float worst = -1e30f, p[3];
+  for (int k = -1; k < 16; k++) {
+    float a = (float)(k & 7) / 8 * CW_TAU, r = k < 0 ? 0 : k < 8 ? 0.5f : 0.95f, y = k < 0 ? 0 : k < 8 ? 0.04f : 0.18f;
+    rock_pt(c, r * cw_cos(a), y, r * cw_sin(a), p);
+    for (int L = 0; L <= lmax; L++) worst = fmaxf(worst, p[1] - drawn_h(L, p[0], p[2]));
+  }
+  return worst;
+}
+/* seat a rock: sunk straight down until its base is 5 cm under every level to `lmax`; returns how far it sank */
+static float rock_seat(cliff *c, int lmax) {
+  float g = rock_base_gap(c, lmax) + 0.05f;
+  if (g > 0) c->y -= g;
+  return g > 0 ? g : 0;
+}
+/* a face rock clear of the buildings (their boxes as turned boxes, a metre round), the props, the objects and the foes;
+ * the paths and the bot's way need no more room than their own (rock_over_walkable keeps every rock off level ground) */
+static bool face_clear(float x, float z, float r) {
+  for (int i = 0; i < nbox; i++) {
+    const sbox *b = &BOX[i];
+    float dx = x - b->cx, dz = z - b->cz, c = cw_cos(b->yaw), s = cw_sin(b->yaw);
+    float lx = fabsf(dx * c - dz * s) - b->hx, lz = fabsf(dx * s + dz * c) - b->hz;
+    float d = sqrtf(fmaxf(lx, 0) * fmaxf(lx, 0) + fmaxf(lz, 0) * fmaxf(lz, 0));
+    if (d < r + 1.0f) return false;
+  }
+  for (int i = 0; i < nprop; i++) if (dist2(x, z, PROP[i].x, PROP[i].z) < (PROP[i].r + r + 1) * (PROP[i].r + r + 1)) return false;
+  for (int i = 0; i < g_nobj; i++) if (dist2(x, z, g_obj[i].x, g_obj[i].z) < (r + 4) * (r + 4)) return false;
+  for (int i = 0; i < g_nfoe; i++) if (dist2(x, z, g_foe[i].x, g_foe[i].z) < (r + 3) * (r + 3)) return false;
+  return true;
+}
+/* a face rock's body over walkable ground: any point of it above the land where the land is gentler than 27 degrees */
+static bool rock_over_walkable(const cliff *c) {
+  float p[3];
+  for (int k = 0; k < 17; k++) {
+    float a = (float)(k & 7) / 8 * CW_TAU, r = k == 16 ? 0 : 1, y = k == 16 ? 0.95f : k < 8 ? 0.35f : 0.75f;
+    rock_pt(c, r * cw_cos(a), y, r * cw_sin(a), p);
+    if (p[0] < 1 || p[2] < 1 || p[0] > WORLD_N - 1 || p[2] > WORLD_N - 1) return true;
+    if (p[1] > world_height(p[0], p[2]) + 0.05f && tslope(p[0], p[2]) < 0.5f) return true;
+  }
+  return false;
+}
+/* a rock of piece pc at (x, z): turned by yaw, leaned by `lean` (0 upright .. 1 square to the land) toward the land's
+ * normal there, its base on the land; seated for the far class when that buries it no more than `bury` of its height
+ * (and no deeper than the near class by more than a fifth), else for the near class; false when neither holds */
+static bool rock_make(cliff *c, int rg, int pc, float x, float z, float yaw, float lean, float sx, float sy, float sz, float bury) {
+  float dx = (world_height(x + 1, z) - world_height(x - 1, z)) * 0.5f, dz = (world_height(x, z + 1) - world_height(x, z - 1)) * 0.5f;
+  float n[3] = { -dx * lean, 1, -dz * lean }, nl = sqrtf(n[0] * n[0] + 1 + n[2] * n[2]);
+  n[0] /= nl, n[1] /= nl, n[2] /= nl;
+  float qt[4] = { n[2], 0, -n[0], 1 + n[1] }, ql = sqrtf(qt[0] * qt[0] + qt[2] * qt[2] + qt[3] * qt[3]);
+  for (int i = 0; i < 4; i++) qt[i] /= ql;
+  float qy[4] = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
+  *c = (cliff){ x, world_height(x, z), z, { 0 }, sx, sy, sz, { 1, 1, 1 }, pc + (CLIFF_SAND[rg] ? 3 : 0), rg, 1, 0 };
+  qmul(qt, qy, c->q);
+  cliff near = *c;
+  float sf = rock_seat(c, 3), sn = rock_seat(&near, 2);
+  if (sf <= bury * sy && sf <= sn + 0.2f * sy) return true;
+  if (sn > bury * sy) return false;
+  *c = near, c->far = 0;
+  return true;
+}
+static void rock_tint(cliff *c, int ix, int iz) {
+  float b = 0.84f + 0.28f * hash01(ix, iz, 1221), w = (hash01(ix, iz, 1222) - 0.5f) * 0.08f;
+  for (int i = 0; i < 3; i++) c->col[i] = CLIFF_TINT[c->rg][i] * b * (1 + (i == 0 ? w : i == 2 ? -w : 0));
+}
 static void place_cliffs(void) {
-  ncl = 0;
+  ncl = nlg = 0;
+  const char *fb = getenv("ADV_FLOAT_BUG");
+  /* the faces: a rock every 2.7 m or so over ground steeper than 35 degrees */
+  const float FSTEP = 2.7f;
+  int n_steep = 0, n_clear = 0, n_seat = 0, n_walk = 0;
+  for (float gz = 6; gz < WORLD_N - 6; gz += FSTEP)
+    for (float gx = 6; gx < WORLD_N - 6; gx += FSTEP) {
+      int ix = (int)(gx * 3), iz = (int)(gz * 3);
+      float x = gx + (hash01(ix, iz, 1301) - 0.5f) * FSTEP * 0.9f, z = gz + (hash01(ix, iz, 1302) - 0.5f) * FSTEP * 0.9f;
+      if (ncl >= MAXCLIFF - 2 || tslope(x, z) < 0.65f || hash01(ix, iz, 1303) > 0.9f) continue;
+      n_steep++;
+      int rg = world_region_at(x, z);
+      float s = hash01(ix, iz, 1304) < 0.12f ? 5 + 2.5f * hash01(ix, iz, 1305) : 2.2f + 2.6f * hash01(ix, iz, 1305);
+      float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1306)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1307)), sy = s * (0.8f + 0.4f * hash01(ix, iz, 1308));
+      float r = fmaxf(0.8f * sx, 0.75f * sz);
+      if (!route_clear(x, z, 1.0f) || !face_clear(x, z, r)) { n_clear++; continue; }
+      cliff c;
+      if (!rock_make(&c, rg, (int)(hash01(ix, iz, 1309) * 3) % 3, x, z, hash01(ix, iz, 1310) * CW_TAU, 0.8f + 0.2f * hash01(ix, iz, 1311), sx, sy, sz, 0.6f)) { n_seat++; continue; }
+      if (rock_over_walkable(&c)) { n_walk++; continue; }
+      c.kind = 1;
+      rock_tint(&c, ix, iz);
+      CL[ncl++] = c;
+      /* a plant on a ledge: the rock's top facing up enough to hold soil */
+      float up[3], top[3];
+      qrot(c.q, (float[3]){ 0, 1, 0 }, up);
+      if (up[1] > 0.72f && hash01(ix, iz, 1312) < 0.4f && nlg < MAXLEDGE) {
+        rock_pt(&c, 0, CLIFF_TOP[c.piece % 3] * 0.88f, 0, top);
+        int kind = LEDGE_PLANT[rg][hash01(ix, iz, 1313) < 0.6f ? 0 : 1];
+        LG[nlg++] = (ledge){ top[0], top[1], top[2], hash01(ix, iz, 1314) * CW_TAU, LP_SCALE[kind] * (0.7f + 0.6f * hash01(ix, iz, 1315)), kind, rg, ncl - 1 };
+      }
+    }
+  int nface = ncl;
+  cw_info("emberthrone: face candidates %d: %d not clear, %d too deep to seat, %d over walkable ground", n_steep, n_clear, n_seat, n_walk);
+  /* the talus: where the land rises steeper than 45 degrees within a few metres uphill, rocks along the foot */
   const float STEP = 3.2f;
   for (float gz = 8; gz < WORLD_N - 8; gz += STEP)
     for (float gx = 8; gx < WORLD_N - 8; gx += STEP) {
       int ix = (int)gx, iz = (int)gz;
       float x = gx + (hash01(ix, iz, 1201) - 0.5f) * STEP * 0.8f, z = gz + (hash01(ix, iz, 1202) - 0.5f) * STEP * 0.8f;
+      if (ncl >= MAXCLIFF - 2) continue;
       int rg = world_region_at(x, z);
-      if (!CLIFFS_IN[rg] || ncl >= MAXCLIFF - 2) continue;
       float s0 = land_slope(x, z);
       if (s0 < 0.25f || s0 > 0.75f) continue;
-      /* the foot of a face: steeper than 45 degrees within 5 m uphill */
       float gx2 = land(x + 1, z, NULL, NULL) - land(x - 1, z, NULL, NULL), gz2 = land(x, z + 1, NULL, NULL) - land(x, z - 1, NULL, NULL), gl = sqrtf(gx2 * gx2 + gz2 * gz2) + 1e-6f;
       float up = 0;
       for (int k = 2; k <= 6; k += 2) up = fmaxf(up, land_slope(x + gx2 / gl * (float)k, z + gz2 / gl * (float)k));
@@ -2122,83 +2390,109 @@ static void place_cliffs(void) {
       int piece = (int)(hash01(ix, iz, 1203) * 3) % 3;
       float s = 1.6f + 3.2f * hash01(ix, iz, 1204);
       float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1205)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1206)), sy = s * (0.7f + 0.5f * hash01(ix, iz, 1207));
-      float r = fmaxf(CLIFF_HALF[piece][0] * sx, CLIFF_HALF[piece][1] * sz), lo = land(x, z, NULL, NULL);
-      for (int k = 0; k < 8; k++) lo = fminf(lo, land(x + cw_cos((float)k / 8 * CW_TAU) * r * 1.05f, z + cw_sin((float)k / 8 * CW_TAU) * r * 1.05f, NULL, NULL));
+      float r = fmaxf(CLIFF_HALF[piece][0] * sx, CLIFF_HALF[piece][1] * sz);
       if (!route_clear(x, z, r + 3) || !clear_of_things(x, z)) continue;
-      float yaw = hash01(ix, iz, 1208) * CW_TAU;
-      CL[ncl++] = (cliff){ x, lo - 0.35f * sy, z, yaw, sx, sy, sz, piece, rg, -1 };
+      cliff c;
+      if (!rock_make(&c, rg, piece, x, z, hash01(ix, iz, 1208) * CW_TAU, 0.15f, sx, sy, sz, 0.6f)) continue;
+      if (c.y > world_height(x, z) - 0.3f * sy) c.y = world_height(x, z) - 0.3f * sy; /* (sunk a third at least: shed, not set down) */
+      rock_tint(&c, ix, iz);
+      CL[ncl++] = c;
     }
-  /* the grounding check's second control: one rock lifted half a metre clear of the ground under it */
-  const char *fb = getenv("ADV_FLOAT_BUG");
-  if (fb && !strcmp(fb, "cliff") && ncl) CL[0].y += 0.35f * CL[0].sy + 0.5f;
+  /* the grounding check's controls: one rock lifted half a metre clear (cliff), one seated by the height lookup at its
+   * middle only, as the first cliffs were (cliff-lookup: it floats where a coarser level draws the land lower) */
+  if (fb && !strcmp(fb, "cliff") && ncl) CL[0].y += rock_base_gap(&CL[0], CL[0].far ? 3 : 2) + 0.55f;
+  if (fb && !strcmp(fb, "cliff-lookup"))
+    for (int i = 0; i < nface; i++)
+      if (CL[i].far) {
+        float lo = 1e30f, p[3];
+        for (int k = 0; k < 8; k++) { rock_pt(&CL[i], 0.95f * cw_cos((float)k / 8 * CW_TAU), 0.18f, 0.95f * cw_sin((float)k / 8 * CW_TAU), p); lo = fminf(lo, world_height(p[0], p[2]) - p[1]); }
+        CL[i].y += lo - 0.05f; /* (each far rock's rim on the true land: sunk only as far as the lookup says) */
+      }
+  int nfar = 0;
+  for (int i = 0; i < ncl; i++) nfar += CL[i].far;
+  cw_info("emberthrone: %d face rocks, %d talus (%d of all seated for the far levels), %d ledge plants", nface, ncl - nface, nfar, nlg);
 }
 int world_cliff_count(void) { return ncl; }
+static void cliffs_drop(void) { for (int c = 0; c < ncb; c++) cw_node_free(CB[c].node), CB[c].node = (cw_node){ 0 }; ncb = 0; }
+/* the rocks' and plants' tiles */
+static int cliff_key(const void *a, const void *b) {
+  const cliff *p = a, *q = b;
+  int kp = ((p->rg * NPIECE + p->piece) * 2 + p->far) * 256 + (int)(p->z / 64) * 16 + (int)(p->x / 64);
+  int kq = ((q->rg * NPIECE + q->piece) * 2 + q->far) * 256 + (int)(q->z / 64) * 16 + (int)(q->x / 64);
+  return kp - kq;
+}
+static int ledge_key(const void *a, const void *b) {
+  const ledge *p = a, *q = b;
+  int kp = (p->rg * LP_COUNT + p->kind) * 256 + (int)(p->z / 64) * 16 + (int)(p->x / 64);
+  int kq = (q->rg * LP_COUNT + q->kind) * 256 + (int)(q->z / 64) * 16 + (int)(q->x / 64);
+  return kp - kq;
+}
 static void build_cliffs(void) {
   place_cliffs();
-  static cliff SORTED[MAXCLIFF];
-  const int NT = WORLD_N / 64 + 1;
-  int k = 0;
+  /* the plants keep their rock by position (the sort below moves both) */
+  static float ROCK_OF[MAXLEDGE][3];
+  for (int i = 0; i < nlg; i++) ROCK_OF[i][0] = CL[LG[i].rock].x, ROCK_OF[i][1] = CL[LG[i].rock].y, ROCK_OF[i][2] = CL[LG[i].rock].z;
+  qsort(CL, (size_t)ncl, sizeof(cliff), cliff_key);
+  for (int i = 0; i < nlg; i++)
+    for (int j = 0; j < ncl; j++)
+      if (CL[j].x == ROCK_OF[i][0] && CL[j].y == ROCK_OF[i][1] && CL[j].z == ROCK_OF[i][2]) { LG[i].rock = j; break; }
+  qsort(LG, (size_t)nlg, sizeof(ledge), ledge_key);
   ncb = 0;
-  for (int rg = 0; rg < RG_COUNT; rg++)
-    for (int pc = 0; pc < 3; pc++)
-      for (int tz = 0; tz < NT; tz++)
-        for (int tx = 0; tx < NT; tx++) {
-          int first = k;
-          float cx = 0, cz = 0;
-          for (int i = 0; i < ncl; i++)
-            if (CL[i].rg == rg && CL[i].piece == pc && (int)(CL[i].x / 64) == tx && (int)(CL[i].z / 64) == tz) SORTED[k++] = CL[i], cx += CL[i].x, cz += CL[i].z;
-          if (k > first && ncb < MAXCB) {
-            int n = k - first;
-            cx /= (float)n, cz /= (float)n;
-            float r = 0;
-            for (int i = first; i < k; i++) r = fmaxf(r, sqrtf(dist2(SORTED[i].x, SORTED[i].z, cx, cz)) + SORTED[i].sx);
-            CB[ncb++] = (cbatch){ pc, rg, first, n, cx, cz, r, { 0 }, true };
-          }
+  for (int pass = 0; pass < 2; pass++) {
+    int n = pass ? nlg : ncl;
+    for (int i = 0; i < n;) {
+      int j = i + 1;
+      while (j < n && (pass ? ledge_key(&LG[i], &LG[j]) : cliff_key(&CL[i], &CL[j])) == 0) j++;
+      if (ncb >= MAXCB) break;
+      cbatch *c = &CB[ncb];
+      *c = (cbatch){ pass ? LP_COUNT * 0 + 100 + LG[i].kind : CL[i].piece, pass ? LG[i].rg : CL[i].rg, i, j - i, pass ? 0 : CL[i].far, 0, 0, 0, { 0 }, true };
+      for (int k = i; k < j; k++) c->cx += pass ? LG[k].x : CL[k].x, c->cz += pass ? LG[k].z : CL[k].z;
+      c->cx /= (float)c->n, c->cz /= (float)c->n;
+      for (int k = i; k < j; k++) c->r = fmaxf(c->r, sqrtf(dist2(pass ? LG[k].x : CL[k].x, pass ? LG[k].z : CL[k].z, c->cx, c->cz)) + (pass ? 2 : fmaxf(CL[k].sx, CL[k].sz)));
+      static const char *const FILE_OF[NPIECE] = { "cliff_a", "cliff_b", "cliff_c", "crag_a", "crag_b", "crag_c" };
+      t3_object *o = prop_obj(pass ? LP_FILE[LG[i].kind] : "cliffs");
+      t3_mesh *src = first_mesh(pass || !o ? o : t3_object_get_by_name(o, FILE_OF[CL[i].piece]));
+      if (!src) { if (o) t3_release(o); i = j; continue; }
+      t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], c->n);
+      im->mesh.base.cast_shadow = !pass, im->mesh.base.receive_shadow = true;
+      for (int k = 0; k < c->n; k++) {
+        t3_mat4 m;
+        if (pass) {
+          const ledge *q = &LG[i + k];
+          t3_mat4_compose(&m, (t3_vec3){ q->x, q->y, q->z }, (t3_quat){ 0, cw_sin(q->yaw * 0.5f), 0, cw_cos(q->yaw * 0.5f) }, (t3_vec3){ q->s, q->s, q->s });
+        } else {
+          const cliff *q = &CL[i + k];
+          t3_mat4_compose(&m, (t3_vec3){ q->x, q->y, q->z }, (t3_quat){ q->q[0], q->q[1], q->q[2], q->q[3] }, (t3_vec3){ q->sx, q->sy, q->sz });
+          t3_instanced_mesh_set_color_at(im, k, (t3_color){ q->col[0], q->col[1], q->col[2] });
         }
-  /* (the stacked rocks' parents moved with the sort: kept by position for the grounding check below) */
-  for (int i = 0; i < k; i++) {
-    SORTED[i].on = -1;
-    for (int j = 0; j < k && SORTED[i].y > land(SORTED[i].x, SORTED[i].z, NULL, NULL); j++)
-      if (j != i && dist2(SORTED[j].x, SORTED[j].z, SORTED[i].x, SORTED[i].z) < SORTED[j].sx * SORTED[j].sx && SORTED[j].y < SORTED[i].y) SORTED[i].on = j;
-  }
-  memcpy(CL, SORTED, sizeof(cliff) * (size_t)k);
-  static const char *const FILE_OF[3] = { "cliff_a", "cliff_b", "cliff_c" };
-  for (int b = 0; b < ncb; b++) {
-    cbatch *c = &CB[b];
-    t3_object *o = prop_obj(FILE_OF[c->piece]);
-    t3_mesh *src = first_mesh(o);
-    if (!src) { if (o) t3_release(o); continue; }
-    t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], c->n);
-    im->mesh.base.cast_shadow = true, im->mesh.base.receive_shadow = true;
-    for (int i = 0; i < c->n; i++) {
-      const cliff *q = &CL[c->first + i];
-      t3_mat4 m;
-      t3_mat4_compose(&m, (t3_vec3){ q->x, q->y, q->z }, (t3_quat){ 0, cw_sin(q->yaw * 0.5f), 0, cw_cos(q->yaw * 0.5f) }, (t3_vec3){ q->sx, q->sy, q->sz });
-      t3_instanced_mesh_set_matrix_at(im, i, &m);
+        t3_instanced_mesh_set_matrix_at(im, k, &m);
+      }
+      char nm[32];
+      snprintf(nm, sizeof nm, "%s%d_%d_%d", pass ? "Ledge" : "Cliff", c->rg, pass ? LG[i].kind : CL[i].piece, ncb);
+      c->node = cw_node_new("MeshInstance3D", nm);
+      cw_node_add_child(W_region_node[c->rg], c->node);
+      cw_mesh3d_set_procedural(c->node, &im->mesh);
+      t3_release(im), t3_release(o);
+      ncb++;
+      i = j;
     }
-    char nm[32];
-    snprintf(nm, sizeof nm, "Cliff%d_%d_%d", c->rg, c->piece, b);
-    c->node = cw_node_new("MeshInstance3D", nm);
-    cw_node_add_child(W_region_node[c->rg], c->node);
-    cw_mesh3d_set_procedural(c->node, &im->mesh);
-    t3_release(im), t3_release(o);
   }
-  cw_info("emberthrone: %d cliff rocks in %d tiles", ncl, ncb);
+  cw_info("emberthrone: %d cliff rocks and %d ledge plants in %d tiles", ncl, nlg, ncb);
 }
-/* the cliffs' grounding: each rock's base under the lowest ground of its footprint, or (a stacked one) inside the rock
- * it sits on; returns how many fail, the worst gap in *worst */
+/* the cliffs' grounding: each rock's base under the land as every level that can draw it at its class's distance draws
+ * it, each ledge plant's root inside its rock under the rock's top; returns how many fail, the worst gap in *worst */
 int world_cliff_check(float *worst) {
   int bad = 0;
   for (int i = 0; i < ncl; i++) {
-    const cliff *c = &CL[i];
-    float r = fmaxf(CLIFF_HALF[c->piece][0] * c->sx, CLIFF_HALF[c->piece][1] * c->sz) * 1.05f, gap;
-    if (c->on >= 0) gap = c->y - (CL[c->on].y + CL[c->on].sy * 0.85f);
-    else {
-      float lo = world_height(c->x, c->z);
-      for (int k = 0; k < 8; k++) lo = fminf(lo, world_height(c->x + cw_cos((float)k / 8 * CW_TAU) * r, c->z + cw_sin((float)k / 8 * CW_TAU) * r));
-      gap = c->y - lo;
-    }
-    if (gap > 0.03f) { bad++; cw_warn("emberthrone: cliff rock %d floats %.3f m at (%.1f, %.1f)", i, gap, c->x, c->z); }
+    float gap = rock_base_gap(&CL[i], CL[i].far ? 3 : 2);
+    if (gap > 0.03f) { bad++; cw_warn("emberthrone: cliff rock %d (%s) floats %.3f m at (%.1f, %.1f)", i, CL[i].far ? "far" : "near", gap, CL[i].x, CL[i].z); }
+    if (gap > *worst) *worst = gap;
+  }
+  for (int i = 0; i < nlg; i++) {
+    float top[3];
+    rock_pt(&CL[LG[i].rock], 0, CLIFF_TOP[CL[LG[i].rock].piece % 3] * 0.88f, 0, top);
+    float gap = fabsf(LG[i].y - top[1]) + sqrtf(dist2(LG[i].x, LG[i].z, top[0], top[2]));
+    if (gap > 0.03f) { bad++; cw_warn("emberthrone: ledge plant %d is %.3f m off its rock at (%.1f, %.1f)", i, gap, LG[i].x, LG[i].z); }
     if (gap > *worst) *worst = gap;
   }
   return bad;
@@ -2253,16 +2547,20 @@ static void build_ranges(cw_node world) {
   }
 }
 
-/* ── the foliage's density maps: the meadow's tall grass and flowers along the paths' edges, its bushes, ferns and
- * flowers out in the sward, nothing on a path, a stair, a building, an object or the bot's way. Grey PNGs a metre a
+/* ── the foliage's density maps: tall grass and flowers along the paths' edges, bushes, ferns and flowers out in the
+ * sward (the hollow, the canyon, the marsh's dry humps, the spire's downs and the glowcap wood: each layer grows only on
+ * the ground layers it names, so the canyon's sand takes the grass and bushes and the wood's moss the ferns), reeds
+ * along the marsh's water line, nothing on a path, a stair, a building, an object or the bot's way. Grey PNGs a metre a
  * texel over the whole terrain, written to the project layer once the world is built; the scene's foliage layers name
  * them (assets/scenes/main.cwscene) and fill when they appear. */
 #define EDGE_MAP_PATH "world/foliage_edge.png"
 #define FIELD_MAP_PATH "world/foliage_field.png"
-static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true };
+#define REEDS_MAP_PATH "world/foliage_reeds.png"
+#define MARSH_WATER 8.3f /* the marsh water's surface (assets/scenes/main.cwscene) */
+static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true, [RG_MARSH] = true, [RG_SPIRE] = true, [RG_WOOD] = true };
 static void foliage_maps(void) {
   enum { R = WORLD_N };
-  uint8_t *edge = calloc((size_t)R * (R + 1), 1), *field = calloc((size_t)R * (R + 1), 1);
+  uint8_t *edge = calloc((size_t)R * (R + 1), 1), *field = calloc((size_t)R * (R + 1), 1), *reeds = calloc((size_t)R * (R + 1), 1);
   for (int j = 0; j < R; j++)
     for (int i = 0; i < R; i++) {
       float x = (float)i + 0.5f, z = (float)j + 0.5f;
@@ -2289,13 +2587,19 @@ static void foliage_maps(void) {
         clear = qx * qx + qz * qz >= 1.5f * 1.5f;
       }
       if (!clear || land_slope(x, z) > 0.6f) continue;
+      if (rg == RG_MARSH) { /* reeds in a band from the shallows to just over the water line; the rest only on the dry humps */
+        float h = land(x, z, NULL, NULL), w = h - MARSH_WATER;
+        if (dp > 0.5f && w > -0.55f && w < 0.45f) reeds[j * (R + 1) + 1 + i] = (uint8_t)(cw_clampf(0.45f + 0.55f * fbm(x / 9, z / 9, 1411, 3), 0, 1) * 255);
+        if (w < 0.12f) continue;
+      }
       float e = dp < 0 ? 0 : dp < 0.6f ? dp / 0.6f : dp < 2.6f ? 1 : dp < 4.5f ? 1 - (dp - 2.6f) / 1.9f : 0; /* a band 0.6 to 2.6 m out from the path's edge */
       float f = cw_clampf((dp - 4) / 6, 0, 1) * (0.35f + 0.65f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */
       edge[j * (R + 1) + 1 + i] = (uint8_t)(e * 255), field[j * (R + 1) + 1 + i] = (uint8_t)(f * 255);
     }
   density_map_write("World/Terrain/PathGrass", EDGE_MAP_PATH, edge, R);
   density_map_write("World/Terrain/Bushes", FIELD_MAP_PATH, field, R);
-  free(edge), free(field);
+  density_map_write("World/Terrain/Reeds", REEDS_MAP_PATH, reeds, R);
+  free(edge), free(field), free(reeds);
   cw_terrain_scatter_invalidate(W_terrain);
 }
 

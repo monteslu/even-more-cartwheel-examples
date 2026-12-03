@@ -147,6 +147,7 @@ class Out {
     if (p.img) m.pbrMetallicRoughness.baseColorTexture = { index: this.tex(p.img, o.size ?? 1024, o.grade) };
     if (o.color) m.pbrMetallicRoughness.baseColorFactor = [...o.color, 1];
     if (p.nimg && o.normals !== false) m.normalTexture = { index: this.tex(p.nimg, o.nsize ?? 512) };
+    if (o.emissive && m.pbrMetallicRoughness.baseColorTexture) m.emissiveFactor = o.emissive, m.emissiveTexture = { index: m.pbrMetallicRoughness.baseColorTexture.index };
     if (p.mat.alphaMode === 'MASK' && o.mask !== false) m.alphaMode = 'MASK', m.alphaCutoff = o.cutoff ?? p.mat.alphaCutoff ?? 0.5;
     if (p.mat.doubleSided && o.mask !== false) m.doubleSided = true;
     this.json.materials.push(m);
@@ -209,6 +210,67 @@ function rockFit(name, src, lo, hi, stand, dir = NATURE, opt = { size: 1024, rou
   o.node(name, ps.map((p) => ({ p, mat: o.material(p, opt) })));
   o.write(join(MOD, `${name}.glb`));
 }
+/** the village kit's building pieces (village.glb: wall, window, roof, gable), each its parts with their own materials
+ * (brick, plaster, the beam's wood, the roof tiles), the normal maps the +Y set */
+function village() {
+  const o = new Out();
+  for (const [name, src] of [['wall', 'Wall_UnevenBrick_Straight'], ['window', 'Wall_UnevenBrick_Window_Wide_Round'], ['roof', 'Roof_RoundTiles_6x8'], ['gable', 'Roof_Front_Brick6']]) {
+    const ps = prims(src, VILLAGE);
+    for (const p of ps) if (p.nimg) { const g = join(VN, p.nimg.split('/').pop()); if (existsSync(g)) p.nimg = g; }
+    o.node(name, ps.map((p) => ({ p, mat: o.material(p, { size: 1024, nsize: 512, rough: 0.85 }) })));
+  }
+  o.write(join(MOD, 'village.glb'));
+}
+/** the glowcap wood's giant mushroom (flora_glowcap.glb): the kit's common mushroom grown to the old species' size (its cap
+ * 2.1 m round, 4.95 m tall), cut into the Trunk (the stem, under the cap's rim) and the Crown (the cap) the game sways;
+ * the cap glowing softly in its own painted violet (an emissive map: the colour map, a steady glow, never flickering) */
+function glowcap() {
+  const ps = prims('Mushroom_Common'), b = bounds(ps), cx = (b.lo[0] + b.hi[0]) / 2, cz = (b.lo[2] + b.hi[2]) / 2;
+  let maxR = 0;
+  for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) maxR = Math.max(maxR, Math.hypot(p.pos[i] - cx, p.pos[i + 2] - cz));
+  let ycap = 1e9;
+  for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) if (Math.hypot(p.pos[i] - cx, p.pos[i + 2] - cz) > 0.6 * maxR) ycap = Math.min(ycap, p.pos[i + 1]);
+  // the stem drawn up to 3.4 m (the old species' cap height, where its crown box sits) and the cap over it to 4.95 m
+  const kx = 2.1 / maxR, y0 = ycap - b.lo[1], H = b.hi[1] - b.lo[1], ks = 3.4 / y0, kc = 1.55 / (H - y0);
+  xform(ps, (p, n) => { const y = p[1] - b.lo[1], ky = y < y0 ? ks : kc; return [[(p[0] - cx) * kx, y < y0 ? y * ks : 3.4 + (y - y0) * kc, (p[2] - cz) * kx], [n[0] / kx, n[1] / ky, n[2] / kx]]; });
+  const yc = 3.4;
+  const split = (p, cap) => {
+    const idx = [];
+    for (let t = 0; t < p.idx.length; t += 3) {
+      const y = (p.pos[p.idx[t] * 3 + 1] + p.pos[p.idx[t + 1] * 3 + 1] + p.pos[p.idx[t + 2] * 3 + 1]) / 3;
+      if ((y >= yc - 0.05) === cap) idx.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]);
+    }
+    return { ...p, idx };
+  };
+  const o = new Out();
+  o.node('Trunk', ps.map((p) => ({ p: split(p, false), mat: o.material(p, { size: 512, rough: 0.8 }) })));
+  o.node('Crown', ps.map((p) => ({ p: split(p, true), mat: o.material(p, { size: 512, rough: 0.6, emissive: [0.32, 0.22, 0.42] }) })));
+  o.write(join(MOD, 'flora_glowcap.glb'));
+  console.log(`glowcap: cap from ${yc.toFixed(2)} m`);
+}
+/** a held weapon from the props kit, as the game hangs its weapons on the hand: the grip at the origin, along +z to its
+ * head, the head's broad side across y; `len` metres long from `bottom` (the haft's end below the fist) */
+function weaponFit(name, src, len, bottom) {
+  const ps = prims(src, PROPS), b = bounds(ps), ext = [0, 1, 2].map((c) => b.hi[c] - b.lo[c]);
+  const ax = ext.indexOf(Math.max(...ext)), others = [0, 1, 2].filter((c) => c !== ax);
+  // the head is the wider end (the lateral spread of the last fifth of the length at each end)
+  const spread = (lo) => { let m = 0; for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) { const t = (p.pos[i + ax] - b.lo[ax]) / ext[ax]; if (lo ? t < 0.2 : t > 0.8) for (const c of others) m = Math.max(m, Math.abs(p.pos[i + c] - (b.lo[c] + b.hi[c]) / 2)); } return m; };
+  const dir = spread(false) >= spread(true) ? 1 : -1;
+  const [broad, thin] = ext[others[0]] >= ext[others[1]] ? others : [others[1], others[0]];
+  // the haft's line: the middle of the narrow end
+  let n = 0, hb = 0, ht = 0;
+  for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) { const t = (p.pos[i + ax] - b.lo[ax]) / ext[ax]; if (dir > 0 ? t < 0.15 : t > 0.85) hb += p.pos[i + broad], ht += p.pos[i + thin], n++; }
+  hb /= n, ht /= n;
+  const k = len / ext[ax], end = dir > 0 ? b.lo[ax] : b.hi[ax];
+  xform(ps, (p, nn) => [[(p[thin] - ht) * k, (p[broad] - hb) * k, bottom + (p[ax] - end) * dir * k], [nn[thin], nn[broad], nn[ax] * dir]]);
+  // (a turn that mirrors flips the winding: keep it a rotation)
+  const det = (() => { const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; M[0][thin] = 1, M[1][broad] = 1, M[2][ax] = dir; return M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]); })();
+  if (det < 0) xform(ps, (p, nn) => [[-p[0], p[1], p[2]], [-nn[0], nn[1], nn[2]]]);
+  const o = new Out();
+  o.node(name, ps.map((p) => ({ p, mat: o.material(p, { size: 512, nsize: 256, rough: 0.6 }) })));
+  o.write(join(MOD, `${name}.glb`));
+  const c = bounds(ps); console.log(`${name}: ${c.lo.map((v) => v.toFixed(2))} .. ${c.hi.map((v) => v.toFixed(2))}`);
+}
 /** a model as it is, its base on the ground, scaled by k (foliage for the scatter, cliff pieces) */
 function plain(name, src, k, opt = {}) {
   const ps = prims(src);
@@ -218,6 +280,22 @@ function plain(name, src, k, opt = {}) {
   o.node(name, ps.map((p) => ({ p, mat: o.material(p, { size: opt.size ?? 512, rough: opt.rough ?? 0.9, grade: opt.grade?.[p.mat.name] ?? opt.grade?.all, cutoff: opt.cutoff }) })), { colors: opt.colors });
   o.write(join(MOD, `${name}.glb`));
 }
+/** the cliff pieces: six nodes in one glb, the three shapes in the grey and the desert stone */
+function cliffs() {
+  const o = new Out();
+  for (const [set, img, grade] of [['cliff', null, CLIFF_GRADE], ['crag', 'Rocks_Desert_Diffuse.png', CRAG_GRADE]])
+    for (const [k, src, sc] of [['a', 'Rock_Medium_1', 1 / 2.26], ['b', 'Rock_Medium_2', 1 / 1.9], ['c', 'Rock_Medium_3', 1 / 2.32]]) {
+      const ps = prims(src);
+      scaleBase(ps, sc, true);
+      const b = bounds(ps), cx = (b.lo[0] + b.hi[0]) / 2, cz = (b.lo[2] + b.hi[2]) / 2;
+      xform(ps, (p, n) => [[p[0] - cx, p[1], p[2] - cz], n]);
+      if (img) for (const p of ps) p.img = join(NATURE, img);
+      o.node(`${set}_${k}`, ps.map((p) => ({ p, mat: o.material(p, { size: 1024, rough: 0.92, grade }) })));
+    }
+  o.write(join(MOD, 'cliffs.glb'));
+}
+// the desert stone a little darker and less saturated than the kit's: a warm sandstone for the canyon and the keep
+const CRAG_GRADE = { modulate: [84, 52, 100] };
 // the rocks' painted atlas a touch cooler and less green than the kit's, so stone reads as stone next to the grass
 const ROCK_GRADE = { modulate: [122, 70, 98] };
 // the cliffs a little darker and warmer than the boulders: big faces of a sandy grey stone under the grass
@@ -237,12 +315,20 @@ const MODELS = {
   // the boulders in the old props' boxes (rock.glb: -0.74..0.74, 0..1.16, -1.05..1.05; rock_tall stood up: -0.86..0.86, 0..2.6, -1.1..1.1)
   rock: () => rockFit('rock', 'Rock_Medium_2', [-0.74, 0, -1.05], [0.74, 1.16, 1.05], false),
   rock_tall: () => rockFit('rock_tall', 'Rock_Medium_3', [-0.86, 0, -1.1], [0.86, 2.6, 1.1], true),
-  // the cliff pieces: the kit's three rocks at their own shape, a metre unit (world.c scales and stacks them)
-  cliff_a: () => plain('cliff_a', 'Rock_Medium_1', 1 / 2.26, { size: 1024, rough: 0.92, grade: { all: CLIFF_GRADE }, base: true, center: true }),
-  cliff_b: () => plain('cliff_b', 'Rock_Medium_2', 1 / 1.9, { size: 1024, rough: 0.92, grade: { all: CLIFF_GRADE }, base: true, center: true }),
-  cliff_c: () => plain('cliff_c', 'Rock_Medium_3', 1 / 2.32, { size: 1024, rough: 0.92, grade: { all: CLIFF_GRADE }, base: true, center: true }),
+  // the cliff pieces (cliffs.glb): the kit's three rocks at their own shape, a metre unit, in its grey stone (cliff_a..c)
+  // and its desert stone (crag_a..c), one texture each set (world.c leans, scales, tints and heaps them over the faces)
+  cliffs: () => cliffs(),
   // the villages' props (the Fantasy Props and Medieval Village kits) in the old props' boxes, so the bodies world.c
   // gives them (dress: HR, HH) and the grounding hold: barrels, crates, sacks, the cart
+  // the raiders' weapon: the kit's bronze axe in place of the old flat cleaver, the cleaver's length (the game's name stays)
+  // the Pebbles scatter's stone: the kit's round pebble in its painted path-rock grey-brown, darker than the sand and the
+  // paths it lies on (the old pale one read as a hole in the sand), in the old pebble's box (the scatter scales it)
+  pebble: () => rockFit('pebble', 'Pebble_Round_2', [-0.77, -0.25, -0.59], [0.85, 0.55, 0.62], false, NATURE, { size: 256, rough: 0.9, grade: { modulate: [72, 70, 100] } }),
+  // the marsh's reeds (the Reeds scatter and the reed props): the kit's wispy grass grown 1.3 m tall, graded to an olive teal
+  reeds: () => plain('reeds', 'Grass_Wispy_Tall', 0.8, { size: 256, rough: 0.9, cutoff: 0.35, base: true, grade: { all: { modulate: [72, 62, 112] } } }),
+  village: () => village(),
+  flora_glowcap: () => glowcap(),
+  cleaver: () => weaponFit('cleaver', 'Axe_Bronze', 0.82, -0.14),
   barrel: () => rockFit('barrel', 'Barrel', [-0.36, 0, -0.36], [0.36, 0.83, 0.36], false, PROPS, PROP_MAT),
   crate: () => rockFit('crate', 'Crate_Wooden', [-0.4, 0, -0.37], [0.4, 0.61, 0.37], false, PROPS, PROP_MAT),
   sacks: () => rockFit('sacks', 'Bag', [-0.47, 0, -0.32], [0.47, 0.57, 0.32], false, PROPS, { ...PROP_MAT, flat: 0.08 }),

@@ -113,11 +113,18 @@ function sword(m) {
   m.box('steel', [0, 0, 0.55], [0.02, 0.022, 0.82], { uv: 0.3 }); // the fuller ridge
   m.cyl('steel', [0, 0, 1.0], 0.034, 0.1, { axis: 'z', r1: 0.002, n: 4, uv: 0.2 });
 }
-function maul(m) { // the stonebreaker: a long haft and a heavy bronze head
-  m.cyl('wood', [0, 0, 0.3], 0.025, 1.1, { axis: 'z', n: 10, uv: 0.4 });
-  m.cyl('leather', [0, 0, -0.05], 0.03, 0.28, { axis: 'z', n: 10, uv: 0.3 });
-  m.box('bronze', [0, 0, 0.88], [0.4, 0.2, 0.22], { uv: 0.3 });
-  for (const sx of [-1, 1]) m.box('iron', [sx * 0.21, 0, 0.88], [0.04, 0.24, 0.26], { uv: 0.3 });
+function maul(m) { // the stonebreaker: a long haft and a heavy forged head, an eight-sided iron drum with chamfered faces, bronze bands and a socket
+  m.cyl('wood', [0, 0, 0.33], 0.026, 1.16, { axis: 'z', n: 10, uv: 0.4 });
+  m.cyl('leather', [0, 0, -0.05], 0.031, 0.3, { axis: 'z', n: 10, uv: 0.3 });
+  m.cyl('iron', [0, 0, -0.21], 0.036, 0.03, { axis: 'z', n: 10, uv: 0.2 }); // the pommel ring
+  m.cyl('iron', [0, 0, 0.88], 0.105, 0.3, { axis: 'x', n: 8, uv: 0.3 }); // the drum
+  for (const sx of [-1, 1]) {
+    m.cyl('iron', [sx * 0.175, 0, 0.88], sx > 0 ? 0.105 : 0.08, 0.05, { axis: 'x', n: 8, uv: 0.3, r1: sx > 0 ? 0.08 : 0.105 }); // the chamfer to each striking face
+    m.cyl('bronze', [sx * 0.1, 0, 0.88], 0.113, 0.035, { axis: 'x', n: 8, uv: 0.2 }); // the bands
+    m.cyl('steel', [sx * 0.203, 0, 0.88], 0.074, 0.008, { axis: 'x', n: 8, uv: 0.2 }); // the worn bright striking face
+  }
+  m.cyl('bronze', [0, 0, 0.765], 0.042, 0.07, { axis: 'z', n: 10, uv: 0.2, r1: 0.05 }); // the socket under the head
+  m.cyl('bronze', [0, 0, 0.995], 0.03, 0.04, { axis: 'z', n: 8, uv: 0.2, r1: 0.012 }); // the haft's cap through the top
 }
 function cleaver(m) {
   m.cyl('wood', [0, 0, 0.05], 0.02, 0.28, { axis: 'z', n: 8, uv: 0.3 });
@@ -229,9 +236,9 @@ if (want('textures')) {
   for (const [n, f] of Object.entries(SETS)) { const [t, s] = f(); writeSet(TEX, n, t, s); console.log('set', n); }
 }
 if (want('props')) {
-  for (const [n, f] of [['sword', sword], ['maul', maul], ['cleaver', cleaver], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
+  for (const [n, f] of [['sword', sword], ['maul', maul], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
     ['chest', chest], ['chest_lid', chestLid], ['shrine', shrine], ['crystal', crystal], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
-    ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['reeds', grassTuft], ['cart', cart], ['lantern_post', lanternPost]]) writeProp(n, f);
+    ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['lantern_post', lanternPost]]) writeProp(n, f);
   { const m0 = new Mesher(); }
   writeProp('key_sun', (m) => key(m, 'gold')());
   writeProp('key_moon', (m) => key(m, 'glow_violet')());
@@ -332,7 +339,7 @@ const STYLIZED_SPECIES = ['oak', 'birch', 'aspen', 'willow', 'pine', 'fir', 'win
 if (want('flora')) {
   leafTexture(LEAF_PNG);
   for (const [n, sp] of Object.entries(SPECIES)) if (!STYLIZED_SPECIES.includes(n)) writeSpecies(n, sp);
-  glowcap();
+  // (the glowcap is the kit's mushroom now: tools/make-stylized.mjs)
 }
 
 // ── the sky's clouds: a tileable sheet of painted cumulus (alpha the cloud), drawn on a dome round the camera: each

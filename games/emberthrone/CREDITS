@@ -46,16 +46,21 @@ World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the v
                 https://quaternius.com
                 https://creativecommons.org/publicdomain/zero/1.0/
               The files used: CommonTree_1 and _3 (the oaks and birches), Rock_Medium_1 to _3 (the boulders, the
-              standing rocks and the cliffs), Bush_Common, Bush_Common_Flowers, Fern_1, Flower_3_Group, Flower_4_Group,
-              Grass_Common_Tall, Grass_Wispy_Tall and Plant_1_Big (the foliage), Barrel, Crate_Wooden, Bag and Prop_Wagon
-              (the villages' barrels, crates, sacks and cart), and the village kit's painted tiling sets UnevenBrick,
+              standing rocks and the cliffs, in its grey and its desert stone), Mushroom_Common (the glowcap wood's giant
+              mushrooms), Pebble_Round_2 (the paths' pebbles), Bush_Common, Bush_Common_Flowers, Fern_1, Flower_3_Group, Flower_4_Group,
+              Grass_Common_Tall, Grass_Wispy_Tall and Plant_1_Big (the foliage, the
+              ledges' plants and the marsh's reeds), Barrel, Crate_Wooden, Bag and Prop_Wagon
+              (the villages' barrels, crates, sacks and cart), Axe_Bronze (the raiders' axe), Wall_UnevenBrick_Straight,
+              Wall_UnevenBrick_Window_Wide_Round, Roof_RoundTiles_6x8 and Roof_Front_Brick6 (the houses' and the spire's walls,
+              roofs and gables), and the village kit's painted tiling sets UnevenBrick,
               RedBrick, Brick, RockTrim, WoodTrim and RoundTiles (the buildings' stone, the keep's brick, the temple's
               ashlar, flagstones, planks and roof tiles). CC0 asks for nothing; the credit is given anyway.
   changes     tools/make-stylized.mjs: each model re-packed as a self-contained glb (its textures resized, the leaves and
               rocks graded to one palette), the trees split into the trunk and crown the game sways, the boulders and
               the village props fitted to the boxes of the props they replaced (so their bodies are unchanged), the cliff
-              pieces scaled to a metre; the tiling sets resized, a band cut from the trim sheets, the roughness packed
-              into the game's occlusion-roughness maps. world.c stacks the cliff pieces on the steep ground; the scene
+              pieces scaled to a metre, the mushroom cut into a stem and a glowing cap, the axe hung on the hand; the tiling sets resized, a band cut from the trim sheets, the roughness packed
+              into the game's occlusion-roughness maps. world.c heaps the cliff pieces over the steep ground and fits the
+              building pieces to the houses' wall boxes; the scene
               scatters the foliage over the terrain.
 
 Voices: every line spoken by Kokoro-82M v1.0 (hexgrad, Apache-2.0) in its ONNX build (onnx-community/Kokoro-82M-v1.0-ONNX,
