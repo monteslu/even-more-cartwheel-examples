@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.77.6
+
+- **Erosion** runs faster: each sand grain's glint reads its place in its cell and the lean of its facet from a
+  texture of random bytes made once (1024 by 1024, 4 MB) instead of hashing them at every pixel, and the facet's glint
+  is worked out from the bump and the lean without building the facet. The grains that glint are a different random
+  set, as many and as bright (the sparkles in a frame counted before and after agree within half a percent). GPU time
+  a frame at 1920x1080 (p95) fell by about 0.2 ms on the slower test GPU on GL and about 0.1 ms on the Steam Machine
+  GL.
+
 ## 0.77.5
 
 - **Erosion** runs faster: the sand's hummocks (two noise fields of where a point lies on the sand, .03 m and .008 m

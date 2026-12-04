@@ -17,7 +17,9 @@ export const params = {
   hump: { texture: true, wrap: 'clamp', filter: 'linear' },  // the hummocks' gradient over x and z (src/sandnoise.c), on the noise's grid
   noiseAt: 'vec4',  // where it lies: its corner (x, z), then its texels a metre over its width and height
   lod: 'vec4',      // x: how many times coarser than the pixel the sand is worked out (1; the ball's reflection a few times: src/world.c)
+  dice: { texture: true, wrap: 'repeat', filter: 'nearest' },  // DICE x DICE texels of random bytes (src/world.c): a grain's own dice
 };
+const DICE = 1024;
 
 const TAU = Math.PI * 2;
 const PRINT_CELL = .42, GRAIN = .0003;
@@ -31,9 +33,9 @@ export function surface({ TSL, p: P, base, caster }) {
   if (caster) return {};
   const {
     float, vec2, vec3, vec4, abs, atan, cos, sin, cross, dFdx, dFdy, dot, exp, exp2, floor, fract, fwidth, log2, mix, mx_noise_float, mx_noise_vec3,
-    normalize, smoothstep, step, texture, cameraViewMatrix, normalWorldGeometry, positionWorld, uv, vertexColor,
+    normalize, inverseSqrt, smoothstep, step, texture, cameraViewMatrix, normalWorldGeometry, positionWorld, uv, vertexColor,
   } = TSL;
-  const where = whereOf(TSL), { hash2, hash22, hash42 } = hashes(TSL);
+  const where = whereOf(TSL), { hash2, hash22 } = hashes(TSL);
   const prints = (xz, angle, offset) => {
     const ca = Math.cos(angle), sa = Math.sin(angle);
     const gg = vec2(xz.x.mul(ca).sub(xz.y.mul(sa)), xz.x.mul(sa).add(xz.y.mul(ca))).div(PRINT_CELL).add(offset);
@@ -112,21 +114,25 @@ export function surface({ TSL, p: P, base, caster }) {
   // the glitter
   const lod = log2(side.div(GLITTER.perPixel).max(GLITTER.smallest)), lvl = floor(lod), between = fract(lod);
   const reach = vec2(ex.x.abs().add(ey.x.abs()), ex.y.abs().add(ey.y.abs())).mul(.5), corner = xz.sub(reach).toVar();
-  const perArea = float(1).div(area).toVar();
+  const halfArea = area.abs().mul(.5).toVar();
   const towardsCrack = normalize(cameraPosition.sub(p).normalize().add(vec3(0, 1, 0))).toVar();
+  // (a grain's facet is the bump tilted by its dice, b + o with o = (dx, 0, dz): its glint is the cosine of it to the
+  // crack's half vector, (b.t + o.t) / |b + o|, and |b + o|^2 = 1 + 2 o.b + o.o, b being of unit length)
+  const bt = dot(bumped, towardsCrack).toVar(), bxz = vec2(bumped.x, bumped.z).toVar(), txz = vec2(towardsCrack.x, towardsCrack.z).toVar();
   const glitter = (o, count) => {
-    const l = lvl.add(o), size = exp2(l), base = floor(corner.div(size)).toVar(), salt = vec2(l.mul(17.3), l.mul(7.9));
+    // (each level its own dice: the table read from another place a level)
+    const l = lvl.add(o), size = exp2(l), base = floor(corner.div(size)).toVar(), salt = vec2(l.mul(173), l.mul(79)).add(.5);
     // (a grain whose glint point lies outside the pixel's footprint adds nothing, and the footprint lies within
     // xz +- reach: only the cells up to the one holding xz + reach are worked out, the same sum for less)
     const span = floor(xz.add(reach).div(size)).sub(base).toVar();
     let sum = float(0);
     for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
       sum = sum.add(where(span.x.greaterThanEqual(i).and(span.y.greaterThanEqual(j)), [], float(0), () => {
-        const cell = base.add(vec2(i, j)), h = hash42(cell.add(salt));
+        const cell = base.add(vec2(i, j)), h = texture(P.dice, cell.add(salt).div(DICE)).level(0).mul(255 / 256).add(.5 / 256);
         const d = cell.add(h.xy).mul(size).sub(xz);
-        const u = ey.y.mul(d.x).sub(ey.x.mul(d.y)).mul(perArea), v = ex.x.mul(d.y).sub(ex.y.mul(d.x)).mul(perArea);
-        const facet = normalize(bumped.add(vec3(h.z.sub(.5), 0, h.w.sub(.5)).mul(1.4)));
-        return step(u.abs(), .5).mul(step(v.abs(), .5)).mul(dot(facet, towardsCrack).max(0).pow(GLITTER.sharpness));
+        const u = ey.y.mul(d.x).sub(ey.x.mul(d.y)), v = ex.x.mul(d.y).sub(ex.y.mul(d.x));
+        const tilt = h.zw.sub(.5).mul(1.4), cosine = bt.add(dot(tilt, txz)).mul(inverseSqrt(dot(tilt, bxz.mul(2).add(tilt)).add(1)));
+        return step(u.abs(), halfArea).mul(step(v.abs(), halfArea)).mul(cosine.max(0).pow(GLITTER.sharpness));
       }));
     }
     return sum.mul(size.mul(size)).div(footprint);

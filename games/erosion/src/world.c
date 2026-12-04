@@ -37,6 +37,8 @@
  * (their surfaces' lod: the detail a texel of the reflection could never show left out, as a pixel far away leaves
  * it out), and the sand without its grains' glints */
 #define REFLECTION_LOD 4.0f
+/* the sand's dice (shaders/erosand.mjs DICE) */
+#define DICE 1024
 
 static struct {
   bool sky_built;
@@ -46,7 +48,7 @@ static struct {
   cw_node root, world, canyon, mirror, sun, cam, ball, probe;
   t3_material *rock, *sand, *stone, *steel;
   t3_material *rock_far, *sand_far, *stone_far; /* the same, worked out coarser, for the ball's reflection (REFLECTION_LOD) */
-  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump;
+  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump, *dice;
   bool noise_done;
   float ball_param[4], light_param[4], trail_param[4];
 } W;
@@ -108,9 +110,9 @@ static void register_surfaces(void) {
     { "trail", CW_SURFACE_TEXTURE }, { "trailAt", CW_SURFACE_VEC4, .value = { 0.035f, 512, 0, 0 } },
     { "noise", CW_SURFACE_TEXTURE }, { "noiseAt", CW_SURFACE_VEC4, .value = { 0, 0, 1, 1 } }, { "hump", CW_SURFACE_TEXTURE },
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
-    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
+    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } }, { "dice", CW_SURFACE_TEXTURE },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 8 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 9 });
   static const cw_surface_param stone[] = {
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
@@ -149,6 +151,18 @@ static void build_textures(void) {
   const uint8_t k[4] = { 0, 0, 0, 255 };
   W.black = t3_data_texture_new(1, 1, k);
   W.black->channel = 1;
+  /* the dice: DICE x DICE texels of random bytes, the same every run (shaders/erosand.mjs: a grain's own, where its
+   * glint lies in its cell and which way its facet leans) */
+  uint8_t *dice = malloc(4 * (size_t)DICE * DICE);
+  uint32_t r = 0x9e3779b9u;
+  for (size_t i = 0; i < 4 * (size_t)DICE * DICE; i++) r ^= r << 13, r ^= r >> 17, r ^= r << 5, dice[i] = (uint8_t)(r >> 24);
+  W.dice = t3_data_texture_new(DICE, DICE, dice);
+  free(dice);
+  W.dice->mag_filter = W.dice->min_filter = T3_NEAREST;
+  W.dice->wrap_s = W.dice->wrap_t = T3_REPEAT;
+  W.dice->generate_mipmaps = false;
+  W.dice->flip_y = false;
+  cw_surface_set_global_texture("erosand", "dice", W.dice);
 }
 
 static void apply_params(t3_material *m, const char *surface) {
@@ -422,14 +436,14 @@ void world_unload(void) {
   for (int i = 0; i < 6; i++)
     if (mats[i]) cw_surface_remove(mats[i], names[i]), t3_release(mats[i]);
   if (W.steel) cw_surface_remove(W.steel, "erosteel"), t3_release(W.steel);
-  t3_texture *tex[7] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump };
-  for (int i = 0; i < 7; i++)
+  t3_texture *tex[8] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump, W.dice };
+  for (int i = 0; i < 8; i++)
     if (tex[i]) t3_release(tex[i]);
   asset_free();
   W.world = W.canyon = W.ball = W.probe = (cw_node){ 0 };
   W.rock = W.sand = W.stone = W.steel = NULL;
   W.rock_far = W.sand_far = W.stone_far = NULL;
-  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = NULL;
+  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = W.dice = NULL;
   W.noise_done = false;
   sandnoise_free();
   W.step = 0, W.next_mesh = 0, W.triangles = 0;
