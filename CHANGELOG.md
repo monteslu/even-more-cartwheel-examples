@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.77.12
+
+- **Erosion** runs faster: its stones (7818 of them, 238 thousand small triangles) are left out of the depth
+  prepass, which now draws only the walls, the sand and the ball. The stones hide next to nothing, so drawing them
+  twice cost more than the shading the prepass saved on them; they are still drawn, and hidden where the walls hide
+  them, in the scene pass. Frames before and after are the same to the bit, GL and WebGPU. GPU time a frame at
+  1920x1080 (p95) fell by about 0.3 ms on the slower test GPU.
+
 ## 0.77.11
 
 - **Ember Throne** runs faster where it draws the most leaves. Its bushes are 450 leaf cards each, and its trees'

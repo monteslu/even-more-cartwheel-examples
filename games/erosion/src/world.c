@@ -29,6 +29,9 @@
 
 #define LAYER_MAIN 1
 #define LAYER_MIRROR 4
+/* the stones: in the view, but left out of the depth prepass (src/post.c): 7818 small stones, 238 thousand triangles,
+ * hide next to nothing, so drawing them twice costs more than the shading the prepass saves on them */
+#define LAYER_STONES 8
 /* every light in the scene times this (the engine holds a light under 100,000; the exposure is metered, so only the
  * picture's absolute EV moves) */
 #define LUX 0.25f
@@ -573,7 +576,7 @@ bool world_build_step(cw_node root, int *done, int *total) {
     cw_node_set(W.cam, "near", cw_val_float(0.05f));
     cw_node_set(W.cam, "far", cw_val_float(400));
     cw_node_set(W.cam, "current", cw_val_bool(true));
-    cw_node_set(W.cam, "cull_layers", cw_val_int(LAYER_MAIN));
+    cw_node_set(W.cam, "cull_layers", cw_val_int(LAYER_MAIN | LAYER_STONES));
     return false;
   }
   if (W.step == 1) {
@@ -581,7 +584,7 @@ bool world_build_step(cw_node root, int *done, int *total) {
       const ero_mesh *e = &A.meshes[W.next_mesh];
       if (e->kind == KIND_WALL) add_mesh(W.canyon, e, W.rock, LAYER_MAIN, NULL);
       else if (e->kind == KIND_SAND) add_mesh(W.canyon, e, W.sand, LAYER_MAIN | LAYER_MIRROR, W.sand_far);
-      else if (e->kind == KIND_STONES) add_mesh(W.canyon, e, W.stone, LAYER_MAIN | LAYER_MIRROR, W.stone_far);
+      else if (e->kind == KIND_STONES) add_mesh(W.canyon, e, W.stone, LAYER_STONES | LAYER_MIRROR, W.stone_far);
       else add_mesh(W.canyon, e, W.rock, LAYER_MIRROR, W.rock_far);
     }
     /* (the sand's broad noise worked out beside the meshes, a block of rows a step) */
