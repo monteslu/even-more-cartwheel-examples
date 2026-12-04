@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.77.5
+
+- **Erosion** runs faster: the sand's hummocks (two noise fields of where a point lies on the sand, .03 m and .008 m
+  high) are worked out once a course while it loads, as their slope over the sand, into a second texture beside the
+  sand's noise (32 texels a metre, about 23 MB), and each pixel turns the slope it reads into the shading it gave
+  before, instead of working out the two noise fields at every pixel of every frame. Frames before and after are the
+  same to within one level in 255. GPU time a frame at 1920x1080 (p95) fell by about 0.7 ms on the slower test GPU,
+  GL and WebGPU.
+
 ## 0.77.4
 
 - **Erosion** runs faster: its camera response (the vignette and the film curve) is worked out by the engine's tone

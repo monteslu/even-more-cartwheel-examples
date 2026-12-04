@@ -9,7 +9,13 @@
  * few ten-thousandths (it bends over metres, a texel is 3 cm), which the ripples' phase (the warp times 112) carries as
  * well under a degree.
  * Texels just outside the sand (its edges under the walls) take the nearest triangle's plane, so the filter never
- * reads an empty texel beside the sand. Worked out a block of rows a call, over the frames of the course's load. */
+ * reads an empty texel beside the sand. Worked out a block of rows a call, over the frames of the course's load.
+ *
+ * A second texture holds the hummocks (his sand's two Perlin fields of xz alone, p x 1.1 at y 0 and p x 3.7 at y 3.1,
+ * .03 and .008 high), as their gradient over xz, worked out exactly at each texel's middle (the derivative of the same
+ * noise): the shader turns it into the slope a pixel sees (the gradient times the pixel's step), as the screen
+ * derivative of the noise worked out at every pixel did. Between texels the filter follows the gradient to well
+ * under a thousandth of a slope (the finer field's features are 27 cm, a texel 3 cm). */
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -58,6 +64,39 @@ static float perlin(float px, float py, float pz) {
   return 0.982f * r;
 }
 
+/* the same noise and its derivative along x and z (y is held: the hummocks are fields of xz alone) */
+static float grad_d(uint32_t hash, float x, float y, float z, float *dx, float *dz) {
+  uint32_t h = hash & 15u;
+  int ui = h < 8u ? 0 : 1, vi = h < 4u ? 1 : (h == 12u || h == 14u) ? 0 : 2;
+  float su = (h & 1u) ? -1.0f : 1.0f, sv = (h & 2u) ? -1.0f : 1.0f, c[3] = { x, y, z }, d[3] = { 0, 0, 0 };
+  d[ui] += su, d[vi] += sv;
+  *dx = d[0], *dz = d[2];
+  return su * c[ui] + sv * c[vi];
+}
+static float fade_d(float t) { return 30.0f * t * t * (t - 1) * (t - 1); }
+static float perlin_d(float px, float py, float pz, float *gx, float *gz) {
+  float fx0 = floorf(px), fy0 = floorf(py), fz0 = floorf(pz);
+  int X = (int)fx0, Y = (int)fy0, Z = (int)fz0;
+  float fx = px - (float)X, fy = py - (float)Y, fz = pz - (float)Z;
+  float u = fade(fx), v = fade(fy), w = fade(fz), du = fade_d(fx), dw = fade_d(fz);
+  float g[8], ax[8], az[8];
+  for (int k = 0; k < 8; k++) {
+    int ox = k & 1, oy = (k >> 1) & 1, oz = (k >> 2) & 1;
+    g[k] = grad_d(hash3(X + ox, Y + oy, Z + oz), fx - (float)ox, fy - (float)oy, fz - (float)oz, &ax[k], &az[k]);
+  }
+  float s1 = 1 - u, t1 = 1 - v, r1 = 1 - w;
+  float a0 = g[0] * s1 + g[1] * u, a1 = g[2] * s1 + g[3] * u, b0 = g[4] * s1 + g[5] * u, b1 = g[6] * s1 + g[7] * u;
+  float A_ = t1 * a0 + v * a1, B_ = t1 * b0 + v * b1;
+  /* along x: the corners' own slopes and the fade's */
+  float a0x = ax[0] * s1 + ax[1] * u + (g[1] - g[0]) * du, a1x = ax[2] * s1 + ax[3] * u + (g[3] - g[2]) * du;
+  float b0x = ax[4] * s1 + ax[5] * u + (g[5] - g[4]) * du, b1x = ax[6] * s1 + ax[7] * u + (g[7] - g[6]) * du;
+  /* along z */
+  float a0z = az[0] * s1 + az[1] * u, a1z = az[2] * s1 + az[3] * u, b0z = az[4] * s1 + az[5] * u, b1z = az[6] * s1 + az[7] * u;
+  *gx = 0.982f * (r1 * (t1 * a0x + v * a1x) + w * (t1 * b0x + v * b1x));
+  *gz = 0.982f * (r1 * (t1 * a0z + v * a1z) + w * (t1 * b0z + v * b1z) + dw * (B_ - A_));
+  return 0.982f * (r1 * A_ + w * B_);
+}
+
 static uint16_t half_of(float f) {
   uint32_t x;
   memcpy(&x, &f, 4);
@@ -77,10 +116,11 @@ static struct {
   float *y;        /* the sand's height over each texel's middle (NAN: none) */
   uint8_t *rank;   /* 2: under a triangle, 1: within the margin of one */
   uint16_t *px;
+  uint16_t *hump; /* the hummocks' gradient over xz (and their height) */
 } S;
 
 void sandnoise_free(void) {
-  free(S.y), free(S.rank), free(S.px);
+  free(S.y), free(S.rank), free(S.px), free(S.hump);
   memset(&S, 0, sizeof S);
 }
 
@@ -133,7 +173,7 @@ bool sandnoise_begin(void) {
   S.x0 = lo[0] - SAND_MARGIN / SAND_TEXELS, S.z0 = lo[1] - SAND_MARGIN / SAND_TEXELS;
   S.w = (int)ceilf((hi[0] - lo[0]) * SAND_TEXELS) + 2 * SAND_MARGIN, S.h = (int)ceilf((hi[1] - lo[1]) * SAND_TEXELS) + 2 * SAND_MARGIN;
   size_t n = (size_t)S.w * S.h;
-  S.y = malloc(sizeof(float) * n), S.rank = calloc(n, 1), S.px = calloc(n * 4, sizeof(uint16_t));
+  S.y = malloc(sizeof(float) * n), S.rank = calloc(n, 1), S.px = calloc(n * 4, sizeof(uint16_t)), S.hump = calloc(n * 4, sizeof(uint16_t));
   for (int i = 0; i < A.mesh_count; i++)
     if (A.meshes[i].kind == KIND_SAND) lay(&A.meshes[i]);
   S.row = 0;
@@ -151,9 +191,24 @@ bool sandnoise_step(int rows) {
       float f[4] = { perlin(x * .35f, y * .35f, z * .35f), perlin(x * .22f + 7.7f, y * .22f + 7.7f, z * .22f + 7.7f),
                      perlin(x * 1.7f, y * 1.7f, z * 1.7f), perlin(x * .3f + 23, y * .3f + 23, z * .3f + 23) };
       for (int c = 0; c < 4; c++) S.px[k * 4 + c] = half_of(f[c]);
+      /* the hummocks (erosand.mjs: mx_noise_float(vec3(x, 0, z) x 1.1) x .03 + mx_noise_float(vec3(x, 3.1, z) x 3.7) x .008) */
+      float ax, az, bx, bz;
+      float ha = perlin_d(x * 1.1f, 0, z * 1.1f, &ax, &az), hb = perlin_d(x * 3.7f, 3.1f * 3.7f, z * 3.7f, &bx, &bz);
+      float hump[4] = { ax * 1.1f * .03f + bx * 3.7f * .008f, az * 1.1f * .03f + bz * 3.7f * .008f, ha * .03f + hb * .008f, 0 };
+      for (int c = 0; c < 4; c++) S.hump[k * 4 + c] = half_of(hump[c]);
     }
   }
   return S.row >= S.h;
+}
+
+/* the hummocks' texture (the same grid): their gradient over x and z, their height */
+t3_texture *sandnoise_hump_texture(void) {
+  t3_texture *t = t3_data_texture_new_typed(S.w, S.h, S.hump, T3_HALF_FLOAT_TYPE);
+  t->mag_filter = t->min_filter = T3_LINEAR;
+  t->generate_mipmaps = false;
+  t->wrap_s = t->wrap_t = T3_CLAMP_TO_EDGE;
+  t->flip_y = false;
+  return t;
 }
 
 /* the texture (half floats, filtered, clamped) and where it lies: x0, z0, then texels a metre over its width, height

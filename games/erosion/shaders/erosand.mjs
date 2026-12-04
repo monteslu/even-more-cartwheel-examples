@@ -14,6 +14,7 @@ export const params = {
   light: 'vec4',    // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',
   noise: { texture: true, wrap: 'clamp', filter: 'linear' },  // the broad noise, worked out once a course (src/sandnoise.c)
+  hump: { texture: true, wrap: 'clamp', filter: 'linear' },  // the hummocks' gradient over x and z (src/sandnoise.c), on the noise's grid
   noiseAt: 'vec4',  // where it lies: its corner (x, z), then its texels a metre over its width and height
   lod: 'vec4',      // x: how many times coarser than the pixel the sand is worked out (1; the ball's reflection a few times: src/world.c)
 };
@@ -50,15 +51,17 @@ export function surface({ TSL, p: P, base, caster }) {
     return depth.mul(rim.mul(.2).sub(dish));
   };
   const trodden = xz => prints(xz, 0, vec2(0, 0)).add(prints(xz, .64, vec2(.43, .71))).add(prints(xz, -1.1, vec2(.19, .37)).mul(.6));
-  const hummocks = xz => mx_noise_float(vec3(xz.x, 0, xz.y).mul(1.1)).mul(.03).add(mx_noise_float(vec3(xz.x, 3.1, xz.y).mul(3.7)).mul(.008));
 
   const p = positionWorld, xz = vec2(p.x, p.z).toVar(), cameraPosition = cameraAt(TSL);
   // the four broad fields (mx_noise_float of the position: the warp, the patches, the tint and the trodden), from the
   // texture src/sandnoise.c works them out into once a course
-  const broad = texture(P.noise, xz.sub(P.noiseAt.xy).mul(P.noiseAt.zw)).level(0).toVar();
+  const onGrid = xz.sub(P.noiseAt.xy).mul(P.noiseAt.zw).toVar();
+  const broad = texture(P.noise, onGrid).level(0).toVar();
+  // the hummocks (his two Perlin fields of xz, .03 and .008 high) as their gradient over xz, worked out once a course
+  const hummockSlope = texture(P.hump, onGrid).level(0).xy;
   const pixel = fwidth(p).length().mul(P.lod.x).max(1e-5).toVar();
   const seen = P.lod.x.lessThan(1.5); // (drawn for the view; the reflection leaves out what only the view shows)
-  const raised = where(pixel.lessThan(.06).and(seen), [p], vec2(0), q => vec2(trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, broad.w).mul(.75).add(.12)), hummocks(vec2(q.x, q.z))));
+  const raised = where(pixel.lessThan(.06).and(seen), [p], float(0), q => trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, broad.w).mul(.75).add(.12)));
   // the groove (ball.js track()): the trail texture laid on the ground, a texel every trailAt.x metres
   const at = texture(P.trail, xz.div(P.trailAt.x).div(P.trailAt.y)).level(0), behind = P.trailAt.z.sub(at.g);
   const there = smoothstep(0, .12, behind).mul(smoothstep(GROOVE.fade[0], GROOVE.fade[1], behind).oneMinus()).mul(P.light.z).mul(step(at.r, .3))
@@ -69,8 +72,9 @@ export function surface({ TSL, p: P, base, caster }) {
     return vec2(exp(berm.mul(berm).negate()).mul(ragged.mul(.5).add(.75)).mul(.34).sub(inside).mul(GROOVE.deep).mul(th), smoothstep(0, .35, inside).mul(th));
   });
   const grooveHeight = groove.x, grooveInside = groove.y;
-  const footprints = raised.x.mul(grooveInside.oneMinus()).add(grooveHeight), height = footprints.add(raised.y);
-  const dpdx = dFdx(p), dpdy = dFdy(p), dhdx = dFdx(height), dhdy = dFdy(height);
+  const footprints = raised.mul(grooveInside.oneMinus()).add(grooveHeight), humps = seen.select(hummockSlope, vec2(0));
+  // (the height's change over the pixel's step: the footprints' by the screen derivative, the hummocks' by their gradient)
+  const dpdx = dFdx(p), dpdy = dFdy(p), dhdx = dFdx(footprints).add(dot(humps, dpdx.xz)), dhdy = dFdy(footprints).add(dot(humps, dpdy.xz));
   const r1 = cross(dpdy, normalWorldGeometry), r2 = cross(normalWorldGeometry, dpdx), det = dot(dpdx, r1);
   const slope = r1.mul(dhdx).add(r2.mul(dhdy)).div(det.abs().max(1e-12).mul(det.lessThan(0).select(float(-1), float(1)))).mul(smoothstep(.02, .06, pixel).oneMinus());
   const warp = broad.x.mul(1.6);

@@ -104,6 +104,7 @@ bool world_baking(void);
 bool sandnoise_begin(void);
 bool sandnoise_step(int rows);
 t3_texture *sandnoise_texture(float at[4]);
+t3_texture *sandnoise_hump_texture(void);
 void sandnoise_free(void);
 float world_bake_progress(void); /* how much of the reflections' bake is done, 0 to 1 */
 
