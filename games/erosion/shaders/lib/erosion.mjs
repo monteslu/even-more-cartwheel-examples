@@ -64,6 +64,13 @@ export function noiseNode(TSL, seed = 1) {
   });
 }
 
+// noise-volume.js: four fields at a point (in cells), from the volume itself (a 3D texture of TEXELS a side, repeating
+// as noise-volume.js's 3D texture does, read with the hardware's filter in all three directions)
+export function volume3Of(TSL, vol) {
+  const { texture3D } = TSL;
+  return p => texture3D(vol, p.div(VOLUME.CELLS));
+}
+
 // noise-volume.js: four fields at a point (in cells), from the atlas (its slices 8 by 8, each with a texel of
 // border, so the linear filter wraps as the 3D texture's repeat does), between the two slices round the point
 export function volumeOf(TSL, atlas) {

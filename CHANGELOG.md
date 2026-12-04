@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.77.7
+
+- **Erosion** runs faster: the rock's noise volume (64 texels a side, half floats) is a 3D texture read with one
+  filtered fetch a field, where its atlas of slices took two fetches and the blend between them, five times a pixel.
+  Frames before and after are the same to within one level in 255, GL and WebGPU. GPU time a frame at 1920x1080
+  (p95) fell by about 0.3 ms on the slower test GPU on WebGPU and about 0.1 ms on GL.
+
 ## 0.77.6
 
 - **Erosion** runs faster: each sand grain's glint reads its place in its cell and the lean of its facet from a

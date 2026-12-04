@@ -101,7 +101,7 @@ static t3_texture *half_texture(int w, int h, const float *rgba, bool linear, bo
 
 static void register_surfaces(void) {
   static const cw_surface_param rock[] = {
-    { "strata", CW_SURFACE_TEXTURE }, { "ribtex", CW_SURFACE_TEXTURE }, { "volume", CW_SURFACE_TEXTURE }, { "sets", CW_SURFACE_TEXTURE },
+    { "strata", CW_SURFACE_TEXTURE }, { "ribtex", CW_SURFACE_TEXTURE }, { "volume", CW_SURFACE_TEXTURE3D }, { "sets", CW_SURFACE_TEXTURE },
     { "look", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0.5f } }, { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
   };
@@ -139,7 +139,22 @@ static t3_material *lit_material(const char *surface) {
 static void build_textures(void) {
   W.strata = half_texture(A.strata_texels, 1, A.strata, true, true, true);
   W.ribs = half_texture(A.strata_texels, 1, A.ribs, true, true, true);
-  W.volume = half_texture(A.volume_size, A.volume_size, A.volume, true, false, false);
+  /* the noise volume: the asset's atlas (its TEXELS slices in rows of 8, each with a texel of border) laid back into
+   * the 3D texture it was cut from (noise-volume.js), half floats, filtered and repeating in all three directions */
+  {
+    const int n = A.volume_texels, tile = n + 2, across = A.volume_size / tile;
+    uint16_t *px = malloc(sizeof(uint16_t) * 4 * (size_t)n * n * n);
+    for (int z = 0; z < n; z++)
+      for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+          const float *t = &A.volume[(((size_t)(z / across) * tile + 1 + y) * A.volume_size + (size_t)(z % across) * tile + 1 + x) * 4];
+          for (int c = 0; c < 4; c++) px[(((size_t)z * n + y) * n + x) * 4 + c] = half(t[c]);
+        }
+    W.volume = t3_data3d_texture_new(n, n, n, px, T3_RGBA_FORMAT, T3_HALF_FLOAT_TYPE);
+    free(px);
+    W.volume->mag_filter = W.volume->min_filter = T3_LINEAR;
+    W.volume->wrap_s = W.volume->wrap_t = W.volume->wrap_r = T3_REPEAT;
+  }
   /* the sets: three rows (bases, dips, kinds) of set_count texels */
   float *s = malloc(sizeof(float) * 4 * 3 * (size_t)A.set_count);
   for (int row = 0; row < 3; row++)
