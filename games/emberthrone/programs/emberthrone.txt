@@ -830,3 +830,16 @@ standard+map+vcol+rep+senv+fog2+ds+l1801+xcsm
 standard+map+vcol+rep+senv+fog2+ds+l1801+xcsm_plain
 standard+map+vcol+rep+shadow+senv+fog2+ds+l1801+s100
 standard+map+vcol+rep+shadow+senv+fog2+ds+l1801+s100+xcluster
+depth+instbig+xcluster_csm_folalpha_foliage
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l0001+xcluster_csm_folalpha_foliage
+# closure (tools/programs.mjs): 10 state(s), the surveyed materials in the environments surveyed for their class
+depth+instbig+xcluster_folalpha_foliage
+depth+instbig+xcsm_folalpha_foliage
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xcluster_csm_folalpha_foliage
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xcluster_csm_folalpha_foliage_plain
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xcluster_folalpha_foliage
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xcsm_folalpha_foliage
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xcsm_folalpha_foliage_plain
+standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l1801+xfolalpha_foliage
+standard+map+vcol+rep+instbig+shadow+senv+fog2+atest+ds+icol+l1801+s100+xcluster_folalpha_foliage
+standard+map+vcol+rep+instbig+shadow+senv+fog2+atest+ds+icol+l1801+s100+xfolalpha_foliage

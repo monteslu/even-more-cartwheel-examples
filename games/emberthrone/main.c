@@ -619,6 +619,17 @@ static void render(void *u, double alpha) {
     G.cam_p[1] = G.cam_p[0], G.cam_p[0] = p, G.cam_n++;
     world_colour(p.x, p.z, cw_frame_dt());
     world_flora_lod(p.x, p.z);
+    { /* ADV_TREE_DRAWN_CHECK=<n>: every n frames, the shown trees' feet against the land as drawn (the grounding check) */
+      static int every = -1, frame;
+      if (every < 0) every = getenv("ADV_TREE_DRAWN_CHECK") ? atoi(getenv("ADV_TREE_DRAWN_CHECK")) : 0;
+      if (every > 0 && ++frame % every == 0) {
+        extern int world_tree_drawn_check(int *shown, float *worst);
+        int shown;
+        float worst;
+        int off = world_tree_drawn_check(&shown, &worst);
+        fprintf(stderr, "adv-trees-drawn frame=%d x=%d z=%d shown=%d floating=%d worst_cm=%d\n", frame, (int)p.x, (int)p.z, shown, off, (int)(worst * 100));
+      }
+    }
     world_wind(t);
     world_sky(p, t);
     double t0 = wall_s();

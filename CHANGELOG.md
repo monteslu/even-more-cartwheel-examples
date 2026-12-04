@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.77.0
+
+- **Every game** moves to cartwheel-engine 0.100.0 (three.c 0.187.37; was 0.93.0 with three.c 0.187.26). The engine's
+  G-buffer is now written by the scene pass, and every opaque material writes it, so the screen-space reflections no
+  longer depend on draw order; WebGPU keeps asset textures off the heap once uploaded; foliage with smoothed alpha
+  edges under the sun's cascades fits WebGPU's four bind groups; props can follow the terrain as its coarser levels
+  draw it. Every program table is generated again for the new shaders (Beat Sync 1534 states with its G-buffer
+  states, Ember Throne 827, Destructo and Detexto 203 each, Skate 128, Erosion 28, Towers 26 and its map view 11,
+  Pinball 22); Tint accepts every WebGPU program. Reflection probes keep the GGX filter (0.100.0's cheaper filters are
+  opt in), and the tables need nothing new for 0.100.0.
+- **Ember Throne**: the trees stand on the land as it is drawn. Past the finest terrain level's reach the coarser
+  levels draw a slope a little off the height the trees were planted on, so a tree on a far hillside could float;
+  every tree now follows the drawn surface (the engine's `cw_terrain_follow`). The grounding check walks the meadow
+  for 600 frames and finds every shown tree's foot on the drawn land (536 checked); with the trees left on the height
+  lookup (`ADV_PROBE_TREES_NOFOLLOW=1`) the same walk finds 8 floating, as it must.
+- **Ember Throne**: the meadow's foliage cards (the path grasses and wisps, flowers, bushes, ferns, field grass and
+  reeds) have smoothed alpha edges like the grass, which the engine can now draw on WebGPU. Timed at 1920x1080 on an
+  RX 7600 class GPU against the same cart with them off, the difference is within the noise on GL.
+- **Ember Throne** on WebGPU needs 507 MB of wasm memory with the whole world built (1224 MB before; GL 496 MB, was 495).
+- **Tests**: checks run for this engine move. Every game builds as release carts and passes its cart smoke, art,
+  version and prompt checks and the keys guard; the program survey of every release cart on GL and WebGPU through
+  romdev (28 runs a game, with preset switches) finds no missing state (surveyed on 0.99.2, whose draws 0.100.0
+  keeps; the build's table check passes every table on 0.100.0). Destructo's and Detexto's runs as a player's
+  host loads them end before the loading bar does, as before, and survey nothing. The whole flash sweep passes on GL
+  and WebGPU (15 entries, every control failing), Beat Sync's style check passes on GL and WebGPU (every style drawn,
+  readable notes, controls failing), and the grounding checks of Ember Throne, Erosion and Lanternfall pass with their
+  controls failing.
+
 ## 0.76.1
 
 - **Erosion** runs faster. The sun's shadow map holds the canyon alone and is drawn once a course, then held: the

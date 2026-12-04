@@ -1724,6 +1724,13 @@ void world_build(cw_tree *tree) {
     cw_node_set(g, "smooth_alpha", cw_val_bool(false)), cw_node_set(g, "two_sided_lighting", cw_val_bool(false)), cw_node_set(g, "tint_jitter", cw_val_float(0));
     cw_node_set(g, "root_from_terrain", cw_val_bool(false)), cw_node_set(g, "bend", cw_val_float(0)), cw_node_set(g, "shadow_at_root", cw_val_bool(false)); /* (0.51.0 grass never bent) */
   }
+  /* the foliage cards without smoothed alpha edges, as before 0.77.0 (their side of a timing pair) */
+  if (getenv("ADV_PROBE_FOLIAGE_HARD")) {
+    static const char *const FOL[] = { "PathGrass", "PathWisps", "PathFlowers", "Bushes", "FlowerBushes", "Ferns", "FieldFlowers", "FieldGrass", "Reeds" };
+    char path[64];
+    for (int i = 0; i < (int)CW_ARRAY_LEN(FOL); i++)
+      snprintf(path, sizeof path, "World/Terrain/%s", FOL[i]), cw_node_set(cw_node_get(W_root, path), "smooth_alpha", cw_val_bool(false));
+  }
   /* the grass with no wind, or shrinking away as before (the walk check's parts, measured one at a time) */
   if (getenv("ADV_PROBE_GRASSNOWIND")) cw_node_set(cw_node_get(W_root, "World/Terrain/Grass"), "wind_strength", cw_val_float(0));
   if (getenv("ADV_PROBE_BLADESHADOW")) cw_node_set(cw_node_get(W_root, "World/Terrain/Grass"), "shadow_at_root", cw_val_bool(false)); /* (the control: a shadow sample per blade) */
@@ -2115,6 +2122,10 @@ static void build_flora(void) {
       cw_node mn = cw_node_new("MeshInstance3D", part == 0 ? "Trunks" : part == 1 ? "Crowns" : "FarCrowns");
       cw_node_add_child(b->node, mn);
       cw_mesh3d_set_procedural(mn, &im->mesh);
+      /* on the land as drawn: past the finest terrain level's reach the coarser levels draw a slope up to metres off
+       * the height lookup each tree stands on, so a far tree on a hillside would float; the terrain moves every
+       * instance by the drawn surface's offset under it (none near, where the crowns sway) */
+      if (W_terrain && !getenv("ADV_PROBE_TREES_NOFOLLOW")) cw_terrain_follow(W_terrain, &im->mesh.base);
       if (part == 0) b->trunk = im;
       else if (part == 1) b->crown = im, b->crown_n = mn;
       else b->far = im, b->far_n = mn;
@@ -2178,6 +2189,27 @@ void world_wind(float t) {
     }
     b->crown->instance_matrix->version++;
   }
+}
+/* every shown tree's foot (its trunk instance as drawn: placed on the height lookup, moved by cw_terrain_follow) against the
+ * land as the terrain drew it for the last update's camera (ADV_TREE_DRAWN_CHECK: tests/emberthrone-grounding.mjs; the
+ * control, ADV_PROBE_TREES_NOFOLLOW=1, leaves the trees on the lookup and must find the far ones on slopes floating) */
+int world_tree_drawn_check(int *shown, float *worst) {
+  int bad = 0;
+  *shown = 0, *worst = 0;
+  for (int f = 0; W_terrain && f < nfb; f++) {
+    fbatch *b = &FB[f];
+    if (!b->trunk || b->lod < 0 || b->lod >= 2) continue;
+    for (int i = 0; i < b->n; i++) {
+      const tree *tr = &TREE[b->first + i];
+      t3_mat4 m;
+      t3_instanced_mesh_get_matrix_at(b->trunk, i, &m);
+      float gap = m.e[13] + 0.25f * tr->s - cw_terrain_drawn_height_at(W_terrain, tr->x, tr->z);
+      (*shown)++;
+      if (gap > 0.03f) bad++;
+      if (gap > *worst) *worst = gap;
+    }
+  }
+  return bad;
 }
 int world_tree_check(float *worst) {
   int bad = 0;
