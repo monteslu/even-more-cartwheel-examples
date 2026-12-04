@@ -202,6 +202,48 @@ bool sandnoise_step(int rows) {
   return S.row >= S.h;
 }
 
+/* the sand's clumps of grains (shaders/erosand.mjs): three r187 MaterialXNoise.js mx_noise_vec3 (three Perlin fields
+ * from the bytes of one hash a lattice point) over a plane through the lattice (y .37), CLUMP_CELLS cells across and
+ * repeating (the lattice wrapped), CLUMP_TEXELS texels a cell (the filter between them follows the noise closely),
+ * each field a byte (-1 to 1): the sand reads it at a clump's size instead of working the noise out at every pixel */
+#define CLUMP_CELLS 256
+#define CLUMP_TEXELS 4
+t3_texture *clumps_texture(void) {
+  static uint8_t g[2][CLUMP_CELLS][CLUMP_CELLS][3];
+  for (int y = 0; y < 2; y++)
+    for (int z = 0; z < CLUMP_CELLS; z++)
+      for (int x = 0; x < CLUMP_CELLS; x++) {
+        uint32_t h = mx_hash3(x, y, z);
+        for (int c = 0; c < 3; c++) g[y][z][x][c] = (uint8_t)((h >> (8 * c)) & 15u);
+      }
+  const int n = CLUMP_CELLS * CLUMP_TEXELS;
+  uint8_t *px = malloc(4 * (size_t)n * n);
+  const float fy = 0.37f, v = fade(fy), t1 = 1 - v;
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) {
+      float x = ((float)i + 0.5f) / CLUMP_TEXELS, z = ((float)j + 0.5f) / CLUMP_TEXELS;
+      int X = (int)floorf(x), Z = (int)floorf(z), X1 = (X + 1) % CLUMP_CELLS, Z1 = (Z + 1) % CLUMP_CELLS;
+      float fx = x - (float)X, fz = z - (float)Z, u = fade(fx), w = fade(fz), s1 = 1 - u, r1 = 1 - w;
+      for (int c = 0; c < 3; c++) {
+        float v0 = grad(g[0][Z][X][c], fx, fy, fz), v1 = grad(g[0][Z][X1][c], fx - 1, fy, fz);
+        float v2 = grad(g[1][Z][X][c], fx, fy - 1, fz), v3 = grad(g[1][Z][X1][c], fx - 1, fy - 1, fz);
+        float v4 = grad(g[0][Z1][X][c], fx, fy, fz - 1), v5 = grad(g[0][Z1][X1][c], fx - 1, fy, fz - 1);
+        float v6 = grad(g[1][Z1][X][c], fx, fy - 1, fz - 1), v7 = grad(g[1][Z1][X1][c], fx - 1, fy - 1, fz - 1);
+        float r = 0.982f * (r1 * (t1 * (v0 * s1 + v1 * u) + v * (v2 * s1 + v3 * u)) + w * (t1 * (v4 * s1 + v5 * u) + v * (v6 * s1 + v7 * u)));
+        float b = (r * 0.5f + 0.5f) * 255.0f + 0.5f;
+        px[((size_t)j * n + i) * 4 + c] = (uint8_t)(b < 0 ? 0 : b > 255 ? 255 : b);
+      }
+      px[((size_t)j * n + i) * 4 + 3] = 255;
+    }
+  t3_texture *t = t3_data_texture_new(n, n, px);
+  free(px);
+  t->mag_filter = t->min_filter = T3_LINEAR;
+  t->generate_mipmaps = false;
+  t->wrap_s = t->wrap_t = T3_REPEAT;
+  t->flip_y = false;
+  return t;
+}
+
 /* the hummocks' texture (the same grid): their gradient over x and z, their height */
 t3_texture *sandnoise_hump_texture(void) {
   t3_texture *t = t3_data_texture_new_typed(S.w, S.h, S.hump, T3_HALF_FLOAT_TYPE);

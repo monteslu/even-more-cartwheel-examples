@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.77.9
+
+- **Erosion** runs faster: the sand's clumps of grains (the same Perlin noise at 3 mm and 9 mm) are read from a
+  texture of that noise made once (256 cells across, repeating, 4 texels a cell, 4 MB) instead of worked out at every
+  pixel near the camera, where they took 48 hashes a pixel. The clumps are a different random set of the same size and
+  contrast (the sand's mean colour and its fine detail near the camera agree within 3%). GPU time a frame at 1920x1080
+  (p95) fell by about 0.6 to 0.9 ms on the slower test GPU and about 0.6 ms on the Steam Machine GL.
+
 ## 0.77.8
 
 - **Erosion** runs faster: the rock's mud runs (a Perlin noise field) read each lattice point's gradient from a table

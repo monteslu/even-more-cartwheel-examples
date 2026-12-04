@@ -105,6 +105,7 @@ bool sandnoise_begin(void);
 bool sandnoise_step(int rows);
 t3_texture *sandnoise_texture(float at[4]);
 t3_texture *sandnoise_hump_texture(void);
+t3_texture *clumps_texture(void);
 void sandnoise_free(void);
 /* three r187 MaterialXNoise.js mx_hash_int(x, y, z): the hash of a lattice point */
 uint32_t mx_hash3(int x, int y, int z);

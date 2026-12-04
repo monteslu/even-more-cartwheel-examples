@@ -17,9 +17,10 @@ export const params = {
   hump: { texture: true, wrap: 'clamp', filter: 'linear' },  // the hummocks' gradient over x and z (src/sandnoise.c), on the noise's grid
   noiseAt: 'vec4',  // where it lies: its corner (x, z), then its texels a metre over its width and height
   lod: 'vec4',      // x: how many times coarser than the pixel the sand is worked out (1; the ball's reflection a few times: src/world.c)
+  clumps: { texture: true, wrap: 'repeat', filter: 'linear' },  // the clumps' noise, CLUMP.cells cells across (src/sandnoise.c)
   dice: { texture: true, wrap: 'repeat', filter: 'nearest' },  // DICE x DICE texels of random bytes (src/world.c): a grain's own dice
 };
-const DICE = 1024;
+const DICE = 1024, CLUMP = { cells: 256, texels: 4 };
 
 const TAU = Math.PI * 2;
 const PRINT_CELL = .42, GRAIN = .0003;
@@ -94,7 +95,11 @@ export function surface({ TSL, p: P, base, caster }) {
     const cell = floor(xz.div(exp2(l).mul(GRAIN)));
     return grainColour(hash22(cell.add(vec2(l.mul(31.7), l.mul(11.3))))).sub(1).mul(exp2(l.negate())).add(1);
   };
-  const clumping = GRAINS.clumps.map((size, i) => where(side.lessThan(size * 1.5).and(seen), [p], vec3(0), q => mx_noise_vec3(q.mul(1 / size).add(i * 3.1))).mul(smoothstep(.5, 1.5, side.div(size)).oneMinus())).reduce((a, b) => a.add(b)).toVar();
+  // (his mx_noise_vec3 of the position at each clump size, read from the texture of that noise over the sand's plane as
+  // his was worked out, at the pixel's middle; each size from its own place in it)
+  const clumping = GRAINS.clumps.map((size, i) => where(side.lessThan(size * 1.5).and(seen), [xz], vec3(0), w =>
+    texture(P.clumps, w.div(size * CLUMP.cells).add(vec2(i * .371, i * .613))).level(0).rgb.mul(2).sub(1))
+    .mul(smoothstep(.5, 1.5, side.div(size)).oneMinus())).reduce((a, b) => a.add(b)).toVar();
   const clumps = clumping.y.mul(.16), packing = vec3(clumping.x, 0, clumping.z).mul(.12);
   const tint = mix(mixed(grainLevel), mixed(grainLevel.add(1)), fract(grainLod)).add(clumps).toVar();
   const close = smoothstep(.7, 1.5, side.div(GRAIN)).oneMinus().toVar();
