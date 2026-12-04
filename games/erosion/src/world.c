@@ -20,6 +20,7 @@
 #include "cartwheel/debug.h"
 #include "cartwheel/environment.h"
 #include "cartwheel/pipeline.h"
+#include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/surface.h"
@@ -53,12 +54,20 @@ static int tris_of[4]; /* triangles of each kind of mesh (the build's log line) 
 
 /* the sun's shadow map holds the canyon alone (the ball's shadow is the surfaces' own, lib/erosion.mjs ballSun()),
  * which never moves: it is drawn once a course, in the frames after the course is built, and held from then on (the
- * renders of a frame then use it as it stands). EROSION_SHADOW_LIVE=1 draws it every frame, as before (development) */
+ * renders of a frame then use it as it stands). Frames of the engine's loading screen do not count: its shader phase
+ * renders the scene a slice at a time (a few objects of it a frame), so a map drawn there is a map of a few objects,
+ * which, held, left a player's canyon black and white (the deterministic runs of the tests do the warm-up inside one
+ * frame and never showed it). Until the map is drawn whole it is not held, so a new course's map replaces the last.
+ * EROSION_SHADOW_LIVE=1 draws it every frame, as before (development) */
 static int shadow_fresh = 2;
 static void shadow_hold_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   if (!ctx->renderer) return;
-  if (shadow_fresh > 0) { shadow_fresh--; return; }
+  if (cw_loading_active() || shadow_fresh > 0) {
+    t3_renderer_set_shadow_hold(ctx->renderer, false);
+    if (!cw_loading_active()) shadow_fresh--;
+    return;
+  }
   static int live = -1;
   if (live < 0) live = getenv("EROSION_SHADOW_LIVE") && atoi(getenv("EROSION_SHADOW_LIVE"));
   if (!live) t3_renderer_set_shadow_hold(ctx->renderer, true);

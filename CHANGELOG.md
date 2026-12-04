@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.77.1
+
+- **Erosion** is the colour of sandstone again on a player's screen. 0.76.1 drew its canyon black and white there (the
+  rock black with white streaks, the sand blown to white): the sun's shadow map, drawn once a course and then held,
+  was being drawn while the loading screen compiled the scene's shaders a few objects at a time, so the map held was
+  a map of a few objects. It is now drawn after the loading screen, and not held until it has been drawn whole (so a
+  course chosen from the list gets its own map too). The tests had missed it because they load the cart
+  deterministically, which does the warm-up inside one frame. `tests/erosion-colour.mjs` loads the game cart as a
+  player's host does, on GL and on WebGPU, and checks the title's frames are the canyon's colour (at most 15% of each
+  frame clipped or grey, its mean warmth at least 45), with each frame turned black and white as the control that must
+  fail (0.76.1's release cart fails it, 0.76.0's passes); `tests/erosion-compare.mjs` checks both builds' colour too.
+  The sound of 0.76.1 is kept.
+
 ## 0.77.0
 
 - **Every game** moves to cartwheel-engine 0.100.0 (three.c 0.187.37; was 0.93.0 with three.c 0.187.26). The engine's
