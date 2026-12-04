@@ -5,6 +5,7 @@
 import { FLOOD, LAMINA, SEAM, SETS, sunDirection } from '../../tools/erosion/vendor/canyon.js';
 
 export { FLOOD, LAMINA, SEAM, SETS, sunDirection };
+export const GRADS = 128;
 export const PERIOD = 5.12, STRATA_TEXELS = 4096, VOLUME = { CELLS: 8, TEXELS: 64, TILE: 66, ATLAS: 528 };
 export const ROCK = {
   orange: [.55, .39, .27], rust: [.45, .285, .195], pale: [.68, .55, .41], red: [.46, .185, .14], mud: [.62, .46, .31], sand: [.48, .355, .255],
@@ -83,6 +84,26 @@ export function latticeNoise(TSL, table, at, size) {
 export function volume3Of(TSL, vol) {
   const { texture3D } = TSL;
   return p => texture3D(vol, p.div(VOLUME.CELLS));
+}
+
+// noise-gpu.js's simplex noise with its gradient (value in x, gradient in yzw), each corner's gradient one of the
+// twelve noise-gpu.js picks from (two axes, each signed), read from a table of them (GRADS cells a side, repeating:
+// src/world.c) in place of its hash; seed moves where in the table a noise reads
+export function gradNoiseNode(TSL, table, seed = 1) {
+  const { Fn, dot, float, floor, max, min, step, vec3, vec4, texture3D } = TSL;
+  const from = vec3(seed * 41 + .5, seed * 67 + .5, seed * 89 + .5);
+  const corner = (x, g) => {
+    const t = float(.6).sub(dot(x, x)).max(0).toVar(), t2 = t.mul(t).toVar(), gx = dot(g, x).toVar();
+    return vec4(t2.mul(t2).mul(gx), g.mul(t2.mul(t2)).sub(x.mul(t.mul(t2).mul(gx).mul(8))));
+  };
+  return Fn(([position]) => {
+    const s = position.x.add(position.y).add(position.z).mul(1 / 3), cell = floor(position.add(s)).toVar();
+    const t = cell.x.add(cell.y).add(cell.z).mul(1 / 6), x0 = position.sub(cell).add(t).toVar();
+    const g = step(x0.yzx, x0.xyz).toVar(), l = g.oneMinus().toVar(), i1 = min(g, l.zxy).toVar(), i2 = max(g, l.zxy).toVar();
+    const x1 = x0.sub(i1).add(1 / 6).toVar(), x2 = x0.sub(i2).add(1 / 3).toVar(), x3 = x0.sub(.5).toVar();
+    const gradient = offset => texture3D(table, cell.add(offset).add(from).div(GRADS)).rgb.mul(2).round().sub(1);
+    return corner(x0, gradient(vec3(0))).add(corner(x1, gradient(i1))).add(corner(x2, gradient(i2))).add(corner(x3, gradient(vec3(1)))).mul(32);
+  });
 }
 
 // noise-volume.js: four fields at a point (in cells), from the atlas (its slices 8 by 8, each with a texel of

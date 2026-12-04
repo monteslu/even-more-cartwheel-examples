@@ -6,7 +6,7 @@
 // as irradiance times the albedo over pi: here the emissive) beside the engine's sun and its shadow.
 // The light comes with each vertex: the light gathered in its colour (the material keeps vertex colours on, so the
 // colour returned is the albedo over it), the lobe it is turned by in its two uv sets (src/view.c packs them).
-import { whereOf, hashes, noiseNode, volume3Of, latticeNoise, laminaField, turnedLight, ballShade, ballSun, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
+import { whereOf, hashes, gradNoiseNode, volume3Of, latticeNoise, laminaField, turnedLight, ballShade, ballSun, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
 
 export const name = 'erorock';
 export const params = {
@@ -17,6 +17,7 @@ export const params = {
   look: 'vec4',   // bands, relief, laminae, ribs (settings.js)
   light: 'vec4',  // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',   // the ball's middle and radius
+  grads: { texture3d: true, wrap: 'repeat', filter: 'nearest' },  // the grain noise's gradients (src/world.c)
   runs: { texture3d: true, wrap: 'clamp', filter: 'nearest' },  // the mud runs' lattice (src/world.c)
   runsAt: 'vec4',   // its first lattice point
   runsSize: 'vec4', // its points along x, y and z
@@ -30,7 +31,7 @@ export function surface({ TSL, p: P, base, caster }) {
     float, vec2, vec3, vec4, abs, cos, dFdx, dFdy, dot, exp, floor, fract, fwidth, log2, mix, mx_noise_float, smoothstep, step, texture,
     cameraViewMatrix, normalWorldGeometry, positionWorld, uv, vertexColor,
   } = TSL;
-  const where = whereOf(TSL), { hash31, hash33 } = hashes(TSL), grainNoise = noiseNode(TSL, 7), volume = volume3Of(TSL, P.volume);
+  const where = whereOf(TSL), { hash31, hash33 } = hashes(TSL), grainNoise = gradNoiseNode(TSL, P.grads, 7), volume = volume3Of(TSL, P.volume);
   const look = { bands: P.look.x, relief: P.look.y, laminae: P.look.z, ribs: P.look.w };
   const atLevel = (ell, pixel, from) => texture(from, vec2(ell.div(PERIOD), .5)).level(log2(pixel.mul(STRATA_TEXELS / PERIOD * .55).max(.35)));
 

@@ -39,6 +39,8 @@
 #define REFLECTION_LOD 4.0f
 /* the sand's dice (shaders/erosand.mjs DICE) */
 #define DICE 1024
+/* the grain noise's table of gradients (shaders/lib/erosion.mjs GRADS) */
+#define GRADS 128
 
 static struct {
   bool sky_built;
@@ -48,7 +50,7 @@ static struct {
   cw_node root, world, canyon, mirror, sun, cam, ball, probe;
   t3_material *rock, *sand, *stone, *steel;
   t3_material *rock_far, *sand_far, *stone_far; /* the same, worked out coarser, for the ball's reflection (REFLECTION_LOD) */
-  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump, *dice, *runs, *clumps;
+  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump, *dice, *runs, *clumps, *grads;
   float runs_at[4], runs_size[4];
   bool noise_done;
   float ball_param[4], light_param[4], trail_param[4];
@@ -105,9 +107,9 @@ static void register_surfaces(void) {
     { "strata", CW_SURFACE_TEXTURE }, { "ribtex", CW_SURFACE_TEXTURE }, { "volume", CW_SURFACE_TEXTURE3D }, { "sets", CW_SURFACE_TEXTURE },
     { "look", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0.5f } }, { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
-    { "runs", CW_SURFACE_TEXTURE3D }, { "runsAt", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } }, { "runsSize", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } },
+    { "grads", CW_SURFACE_TEXTURE3D }, { "runs", CW_SURFACE_TEXTURE3D }, { "runsAt", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } }, { "runsSize", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 11 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 12 });
   static const cw_surface_param sand[] = {
     { "trail", CW_SURFACE_TEXTURE }, { "trailAt", CW_SURFACE_VEC4, .value = { 0.035f, 512, 0, 0 } },
     { "noise", CW_SURFACE_TEXTURE }, { "noiseAt", CW_SURFACE_VEC4, .value = { 0, 0, 1, 1 } }, { "hump", CW_SURFACE_TEXTURE },
@@ -117,9 +119,9 @@ static void register_surfaces(void) {
   cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 10 });
   static const cw_surface_param stone[] = {
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
-    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
+    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } }, { "grads", CW_SURFACE_TEXTURE3D },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erostone", .params = stone, .param_count = 3 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erostone", .params = stone, .param_count = 4 });
   static const cw_surface_param steel[] = { { "wear", CW_SURFACE_FLOAT, .value = { 1 } }, { "sun", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } } };
   cw_surface_register(&(cw_surface_desc){ .name = "erosteel", .params = steel, .param_count = 2 });
   fx_register_surfaces();
@@ -219,6 +221,22 @@ static void build_textures(void) {
   W.dice->generate_mipmaps = false;
   W.dice->flip_y = false;
   cw_surface_set_global_texture("erosand", "dice", W.dice);
+  /* the grain noise's gradients: GRADS cubed lattice points, each one of the twelve noise-gpu.js picks from (two of
+   * the axes, each signed: the bytes 0, 128 and 255 for -1, 0 and 1), at random, the same every run */
+  uint8_t *gr = malloc(4 * (size_t)GRADS * GRADS * GRADS);
+  for (size_t i = 0; i < (size_t)GRADS * GRADS * GRADS; i++) {
+    r ^= r << 13, r ^= r >> 17, r ^= r << 5;
+    uint32_t pick = (r >> 8) % 12u, axis = pick / 4u; /* the axis left out, then the two signs */
+    int k = 0;
+    for (int c = 0; c < 3; c++) gr[i * 4 + c] = c == (int)axis ? 128 : ((pick >> k++) & 1u) ? 0 : 255;
+    gr[i * 4 + 3] = 255;
+  }
+  W.grads = t3_data3d_texture_new(GRADS, GRADS, GRADS, gr, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
+  free(gr);
+  W.grads->mag_filter = W.grads->min_filter = T3_NEAREST;
+  W.grads->wrap_s = W.grads->wrap_t = W.grads->wrap_r = T3_REPEAT;
+  cw_surface_set_global_texture("erorock", "grads", W.grads);
+  cw_surface_set_global_texture("erostone", "grads", W.grads);
   W.clumps = clumps_texture();
   cw_surface_set_global_texture("erosand", "clumps", W.clumps);
 }
@@ -496,14 +514,14 @@ void world_unload(void) {
   for (int i = 0; i < 6; i++)
     if (mats[i]) cw_surface_remove(mats[i], names[i]), t3_release(mats[i]);
   if (W.steel) cw_surface_remove(W.steel, "erosteel"), t3_release(W.steel);
-  t3_texture *tex[10] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump, W.dice, W.runs, W.clumps };
-  for (int i = 0; i < 10; i++)
+  t3_texture *tex[11] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump, W.dice, W.runs, W.clumps, W.grads };
+  for (int i = 0; i < 11; i++)
     if (tex[i]) t3_release(tex[i]);
   asset_free();
   W.world = W.canyon = W.ball = W.probe = (cw_node){ 0 };
   W.rock = W.sand = W.stone = W.steel = NULL;
   W.rock_far = W.sand_far = W.stone_far = NULL;
-  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = W.dice = W.runs = W.clumps = NULL;
+  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = W.dice = W.runs = W.clumps = W.grads = NULL;
   W.noise_done = false;
   sandnoise_free();
   W.step = 0, W.next_mesh = 0, W.triangles = 0;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.77.10
+
+- **Erosion** runs faster: the rock's and the stones' grain noise (simplex noise with its slope, three fields a
+  pixel close up) read each lattice corner's gradient from a table of random ones made once (128 cells a side,
+  repeating, 8 MB) instead of hashing every corner at every pixel. The grain is a different random set of the same
+  size and strength (close-up rock's fine detail before and after agrees within half a percent). GPU time a frame at
+  1920x1080 (p95) fell by about 0.6 to 0.7 ms on the slower test GPU.
+
 ## 0.77.9
 
 - **Erosion** runs faster: the sand's clumps of grains (the same Perlin noise at 3 mm and 9 mm) are read from a

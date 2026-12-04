@@ -2,16 +2,16 @@
 // materials.js createStone(): dark to brown by each stone's own tone, the bigger nearer the rock, specked, dusted on
 // top; lit by the bake's light of the sand where each lies (the light gathered in the vertex colour; its level in
 // uv1.x and the stone's tone in uv1.y: a stone's light is not turned, being small) beside the sun.
-import { whereOf, noiseNode, turnedLight, ballShade, ballSun, ROCK } from './lib/erosion.mjs';
+import { whereOf, gradNoiseNode, turnedLight, ballShade, ballSun, ROCK } from './lib/erosion.mjs';
 
 export const name = 'erostone';
-export const params = { light: 'vec4', ball: 'vec4', lod: 'vec4' };  // lod.x: how many times coarser than the pixel (1; the ball's reflection more)
+export const params = { light: 'vec4', ball: 'vec4', lod: 'vec4', grads: { texture3d: true, wrap: 'repeat', filter: 'nearest' } };  // grads: the grain noise's gradients (src/world.c)  // lod.x: how many times coarser than the pixel (1; the ball's reflection more)
 const STONE = { dark: [.035, .026, .023], brown: [.125, .074, .052], rock: [.25, .155, .105] };
 
 export function surface({ TSL, p: P, base, caster }) {
   if (caster) return {};
   const { vec3, vec4, mix, smoothstep, fwidth, cameraViewMatrix, normalWorldGeometry, positionWorld, uv, vertexColor } = TSL;
-  const where = whereOf(TSL), grainNoise = noiseNode(TSL, 7);
+  const where = whereOf(TSL), grainNoise = gradNoiseNode(TSL, P.grads, 7);
   const p = positionWorld, n = normalWorldGeometry, footprint = fwidth(p).length().mul(P.lod.x).max(1e-5), tone = uv(1).y;
   const speck = where(footprint.lessThan(.012), [p], vec4(0), q => grainNoise(q.mul(140)));
   const own = mix(vec3(...STONE.dark), vec3(...STONE.brown), tone.clamp(0, 1)), big = mix(own, vec3(...STONE.rock), tone.sub(1).clamp(0, 1));
