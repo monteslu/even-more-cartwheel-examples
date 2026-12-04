@@ -99,6 +99,12 @@ void world_frame(const world_view *v, float dt);
 void world_trail(float ax, float az, float bx, float bz, float oa, float ob);
 int world_triangles(void);
 bool world_baking(void);
+
+/* sandnoise.c */
+bool sandnoise_begin(void);
+bool sandnoise_step(int rows);
+t3_texture *sandnoise_texture(float at[4]);
+void sandnoise_free(void);
 float world_bake_progress(void); /* how much of the reflections' bake is done, 0 to 1 */
 
 /* fx.c */

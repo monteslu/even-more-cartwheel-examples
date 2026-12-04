@@ -46,7 +46,8 @@ static struct {
   cw_node root, world, canyon, mirror, sun, cam, ball, probe;
   t3_material *rock, *sand, *stone, *steel;
   t3_material *rock_far, *sand_far, *stone_far; /* the same, worked out coarser, for the ball's reflection (REFLECTION_LOD) */
-  t3_texture *strata, *ribs, *volume, *sets, *trail, *black;
+  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise;
+  bool noise_done;
   float ball_param[4], light_param[4], trail_param[4];
 } W;
 
@@ -105,10 +106,11 @@ static void register_surfaces(void) {
   cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 8 });
   static const cw_surface_param sand[] = {
     { "trail", CW_SURFACE_TEXTURE }, { "trailAt", CW_SURFACE_VEC4, .value = { 0.035f, 512, 0, 0 } },
+    { "noise", CW_SURFACE_TEXTURE }, { "noiseAt", CW_SURFACE_VEC4, .value = { 0, 0, 1, 1 } },
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 5 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 7 });
   static const cw_surface_param stone[] = {
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
@@ -420,14 +422,16 @@ void world_unload(void) {
   for (int i = 0; i < 6; i++)
     if (mats[i]) cw_surface_remove(mats[i], names[i]), t3_release(mats[i]);
   if (W.steel) cw_surface_remove(W.steel, "erosteel"), t3_release(W.steel);
-  t3_texture *tex[5] = { W.strata, W.ribs, W.volume, W.sets, W.black };
-  for (int i = 0; i < 5; i++)
+  t3_texture *tex[6] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise };
+  for (int i = 0; i < 6; i++)
     if (tex[i]) t3_release(tex[i]);
   asset_free();
   W.world = W.canyon = W.ball = W.probe = (cw_node){ 0 };
   W.rock = W.sand = W.stone = W.steel = NULL;
   W.rock_far = W.sand_far = W.stone_far = NULL;
-  W.strata = W.ribs = W.volume = W.sets = W.black = NULL;
+  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = NULL;
+  W.noise_done = false;
+  sandnoise_free();
   W.step = 0, W.next_mesh = 0, W.triangles = 0;
   RF.n = 0, RF.baked = 0, RF.done = 0;
   memset(tris_of, 0, sizeof tris_of);
@@ -440,6 +444,7 @@ bool world_build_step(cw_node root, int *done, int *total) {
     bool first = !W.once;
     if (first) register_surfaces();
     build_textures();
+    W.noise_done = !sandnoise_begin();
     W.root = root;
     W.world = cw_node_new("Node3D", "World");
     cw_node_add_child(root, W.world);
@@ -487,11 +492,18 @@ bool world_build_step(cw_node root, int *done, int *total) {
       else if (e->kind == KIND_STONES) add_mesh(W.canyon, e, W.stone, LAYER_MAIN | LAYER_MIRROR, W.stone_far);
       else add_mesh(W.canyon, e, W.rock, LAYER_MIRROR, W.rock_far);
     }
+    /* (the sand's broad noise worked out beside the meshes, a block of rows a step) */
+    if (!W.noise_done) W.noise_done = sandnoise_step(96);
     *done = 5 + 85 * W.next_mesh / (A.mesh_count ? A.mesh_count : 1);
-    if (W.next_mesh >= A.mesh_count) W.step = 2;
+    if (W.next_mesh >= A.mesh_count && W.noise_done) W.step = 2;
     return false;
   }
   if (W.step == 2) {
+    float at[4] = { 0, 0, 1, 1 };
+    W.noise = sandnoise_texture(at);
+    sandnoise_free();
+    t3_material *sands[2] = { W.sand, W.sand_far };
+    for (int i = 0; i < 2; i++) cw_surface_set_texture(sands[i], "erosand", "noise", W.noise), cw_surface_set(sands[i], "erosand", "noiseAt", at, 4);
     build_ball();
     fit_shadow();
     if (!W.sky_built) build_sky(), W.sky_built = true;

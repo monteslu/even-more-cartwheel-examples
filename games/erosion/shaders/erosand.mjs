@@ -13,6 +13,8 @@ export const params = {
                     // the window round the ball it holds (m; src/fx.c: wrapped, so read only inside it)
   light: 'vec4',    // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',
+  noise: { texture: true, wrap: 'clamp', filter: 'linear' },  // the broad noise, worked out once a course (src/sandnoise.c)
+  noiseAt: 'vec4',  // where it lies: its corner (x, z), then its texels a metre over its width and height
   lod: 'vec4',      // x: how many times coarser than the pixel the sand is worked out (1; the ball's reflection a few times: src/world.c)
 };
 
@@ -51,9 +53,12 @@ export function surface({ TSL, p: P, base, caster }) {
   const hummocks = xz => mx_noise_float(vec3(xz.x, 0, xz.y).mul(1.1)).mul(.03).add(mx_noise_float(vec3(xz.x, 3.1, xz.y).mul(3.7)).mul(.008));
 
   const p = positionWorld, xz = vec2(p.x, p.z).toVar(), cameraPosition = cameraAt(TSL);
+  // the four broad fields (mx_noise_float of the position: the warp, the patches, the tint and the trodden), from the
+  // texture src/sandnoise.c works them out into once a course
+  const broad = texture(P.noise, xz.sub(P.noiseAt.xy).mul(P.noiseAt.zw)).level(0).toVar();
   const pixel = fwidth(p).length().mul(P.lod.x).max(1e-5).toVar();
   const seen = P.lod.x.lessThan(1.5); // (drawn for the view; the reflection leaves out what only the view shows)
-  const raised = where(pixel.lessThan(.06).and(seen), [p], vec2(0), q => vec2(trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, mx_noise_float(q.mul(.3).add(23))).mul(.75).add(.12)), hummocks(vec2(q.x, q.z))));
+  const raised = where(pixel.lessThan(.06).and(seen), [p], vec2(0), q => vec2(trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, broad.w).mul(.75).add(.12)), hummocks(vec2(q.x, q.z))));
   // the groove (ball.js track()): the trail texture laid on the ground, a texel every trailAt.x metres
   const at = texture(P.trail, xz.div(P.trailAt.x).div(P.trailAt.y)).level(0), behind = P.trailAt.z.sub(at.g);
   const there = smoothstep(0, .12, behind).mul(smoothstep(GROOVE.fade[0], GROOVE.fade[1], behind).oneMinus()).mul(P.light.z).mul(step(at.r, .3))
@@ -68,9 +73,9 @@ export function surface({ TSL, p: P, base, caster }) {
   const dpdx = dFdx(p), dpdy = dFdy(p), dhdx = dFdx(height), dhdy = dFdy(height);
   const r1 = cross(dpdy, normalWorldGeometry), r2 = cross(normalWorldGeometry, dpdx), det = dot(dpdx, r1);
   const slope = r1.mul(dhdx).add(r2.mul(dhdy)).div(det.abs().max(1e-12).mul(det.lessThan(0).select(float(-1), float(1)))).mul(smoothstep(.02, .06, pixel).oneMinus());
-  const warp = mx_noise_float(p.mul(.35)).mul(1.6);
+  const warp = broad.x.mul(1.6);
   const ripple = p.x.mul(.8).add(p.z.mul(.6)).add(warp).mul(TAU / .09);
-  const patches = smoothstep(.22, .6, mx_noise_float(p.mul(.22).add(7.7)));
+  const patches = smoothstep(.22, .6, broad.y);
   const rippleSlope = cos(ripple).mul(smoothstep(.35, 1.2, fwidth(ripple)).oneMinus()).mul(patches).mul(.14).mul(grooveInside.oneMinus());
   const ex = dFdx(xz), ey = dFdy(xz), area = ex.x.mul(ey.y).sub(ex.y.mul(ey.x)).toVar(), footprint = area.abs().mul(P.lod.x.mul(P.lod.x)).max(1e-12);
   const side = footprint.sqrt().toVar();
@@ -95,7 +100,7 @@ export function surface({ TSL, p: P, base, caster }) {
   const n = normalWorldGeometry;
   const g = slope.add(vec3(.8, 0, .6).mul(rippleSlope)).add(grainTilt).add(packing);
   const bumped = n.sub(g.sub(n.mul(dot(g, n)))).normalize().toVar();
-  const albedo = vec3(...ROCK.sand).mul(grooveInside.mul(.1).oneMinus()).mul(mx_noise_float(p.mul(1.7)).mul(.08).add(1)).mul(tint).mul(mix(float(1), shape, close)).toVar();
+  const albedo = vec3(...ROCK.sand).mul(grooveInside.mul(.1).oneMinus()).mul(broad.z.mul(.08).add(1)).mul(tint).mul(mix(float(1), shape, close)).toVar();
   const skyward = normalize(vec3(...SKYWARD));
   const facing = dot(bumped, skyward).div(dot(n, skyward).max(.2)).clamp(.7, 1.35);
   const hollow = footprints.mul(10).add(1).clamp(.8, 1.03);

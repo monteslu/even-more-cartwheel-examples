@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.77.3
+
+- **Erosion** runs faster: four of the sand's noise fields (the wind's warp of the ripples, the ripples' patches, the
+  sand's tint and where it is trodden), each a metre or more a feature, are worked out once a course while it loads,
+  at the height of the sand's own triangles, into a texture of 32 texels a metre over the sand (about 23 MB), and read
+  in one filtered fetch instead of four noise evaluations a pixel. Frames before and after are the same to within one
+  level in 255. The sand's pass costs about 1.8 ms less on the slower test GPU.
+
 ## 0.77.2
 
 - **Erosion** runs faster: the steel ball's reflection is baked. The canyon never moves, so what the ball reflects at
