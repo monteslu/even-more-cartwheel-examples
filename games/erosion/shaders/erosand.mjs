@@ -4,7 +4,7 @@
 // track(), here read from a texture laid on the ground round the ball: src/fx.c writes it as the ball rolls). Lit
 // by the bake's light turned for its relief, times the relief's own shading of that light (his userData.relief), the
 // glints by the bake's light (his emissiveNode), beside the engine's sun and its shadow.
-import { whereOf, hashes, turnedLight, ballShade, cameraAt, ROCK, sunDirection } from './lib/erosion.mjs';
+import { whereOf, hashes, turnedLight, ballShade, ballSun, cameraAt, ROCK, sunDirection } from './lib/erosion.mjs';
 
 export const name = 'erosand';
 export const params = {
@@ -13,6 +13,7 @@ export const params = {
                     // the window round the ball it holds (m; src/fx.c: wrapped, so read only inside it)
   light: 'vec4',    // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',
+  lod: 'vec4',      // x: how many times coarser than the pixel the sand is worked out (1; the ball's reflection a few times: src/world.c)
 };
 
 const TAU = Math.PI * 2;
@@ -50,8 +51,9 @@ export function surface({ TSL, p: P, base, caster }) {
   const hummocks = xz => mx_noise_float(vec3(xz.x, 0, xz.y).mul(1.1)).mul(.03).add(mx_noise_float(vec3(xz.x, 3.1, xz.y).mul(3.7)).mul(.008));
 
   const p = positionWorld, xz = vec2(p.x, p.z).toVar(), cameraPosition = cameraAt(TSL);
-  const pixel = fwidth(p).length().max(1e-5).toVar();
-  const raised = where(pixel.lessThan(.06), [p], vec2(0), q => vec2(trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, mx_noise_float(q.mul(.3).add(23))).mul(.75).add(.12)), hummocks(vec2(q.x, q.z))));
+  const pixel = fwidth(p).length().mul(P.lod.x).max(1e-5).toVar();
+  const seen = P.lod.x.lessThan(1.5); // (drawn for the view; the reflection leaves out what only the view shows)
+  const raised = where(pixel.lessThan(.06).and(seen), [p], vec2(0), q => vec2(trodden(vec2(q.x, q.z)).mul(smoothstep(-.05, .5, mx_noise_float(q.mul(.3).add(23))).mul(.75).add(.12)), hummocks(vec2(q.x, q.z))));
   // the groove (ball.js track()): the trail texture laid on the ground, a texel every trailAt.x metres
   const at = texture(P.trail, xz.div(P.trailAt.x).div(P.trailAt.y)).level(0), behind = P.trailAt.z.sub(at.g);
   const there = smoothstep(0, .12, behind).mul(smoothstep(GROOVE.fade[0], GROOVE.fade[1], behind).oneMinus()).mul(P.light.z).mul(step(at.r, .3))
@@ -70,7 +72,7 @@ export function surface({ TSL, p: P, base, caster }) {
   const ripple = p.x.mul(.8).add(p.z.mul(.6)).add(warp).mul(TAU / .09);
   const patches = smoothstep(.22, .6, mx_noise_float(p.mul(.22).add(7.7)));
   const rippleSlope = cos(ripple).mul(smoothstep(.35, 1.2, fwidth(ripple)).oneMinus()).mul(patches).mul(.14).mul(grooveInside.oneMinus());
-  const ex = dFdx(xz), ey = dFdy(xz), area = ex.x.mul(ey.y).sub(ex.y.mul(ey.x)).toVar(), footprint = area.abs().max(1e-12);
+  const ex = dFdx(xz), ey = dFdy(xz), area = ex.x.mul(ey.y).sub(ex.y.mul(ey.x)).toVar(), footprint = area.abs().mul(P.lod.x.mul(P.lod.x)).max(1e-12);
   const side = footprint.sqrt().toVar();
   const grainColour = h => {
     const coated = vec3(1).add(vec3(1, .9, .75).mul(h.y.sub(.5).mul(GRAINS.spread)));
@@ -81,7 +83,7 @@ export function surface({ TSL, p: P, base, caster }) {
     const cell = floor(xz.div(exp2(l).mul(GRAIN)));
     return grainColour(hash22(cell.add(vec2(l.mul(31.7), l.mul(11.3))))).sub(1).mul(exp2(l.negate())).add(1);
   };
-  const clumping = GRAINS.clumps.map((size, i) => where(side.lessThan(size * 1.5), [p], vec3(0), q => mx_noise_vec3(q.mul(1 / size).add(i * 3.1))).mul(smoothstep(.5, 1.5, side.div(size)).oneMinus())).reduce((a, b) => a.add(b)).toVar();
+  const clumping = GRAINS.clumps.map((size, i) => where(side.lessThan(size * 1.5).and(seen), [p], vec3(0), q => mx_noise_vec3(q.mul(1 / size).add(i * 3.1))).mul(smoothstep(.5, 1.5, side.div(size)).oneMinus())).reduce((a, b) => a.add(b)).toVar();
   const clumps = clumping.y.mul(.16), packing = vec3(clumping.x, 0, clumping.z).mul(.12);
   const tint = mix(mixed(grainLevel), mixed(grainLevel.add(1)), fract(grainLod)).add(clumps).toVar();
   const close = smoothstep(.7, 1.5, side.div(GRAIN)).oneMinus().toVar();
@@ -115,12 +117,13 @@ export function surface({ TSL, p: P, base, caster }) {
     }
     return sum.mul(size.mul(size)).div(footprint);
   };
-  const glint = mix(glitter(0, 4), glitter(1, 3), between).mul(GLITTER.gain);
+  // (no glints in the ball's reflection: a grain's glint is far under what it shows of the sand)
+  const glint = where(seen, [], float(0), () => mix(glitter(0, 4), glitter(1, 3), between).mul(GLITTER.gain));
 
   const gathered = vertexColor().rgb.sub(1e-3).max(0), lobe = vec4(uv(0), uv(1));
   const light = turnedLight(TSL, gathered, lobe, bumped, P.light.y).mul(ballShade(TSL, P.ball, P.light.z, p, bumped)).mul(relief);
   return {
-    color: vec4(albedo.div(vertexColor().rgb.max(1e-6)), 1).mul(base.color),
+    color: vec4(albedo.div(vertexColor().rgb.max(1e-6)).mul(ballSun(TSL, P.ball, P.light.z, p)), 1).mul(base.color),
     normal: cameraViewMatrix.mul(vec4(bumped, 0)).xyz.normalize(),
     emissive: base.emissive.add(albedo.mul(light).mul(1 / Math.PI).add(gathered.mul(P.light.y).mul(glint))),
   };

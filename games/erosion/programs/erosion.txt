@@ -5,6 +5,7 @@
 # extend: ../shaders/erosteel.mjs
 # extend: ../shaders/erostream.mjs
 # extend: ../shaders/erodust.mjs
+# extend: ../shaders/eroline.mjs
 # surveyed (tools/programs.mjs): 8 state(s) the runs drew
 depth+xerostone
 depth+xerosand
@@ -37,3 +38,5 @@ standard+shadow+l1010+s100+xerosteel_plain_gi
 lambert+trans+lmap+c1lmap+l1010+xerostream
 lambert+trans+shadow+lmap+ds+c1lmap+l1010+s100+xerodust
 standard+shadow+l1010+s100+xerosteel_plain
+# surveyed (tools/programs.mjs): 1 state(s) the runs drew
+lambert+shadow+ds+l1010+s100+xeroline

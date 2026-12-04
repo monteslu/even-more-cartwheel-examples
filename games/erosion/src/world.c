@@ -5,16 +5,21 @@
  *                his sandstone, sand and stones (shaders/erorock.mjs, erosand.mjs, erostone.mjs) on Lambert
  *                materials, casting and taking the sun's shadow, both sides
  *   the light    the sun at his elevation and azimuth, his illuminance and colour, one shadow map over the whole
- *                canyon (fitted as his fitShadow()); his sky (three's SkyMesh as his createSky() sets it, in a cube
- *                the tools made) behind the crack at his scale
+ *                canyon (fitted as his fitShadow()), drawn once a course and held (the canyon never moves); the
+ *                ball's own shadow worked out exactly by the surfaces (lib/erosion.mjs ballSun()); his sky (three's
+ *                SkyMesh as his createSky() sets it, in a cube the tools made) behind the crack at his scale
  *   the ball     polished steel (shaders/erosteel.mjs: his dents and scratches), reflecting the canyon round it: a
- *                cube captured from its middle every frame of the bake's coarse walls, the sand and the stones */
+ *                cube captured from its middle every frame of the bake's coarse walls, the sand and the stones, drawn
+ *                there in copies of their materials that leave out the detail the reflection could never show
+ *                (REFLECTION_LOD) */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/debug.h"
 #include "cartwheel/environment.h"
+#include "cartwheel/pipeline.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/surface.h"
@@ -26,6 +31,11 @@
 /* every light in the scene times this (the engine holds a light under 100,000; the exposure is metered, so only the
  * picture's absolute EV moves) */
 #define LUX 0.25f
+/* the ball's reflection shows the canyon round it minified many times over (the whole of it in the ball's disc): the
+ * cube it reflects draws the rock, the sand and the stones worked out this many times coarser than its own texels
+ * (their surfaces' lod: the detail a texel of the reflection could never show left out, as a pixel far away leaves
+ * it out), and the sand without its grains' glints */
+#define REFLECTION_LOD 4.0f
 
 static struct {
   bool sky_built;
@@ -34,9 +44,25 @@ static struct {
   int step, next_mesh, triangles;
   cw_node root, world, canyon, mirror, sun, cam, ball, probe;
   t3_material *rock, *sand, *stone, *steel;
+  t3_material *rock_far, *sand_far, *stone_far; /* the same, worked out coarser, for the ball's reflection (REFLECTION_LOD) */
   t3_texture *strata, *ribs, *volume, *sets, *trail, *black;
   float ball_param[4], light_param[4], trail_param[4];
 } W;
+
+static int tris_of[4]; /* triangles of each kind of mesh (the build's log line) */
+
+/* the sun's shadow map holds the canyon alone (the ball's shadow is the surfaces' own, lib/erosion.mjs ballSun()),
+ * which never moves: it is drawn once a course, in the frames after the course is built, and held from then on (the
+ * renders of a frame then use it as it stands). EROSION_SHADOW_LIVE=1 draws it every frame, as before (development) */
+static int shadow_fresh = 2;
+static void shadow_hold_exec(cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  if (!ctx->renderer) return;
+  if (shadow_fresh > 0) { shadow_fresh--; return; }
+  static int live = -1;
+  if (live < 0) live = getenv("EROSION_SHADOW_LIVE") && atoi(getenv("EROSION_SHADOW_LIVE"));
+  if (!live) t3_renderer_set_shadow_hold(ctx->renderer, true);
+}
 
 static t3_vec3 V3(float x, float y, float z) { return (t3_vec3){ x, y, z }; }
 
@@ -65,17 +91,20 @@ static void register_surfaces(void) {
   static const cw_surface_param rock[] = {
     { "strata", CW_SURFACE_TEXTURE }, { "ribtex", CW_SURFACE_TEXTURE }, { "volume", CW_SURFACE_TEXTURE }, { "sets", CW_SURFACE_TEXTURE },
     { "look", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0.5f } }, { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
+    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 7 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 8 });
   static const cw_surface_param sand[] = {
     { "trail", CW_SURFACE_TEXTURE }, { "trailAt", CW_SURFACE_VEC4, .value = { 0.035f, 512, 0, 0 } },
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
+    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 4 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erosand", .params = sand, .param_count = 5 });
   static const cw_surface_param stone[] = {
     { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
+    { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erostone", .params = stone, .param_count = 2 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erostone", .params = stone, .param_count = 3 });
   static const cw_surface_param steel[] = { { "wear", CW_SURFACE_FLOAT, .value = { 1 } }, { "sun", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } } };
   cw_surface_register(&(cw_surface_desc){ .name = "erosteel", .params = steel, .param_count = 2 });
   fx_register_surfaces();
@@ -122,7 +151,23 @@ static void apply_params(t3_material *m, const char *surface) {
   }
 }
 
-static void add_mesh(cw_node parent, const ero_mesh *e, t3_material *mat, int layers) {
+static cw_node mesh_node(cw_node parent, t3_geometry *geo, t3_material *mat, int layers, bool cast, const char *name) {
+  t3_mesh *m = t3_mesh_new(geo, mat);
+  m->base.cast_shadow = cast, m->base.receive_shadow = true;
+  t3_object_set_layers(&m->base, (uint32_t)layers);
+  cw_node n = cw_node_new("MeshInstance3D", name);
+  cw_node_add_child(parent, n);
+  cw_node_set(n, "cast_shadow", cw_val_bool(cast));
+  cw_node_set(n, "receive_shadow", cw_val_bool(true));
+  cw_node_set(n, "static", cw_val_bool(true));
+  cw_node_set(n, "layers", cw_val_int(layers));
+  cw_mesh3d_set_procedural(n, m);
+  t3_release(m);
+  return n;
+}
+
+/* a mesh of the asset in mat on layers; far (the reflection's material) draws it where the reflection sees it */
+static void add_mesh(cw_node parent, const ero_mesh *e, t3_material *mat, int layers, t3_material *far) {
   t3_geometry *geo = t3_geometry_new();
   t3_attribute *at = t3_attribute_new(T3_FLOAT32, e->pos, e->nv, 3);
   t3_geometry_set_attribute(geo, T3_ATTR_POSITION, at), t3_release(at);
@@ -144,20 +189,18 @@ static void add_mesh(cw_node parent, const ero_mesh *e, t3_material *mat, int la
   t3_geometry_set_index(geo, at), t3_release(at);
   t3_geometry_compute_bounding_sphere(geo);
   t3_geometry_compute_bounding_box(geo);
-  t3_mesh *m = t3_mesh_new(geo, mat);
-  t3_release(geo);
   bool cast = e->kind != KIND_MIRROR_WALL;
-  m->base.cast_shadow = cast, m->base.receive_shadow = true;
-  t3_object_set_layers(&m->base, (uint32_t)layers);
-  cw_node n = cw_node_new("MeshInstance3D", e->kind == KIND_WALL ? "Wall" : e->kind == KIND_SAND ? "Sand" : e->kind == KIND_STONES ? "Stones" : "Mirror");
-  cw_node_add_child(parent, n);
-  cw_node_set(n, "cast_shadow", cw_val_bool(cast));
-  cw_node_set(n, "receive_shadow", cw_val_bool(true));
-  cw_node_set(n, "static", cw_val_bool(true));
-  cw_node_set(n, "layers", cw_val_int(layers));
-  cw_mesh3d_set_procedural(n, m);
-  t3_release(m);
+  const char *name = e->kind == KIND_WALL ? "Wall" : e->kind == KIND_SAND ? "Sand" : e->kind == KIND_STONES ? "Stones" : "Mirror";
+  /* the reflection's own walls are drawn in far alone; a mesh the view and the reflection both see is drawn in mat in
+   * the view and by a second mesh of the same geometry in far in the reflection */
+  bool own = e->kind == KIND_MIRROR_WALL, both = far && !own && (layers & LAYER_MIRROR);
+  mesh_node(parent, geo, own && far ? far : mat, both ? layers & ~LAYER_MIRROR : layers, cast, name);
+  if (both) {
+    mesh_node(parent, geo, far, LAYER_MIRROR, false, "Reflected");
+  }
+  t3_release(geo);
   if (e->kind != KIND_MIRROR_WALL) W.triangles += e->ni / 3;
+  tris_of[e->kind] += e->ni / 3;
 }
 
 /* his fitShadow(): one map over the whole canyon as the sun sees it, 2.5 m of margin */
@@ -223,7 +266,7 @@ static void build_ball(void) {
   t3_geometry *g = t3_sphere_geometry_new(BALL_RADIUS, 72, 48);
   t3_mesh *m = t3_mesh_new(g, W.steel);
   t3_release(g);
-  m->base.cast_shadow = true, m->base.receive_shadow = true;
+  m->base.cast_shadow = false, m->base.receive_shadow = true; /* (its shadow is the surfaces' own) */
   W.ball = cw_node_new("Node3D", "Ball");
   cw_node_add_child(W.world, W.ball);
   cw_node3d_set_object(W.ball, &m->base);
@@ -250,9 +293,9 @@ void world_unload(void) {
   if (W.step == 0) return;
   fx_unload();
   if (cw_node_valid(W.world)) cw_node_free(W.world);
-  const char *names[3] = { "erorock", "erosand", "erostone" };
-  t3_material *mats[3] = { W.rock, W.sand, W.stone };
-  for (int i = 0; i < 3; i++)
+  const char *names[6] = { "erorock", "erosand", "erostone", "erorock", "erosand", "erostone" };
+  t3_material *mats[6] = { W.rock, W.sand, W.stone, W.rock_far, W.sand_far, W.stone_far };
+  for (int i = 0; i < 6; i++)
     if (mats[i]) cw_surface_remove(mats[i], names[i]), t3_release(mats[i]);
   if (W.steel) cw_surface_remove(W.steel, "erosteel"), t3_release(W.steel);
   t3_texture *tex[5] = { W.strata, W.ribs, W.volume, W.sets, W.black };
@@ -261,8 +304,10 @@ void world_unload(void) {
   asset_free();
   W.world = W.canyon = W.ball = W.probe = (cw_node){ 0 };
   W.rock = W.sand = W.stone = W.steel = NULL;
+  W.rock_far = W.sand_far = W.stone_far = NULL;
   W.strata = W.ribs = W.volume = W.sets = W.black = NULL;
   W.step = 0, W.next_mesh = 0, W.triangles = 0;
+  memset(tris_of, 0, sizeof tris_of);
 }
 
 bool world_build_step(cw_node root, int *done, int *total) {
@@ -280,6 +325,10 @@ bool world_build_step(cw_node root, int *done, int *total) {
     W.rock = lit_material("erorock"), apply_params(W.rock, "erorock");
     W.sand = lit_material("erosand"), apply_params(W.sand, "erosand");
     W.stone = lit_material("erostone");
+    const float far[4] = { REFLECTION_LOD, 0, 0, 0 };
+    W.rock_far = lit_material("erorock"), apply_params(W.rock_far, "erorock"), cw_surface_set(W.rock_far, "erorock", "lod", far, 4);
+    W.sand_far = lit_material("erosand"), apply_params(W.sand_far, "erosand"), cw_surface_set(W.sand_far, "erosand", "lod", far, 4);
+    W.stone_far = lit_material("erostone"), cw_surface_set(W.stone_far, "erostone", "lod", far, 4);
     W.step = 1;
     *done = 5;
     if (!first) return false;
@@ -296,6 +345,8 @@ bool world_build_step(cw_node root, int *done, int *total) {
     cw_node_set(W.sun, "shadow_size", cw_val_int(4096));
     cw_node_set(W.sun, "shadow_bias", cw_val_float(-0.0004f));
     cw_node_set(W.sun, "shadow_normal_bias", cw_val_float(0.02f));
+    cw_pipeline_add_pass(cw_pipeline_of(cw_scene_app_tree()), &(cw_pass_desc){ .name = "ero_sun_held", .phase = CW_PHASE_SHADOW, .order = 1000,
+                                                                              .execute = shadow_hold_exec, .webgpu = true });
     W.cam = cw_node_new("Camera3D", "Cam");
     cw_node_add_child(root, W.cam);
     cw_node_set(W.cam, "fov", cw_val_float(52));
@@ -308,10 +359,10 @@ bool world_build_step(cw_node root, int *done, int *total) {
   if (W.step == 1) {
     for (int k = 0; k < 6 && W.next_mesh < A.mesh_count; k++, W.next_mesh++) {
       const ero_mesh *e = &A.meshes[W.next_mesh];
-      if (e->kind == KIND_WALL) add_mesh(W.canyon, e, W.rock, LAYER_MAIN);
-      else if (e->kind == KIND_SAND) add_mesh(W.canyon, e, W.sand, LAYER_MAIN | LAYER_MIRROR);
-      else if (e->kind == KIND_STONES) add_mesh(W.canyon, e, W.stone, LAYER_MAIN | LAYER_MIRROR);
-      else add_mesh(W.canyon, e, W.rock, LAYER_MIRROR);
+      if (e->kind == KIND_WALL) add_mesh(W.canyon, e, W.rock, LAYER_MAIN, NULL);
+      else if (e->kind == KIND_SAND) add_mesh(W.canyon, e, W.sand, LAYER_MAIN | LAYER_MIRROR, W.sand_far);
+      else if (e->kind == KIND_STONES) add_mesh(W.canyon, e, W.stone, LAYER_MAIN | LAYER_MIRROR, W.stone_far);
+      else add_mesh(W.canyon, e, W.rock, LAYER_MIRROR, W.rock_far);
     }
     *done = 5 + 85 * W.next_mesh / (A.mesh_count ? A.mesh_count : 1);
     if (W.next_mesh >= A.mesh_count) W.step = 2;
@@ -322,6 +373,8 @@ bool world_build_step(cw_node root, int *done, int *total) {
     fit_shadow();
     if (!W.sky_built) build_sky(), W.sky_built = true;
     fx_build(W.world, LUX);
+    shadow_fresh = 2;
+    cw_info("erosion: triangles: walls %d, sand %d, stones %d, the reflection's walls %d", tris_of[KIND_WALL], tris_of[KIND_SAND], tris_of[KIND_STONES], tris_of[KIND_MIRROR_WALL]);
     W.step = 3;
     *done = 100;
     return true;
@@ -345,8 +398,8 @@ void world_frame(const world_view *v, float dt) {
   cw_node_set(W.ball, "visible", cw_val_bool(v->ball_on));
   cw_node3d_set_position(W.probe, V3(v->ball[0], v->ball[1], v->ball[2]));
   const float ball[4] = { v->ball[0], v->ball[1], v->ball[2], BALL_RADIUS }, light[4] = { 1, LUX, v->ball_on ? 1.f : 0.f, 0 };
-  const char *names[3] = { "erorock", "erosand", "erostone" };
-  for (int i = 0; i < 3; i++) {
+  const char *names[4] = { "erorock", "erosand", "erostone", "eroline" };
+  for (int i = 0; i < 4; i++) {
     cw_surface_set_global(names[i], "ball", ball, 4);
     cw_surface_set_global(names[i], "light", light, 4);
   }

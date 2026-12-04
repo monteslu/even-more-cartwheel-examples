@@ -69,6 +69,7 @@ static struct {
   int sand_mesh;
   float dust_light[3];
   cw_node parent, markers[8];
+  t3_material *marker_mats[8]; /* (each carries the line's surface, which holds it until taken off) */
   int marker_n;
 } F;
 
@@ -519,6 +520,8 @@ void fx_register_surfaces(void) {
   cw_surface_register(&(cw_surface_desc){ .name = "erostream", .params = stream, .param_count = 1 });
   static const cw_surface_param dust[] = { { "light", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } } };
   cw_surface_register(&(cw_surface_desc){ .name = "erodust", .params = dust, .param_count = 1 });
+  static const cw_surface_param line[] = { { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } } };
+  cw_surface_register(&(cw_surface_desc){ .name = "eroline", .params = line, .param_count = 2 });
 }
 
 /* the groove smoothed over (a run starts, the walk jumps): laid again from where the ball is */
@@ -536,6 +539,8 @@ void fx_unload(void) {
   if (F.stream_pos) t3_release(F.stream_pos);
   t3_release(F.dust_pos), t3_release(F.dust_life);
   free(F.texels), free(F.cell_start), free(F.cell_tris), free(F.tri_v);
+  for (int i = 0; i < F.marker_n; i++)
+    if (F.marker_mats[i]) cw_surface_remove(F.marker_mats[i], "eroline");
   memset(&F, 0, sizeof F);
 }
 
@@ -594,8 +599,10 @@ static void dust_light_at(const world_view *v, float out[3]) {
 /* the course's lines across the slot: the start line and the checkpoints, a pale band of sand raked level a hand wide,
  * lit by the sun and the bake's light where it lies */
 void fx_markers(float start, int count) {
-  for (int i = 0; i < F.marker_n; i++)
+  for (int i = 0; i < F.marker_n; i++) {
     if (cw_node_valid(F.markers[i])) cw_node_free(F.markers[i]);
+    if (F.marker_mats[i]) cw_surface_remove(F.marker_mats[i], "eroline"), F.marker_mats[i] = NULL;
+  }
   F.marker_n = 0;
   if (!F.built) return;
   for (int m = 0; m < count && m < 8; m++) {
@@ -640,6 +647,8 @@ void fx_markers(float start, int count) {
     light_at(c.x + c.nx * (low + high) / 2, c.z + c.nz * (low + high) / 2, l);
     mat->emissive = (t3_color){ alb[0] * l[0] * F.lux / 3.14159265f, alb[1] * l[1] * F.lux / 3.14159265f, alb[2] * l[2] * F.lux / 3.14159265f };
     mat->emissive_intensity = 0.55f; /* (the sand by it reads its light turned and shaded by its relief: about half) */
+    cw_surface_apply(mat, "eroline"); /* (in the ball's shadow where it stands in the sun) */
+    F.marker_mats[F.marker_n] = mat;
     t3_mesh *mesh = t3_mesh_new(g, mat);
     t3_release(g), t3_release(mat);
     mesh->base.cast_shadow = false, mesh->base.receive_shadow = true;

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.76.1
+
+- **Erosion** runs faster. The sun's shadow map holds the canyon alone and is drawn once a course, then held: the
+  canyon never moves, and it was being drawn again every frame over two million triangles. The ball's shadow is now
+  worked out exactly by the rock, the sand, the stones and the lines across the slot (a ray to the sun past the
+  ball, its edge softened by the sun's width), so it sits where it did, sharper at the ball's foot. The ball's
+  reflection draws the canyon in copies of its materials that leave out what a reflection seen that small could
+  never show (grain, pits, knots, footprints, the sand's glints), and the frame starts with a depth-only pass, so the
+  sandstone and the sand are worked out once a pixel. Frames before and after match except at the ball's shadow. GPU
+  time a frame at 1920x1080 on the test GPUs fell by 15 to 25% (p95, GL and WebGPU), and the long frames over 20 ms
+  are rarer. `tests/erosion-perf.mjs` times a lap of the bot through romdev with the pipeline's pass timers (GL and
+  WebGPU; controls at four times the pixels and against an impossible bound must fail); `tests/erosion-compare.mjs`
+  puts the same frames of two builds side by side with their difference.
+- **Erosion** sounds like wind in a canyon and a ball on sand, not static. Most of its sound was noise above 4 kHz
+  (the sand pouring in every sunbeam, sixteen of them at once, and a fluttering 5 kHz hiss under the ball, loud
+  enough to drive the limiter all the time). Now the wind is a low breath and a softer moan down the slot that swell
+  with the gusts, with a faint whistle only in the strongest; the sand in the beams is a sparse trickle of single
+  grains heard only close by; the ball rolling is the crunch of sand under it and a low rumble, both following its
+  speed and silent at rest; the knocks are duller. Everything is still made in code, every loop crossfaded where it
+  starts again, the bus darkened over 6 kHz and run under its limiter. `tests/erosion-sound.mjs` records the mix to
+  WAV through romdev (rolling, and at rest on the start line) and checks the energy over 4 kHz, the spectral centroid,
+  clipping, clicks and dropouts, with white noise at the same level and a recording with dropouts cut in as controls
+  that must fail.
+
 ## 0.76.0
 
 - **Erosion** (was Narrowline): the game takes the name of the work it is a port of, Mr.doob's Erosion (Codevember

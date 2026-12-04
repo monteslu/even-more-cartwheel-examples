@@ -128,3 +128,16 @@ export function cameraAt(TSL) {
   const t = V.element(3).xyz;
   return vec3(dot(V.element(0).xyz, t), dot(V.element(1).xyz, t), dot(V.element(2).xyz, t)).negate();
 }
+
+// the ball's shadow in the sun (the sun's shadow map holds the canyon alone, drawn once a course; the ball's own is
+// worked out here, exactly): how much of the sun reaches p past the ball (`ball`: its middle and radius; `on`), the
+// edge softened by the sun's own width (about half a degree) over the distance to the ball, as a shadow map's filter
+// softens it. Multiplies what the engine's sun gives (the surface's colour), never the bake's light.
+export function ballSun(TSL, ball, on, p) {
+  const { dot, normalize, smoothstep, step, vec3, float, mix } = TSL;
+  const toSun = normalize(vec3(sunDirection.x, sunDirection.y, sunDirection.z));
+  const c = ball.xyz.sub(p), along = dot(c, toSun), off = c.sub(toSun.mul(along)).length();
+  const soft = along.max(0).mul(.0093).add(.035);
+  const lit = smoothstep(ball.w.sub(soft), ball.w.add(soft), off);
+  return mix(float(1), lit, step(0, along).mul(on));
+}

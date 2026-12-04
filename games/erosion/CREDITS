@@ -40,8 +40,8 @@ His files, and where they are in this game:
 - shaders/erosteel.mjs: ball.js's dents and scratches, and the scratches' glint in the sun.
 - shaders/erostream.mjs: streams.js's threads, dashes, haze, pulse and phase; shaders/erodust.mjs: ball.js's dust.
 - src/fx.c: streams.js's ribbons, ball.js's groove (stamp(), lay()), dust puffs, measureSunlit() and its spotlight.
-- src/sound.c: soundscape.js (the slot's ring, the wind and its whistle, the sand in the beams, the ball rolling and
-  its knocks), on the engine's mixer.
+- src/sound.c: after soundscape.js (the slot's ring, the wind and its whistle, the sand in the beams, the ball rolling and
+  its knocks), on the engine's mixer, made darker and softer (the sand and the rolling as grains, not hiss).
 - src/post.c: post-processing.js, exposure.js and display-transform.js (the metering, white balance, exposure,
   vignette and filmicHDR).
 - src/walk.c: viewer.js's walk and follow camera, ball.js's roll().

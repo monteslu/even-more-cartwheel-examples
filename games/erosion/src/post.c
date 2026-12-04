@@ -262,6 +262,9 @@ void post_install(cw_tree *tree) {
   s->exposure = 1, s->exposure_ev = 0;
   s->auto_exposure = false;
   s->taa = true;
+  /* a depth-only pass first: the sandstone and the sand are dear to work out, and the slot's walls stand behind one
+   * another, so each pixel is worked out once, for the surface in front */
+  s->depth_prepass = true;
   s->bloom = true, s->bloom_intensity = 0.07f, s->bloom_threshold = 1.2f;
   s->vignette = false;
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_meter", .phase = CW_PHASE_POST, .order = 285, .reads = CW_RES_COLOR | CW_RES_DEPTH, .execute = meter_exec, .webgpu = true });

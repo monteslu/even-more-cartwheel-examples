@@ -6,7 +6,7 @@
 // as irradiance times the albedo over pi: here the emissive) beside the engine's sun and its shadow.
 // The light comes with each vertex: the light gathered in its colour (the material keeps vertex colours on, so the
 // colour returned is the albedo over it), the lobe it is turned by in its two uv sets (src/view.c packs them).
-import { whereOf, hashes, noiseNode, volumeOf, laminaField, turnedLight, ballShade, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
+import { whereOf, hashes, noiseNode, volumeOf, laminaField, turnedLight, ballShade, ballSun, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
 
 export const name = 'erorock';
 export const params = {
@@ -17,6 +17,8 @@ export const params = {
   look: 'vec4',   // bands, relief, laminae, ribs (settings.js)
   light: 'vec4',  // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',   // the ball's middle and radius
+  lod: 'vec4',    // x: how many times coarser than the pixel the rock is worked out (1; the ball's reflection, which shows it
+                  // minified many times over, a few times coarser: src/world.c)
 };
 
 export function surface({ TSL, p: P, base, caster }) {
@@ -31,7 +33,8 @@ export function surface({ TSL, p: P, base, caster }) {
 
   const p = positionWorld, cameraPosition = cameraAt(TSL);
   const { ell, above, under, tone: setTone, red, seam, lamina, dip, grad } = laminaField(TSL, p, P.sets);
-  const spread = fwidth(ell).max(1e-5), pixel = abs(dot(dFdx(p), dip)).add(abs(dot(dFdy(p), dip))).max(1e-5).toVar(), footprint = fwidth(p).length().max(1e-5).toVar();
+  const coarse0 = P.lod.x, seen = P.lod.x.lessThan(1.5); // (seen: drawn for the view; the reflection leaves out what only the view shows)
+  const spread = fwidth(ell).mul(coarse0).max(1e-5), pixel = abs(dot(dFdx(p), dip)).add(abs(dot(dFdy(p), dip))).mul(coarse0).max(1e-5).toVar(), footprint = fwidth(p).length().mul(coarse0).max(1e-5).toVar();
   const broad = volume(p.mul(.8)).toVar(), mid = volume(p.mul(1.45).add(3.3)).toVar(), wide = volume(p.mul(vec3(.21, .29, .21)).add(5.7)).toVar();
   const level = lamina.add(broad.x.mul(.03)).add(volume(p.mul(2.6).add(7.9)).x.mul(.0025)).toVar();
   const along = mid.x, comes = mix(smoothstep(-.75, .15, along), float(.8), smoothstep(.012, .05, pixel));
@@ -49,12 +52,12 @@ export function surface({ TSL, p: P, base, caster }) {
 
   const iron = red.add(smoothstep(.05, .5, wide.z.add(mid.w.mul(.3))).mul(.2)).add(smoothstep(.1, .5, coarse.g).mul(lens).mul(.28)).clamp(0, .8).mul(look.bands);
   const bed = mix(mix(mix(vec3(...ROCK.orange), vec3(...ROCK.rust), setTone.mul(.32).mul(look.bands)), vec3(...ROCK.pale), smoothstep(.7, 1, setTone).mul(.36).mul(look.bands)), vec3(...ROCK.red), iron);
-  const sandpaper = where(footprint.lessThan(.014), [p], vec4(0), q => grainNoise(q.mul(110)));
+  const sandpaper = where(footprint.lessThan(.014).and(seen), [p], vec4(0), q => grainNoise(q.mul(110)));
   const grain = sandpaper.x.mul(.07).mul(smoothstep(.003, .012, footprint).oneMinus());
   const blotch = mid.y, mottle = blotch.mul(.035);
   const tone = bed.mul(coarse.g.mul(.12).mul(lens.mul(.7).add(.3)).mul(look.bands).add(fine.g.mul(.1).mul(showing)).add(mottle).add(grain).add(1));
   const pits = (size, share, least, most, seed) => {
-    const found = where(footprint.lessThan(most * .5), [p, normalWorldGeometry, footprint], vec4(0), (q, n, fp) => {
+    const found = where(footprint.lessThan(most * .5).and(seen), [p, normalWorldGeometry, footprint], vec4(0), (q, n, fp) => {
       const cell = floor(q.div(size).add(seed)), h = hash31(cell), at = hash33(cell.add(19.7)).mul(.6).add(.2).add(cell.sub(seed)).mul(size);
       const off = q.sub(at), flat = off.sub(n.mul(dot(off, n)));
       const radius = h.mul(most - least).add(least), reach = flat.length().div(radius);
@@ -66,7 +69,7 @@ export function surface({ TSL, p: P, base, caster }) {
   const small = pits(.06, .2, .002, .0055, 0), large = pits(.31, .3, .005, .013, 7);
   const knotty = smoothstep(-.06, .26, wide.w.add(weathered.mul(.22)).add(mid.z.mul(.25)).sub(.05)).toVar();
   const knots = (size, share, least, most, seed) => {
-    const found = where(knotty.greaterThan(.01).and(footprint.lessThan(most * 1.3)), [p, normalWorldGeometry, footprint, knotty], vec4(0), (q, n, fp, kn) => {
+    const found = where(knotty.greaterThan(.01).and(footprint.lessThan(most * 1.3)).and(seen), [p, normalWorldGeometry, footprint, knotty], vec4(0), (q, n, fp, kn) => {
       const cell = floor(q.div(size).add(seed)), h = hash31(cell), at = hash33(cell.add(43.1)).mul(.5).add(.25).add(cell.sub(seed)).mul(size);
       const off = q.sub(at), flat = off.sub(n.mul(dot(off, n)));
       const radius = h.mul(most - least).add(least), reach = flat.length().div(radius);
@@ -96,7 +99,7 @@ export function surface({ TSL, p: P, base, caster }) {
   const slope = fine.r.mul(1.2).mul(showing).add(rib.r.mul(ribbing)).add(swell.r.mul(swelling)).add(coarse.r.mul(weathered.mul(.4).add(.4)).mul(lens).mul(stretch.mul(.5).add(.5)).mul(edgeOn.mul(.6).add(.4)).mul(look.bands)).mul(clean).mul(look.relief);
   const n = normalWorldGeometry;
   const roughness = sandpaper.yzw.mul(weathered.mul(.012).add(knotty.mul(.02)).add(seamed.mul(.03)).add(.015)).mul(smoothstep(.004, .014, footprint).oneMinus());
-  const uneven = where(footprint.lessThan(.07), [vec3(p.x.mul(4), lamina.mul(15), p.z.mul(4))], vec4(0), q => grainNoise(q)).yzw.mul(vec3(.004, .0055, .004)).mul(weathered.mul(.8).add(seamed.mul(2.5)).add(.9)).mul(smoothstep(.02, .07, footprint).oneMinus());
+  const uneven = where(footprint.lessThan(.07).and(seen), [vec3(p.x.mul(4), lamina.mul(15), p.z.mul(4))], vec4(0), q => grainNoise(q)).yzw.mul(vec3(.004, .0055, .004)).mul(weathered.mul(.8).add(seamed.mul(2.5)).add(.9)).mul(smoothstep(.02, .07, footprint).oneMinus());
   const g = dip.mul(slope).add(grad.mul(off.mul(crack).mul(.65).add(parting.mul(.36)).sub(notch.mul(.42)).add(lip.mul(.34)))).add(uneven).add(small.slope.mul(1.2)).add(large.slope.mul(1.1)).add(proud).add(roughness).mul(look.relief);
   const bumped = n.sub(g.sub(n.mul(dot(g, n)))).normalize().toVar();
 
@@ -104,7 +107,7 @@ export function surface({ TSL, p: P, base, caster }) {
   const gathered = vertexColor().rgb.sub(1e-3).max(0), lobe = vec4(uv(0), uv(1));
   const light = turnedLight(TSL, gathered, lobe, bumped, P.light.y).mul(ballShade(TSL, P.ball, P.light.z, p, bumped));
   return {
-    color: vec4(albedo.div(vertexColor().rgb.max(1e-6)), 1).mul(base.color),
+    color: vec4(albedo.div(vertexColor().rgb.max(1e-6)).mul(ballSun(TSL, P.ball, P.light.z, p)), 1).mul(base.color),
     normal: cameraViewMatrix.mul(vec4(bumped, 0)).xyz.normalize(),
     emissive: base.emissive.add(albedo.mul(light).mul(1 / Math.PI)),
   };

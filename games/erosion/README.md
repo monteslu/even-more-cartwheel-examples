@@ -22,3 +22,5 @@ again, `npm install --prefix games/erosion/tools/erosion`, then
 `node games/erosion/tools/erosion/build-course.mjs 303 808 777` (the courses, about five minutes each),
 `build-canyon.mjs` (his own canyon, for the port's look checks) and `build-sky.mjs`. Each is packed
 (tools/erosion/pack-canyon.mjs: quantized, meshoptimizer-coded). Frames: `node tests/erosion-port.mjs` (romdev).
+GPU time: `node tests/erosion-perf.mjs` (romdev, GL and WebGPU, with the pass timers); two builds side by side:
+`node tests/erosion-compare.mjs a.wasc b.wasc out/dir`; the sound as WAV, checked: `node tests/erosion-sound.mjs out/dir`.
