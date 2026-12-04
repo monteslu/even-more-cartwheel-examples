@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.77.4
+
+- **Erosion** runs faster: its camera response (the vignette and the film curve) is worked out by the engine's tone
+  map pass as a scene grade instead of in a full-frame pass of its own, and bloom's composite goes into that pass too:
+  two full-frame passes fewer, the picture the same to the bit.
+
 ## 0.77.3
 
 - **Erosion** runs faster: four of the sand's noise fields (the wind's warp of the ripples, the ripples' patches, the

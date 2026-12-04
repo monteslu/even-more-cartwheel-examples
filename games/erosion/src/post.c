@@ -11,9 +11,9 @@
  *                 does. What is exposed far past white (the pools of sun on the sand, many times white) is rolled
  *                 off from HIGHLIGHT_KNEE towards HIGHLIGHT_MAX, by its brightest channel so its colour holds,
  *                 after the metering, so the exposure and everything under the knee are his
- *   ero_response  (POST 490) his vignette and his camera response, filmicHDR (a straight line of slope 1.4 in stops
+ *   the grade     (the engine's scene grade, run by its tone map pass after bloom) his vignette and his camera response, filmicHDR (a straight line of slope 1.4 in stops
  *                 about middle grey from a little flare to a soft shoulder, each channel alike, SDR): linear display
- *                 values, which the engine's tone map (set to NONE) only encodes */
+ *                 values, which the tone map (set to NONE) then only encodes (ero_response, POST 490, as a pass of its own before) */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,6 +161,26 @@ static const char *RESPONSE_WGSL =
   "  return vec4f(x / pow(pow(x, vec3f(1.6)) + 1.0, vec3f(1.0 / 1.6)), 1.0);\n"
   "}\n";
 
+/* the same response as the engine's scene grade (cartwheel/pipeline.h cw_pipeline_set_scene_grade): run by the tone
+ * map pass on each pixel, after bloom, one full-frame pass fewer than ero_response; u_sg0 = saturation, contrast,
+ * vignette. The picture is the same (the graded value is rounded as ero_response's RGBA16F target held it) */
+static const char *GRADE_GLSL =
+  "vec3 cw_scene_grade(vec3 c, vec2 uv) {\n"
+  "  float vignette = 1.0 - smoothstep(0.3, 0.9, length(uv - 0.5)) * u_sg0.z * 0.3;\n"
+  "  vec3 light = max(c * vignette, 0.0);\n"
+  "  float lum = dot(light, " REC ");\n"
+  "  vec3 x = pow((max(mix(vec3(lum), light, u_sg0.x), 0.0) + 0.006) / (0.006 + 0.18), vec3(u_sg0.y)) * 0.18;\n"
+  "  return x / pow(pow(x, vec3(1.6)) + 1.0, vec3(1.0 / 1.6));\n"
+  "}\n";
+static const char *GRADE_WGSL =
+  "fn cw_scene_grade(c: vec3f, uv: vec2f) -> vec3f {\n"
+  "  let vignette = 1.0 - smoothstep(0.3, 0.9, length(uv - 0.5)) * u.u_sg0.z * 0.3;\n"
+  "  let light = max(c * vignette, vec3f(0.0));\n"
+  "  let lum = dot(light, vec3f(0.2126, 0.7152, 0.0722));\n"
+  "  let x = pow((max(mix(vec3f(lum), light, u.u_sg0.x), vec3f(0.0)) + 0.006) / (0.006 + 0.18), vec3f(u.u_sg0.y)) * 0.18;\n"
+  "  return x / pow(pow(x, vec3f(1.6)) + 1.0, vec3f(1.0 / 1.6));\n"
+  "}\n";
+
 static void kelvin(float k, float out[3]) {
   float T = fmaxf(1667, fminf(25000, k)), t = 1e3f / T, t2 = t * t, t3 = t2 * t;
   float x = T <= 4000 ? -.2661239f * t3 - .234358f * t2 + .8776956f * t + .17991f : -3.0258469f * t3 + 2.1070379f * t2 + .2226347f * t + .24039f;
@@ -269,5 +289,13 @@ void post_install(cw_tree *tree) {
   s->vignette = false;
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_meter", .phase = CW_PHASE_POST, .order = 285, .reads = CW_RES_COLOR | CW_RES_DEPTH, .execute = meter_exec, .webgpu = true });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_expose", .phase = CW_PHASE_POST, .order = 290, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = expose_exec, .webgpu = true });
-  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_response", .phase = CW_PHASE_POST, .order = 490, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = response_exec, .webgpu = true });
+  /* his response in the tone map pass (the scene grade); EROSION_RESPONSE_PASS=1 runs it as a pass of its own, as
+   * before (development: the side by sides) */
+  if (getenv("EROSION_RESPONSE_PASS") && atoi(getenv("EROSION_RESPONSE_PASS")))
+    cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_response", .phase = CW_PHASE_POST, .order = 490, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = response_exec, .webgpu = true });
+  else {
+    cw_pipeline_set_scene_grade(p, GRADE_GLSL, GRADE_WGSL);
+    const float sg[4] = { SATURATION, CONTRAST, VIGNETTE, 0 };
+    cw_pipeline_set_scene_grade_params(p, sg, NULL);
+  }
 }
