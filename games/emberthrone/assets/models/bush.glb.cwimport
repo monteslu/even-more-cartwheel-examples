@@ -1,0 +1,4 @@
+# the bush's far levels are authored (tools/make-foliage-lods.mjs: the outer leaf cards, index lists over the same
+# vertices): no simplified levels, no vertex reorder (which would drop or move the levels' vertices)
+mesh.optimize = false
+mesh.lods =

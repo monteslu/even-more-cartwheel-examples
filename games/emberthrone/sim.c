@@ -247,6 +247,13 @@ static void camera_step(const input *in) {
   for (int i = 1; i < MAXP; i++)
     if (S.a[i].used && S.a[i].state != ST_DEAD) tx += pos(&S.a[i]).x, ty += pos(&S.a[i]).y + CAM_LOOK_H, tz += pos(&S.a[i]).z, np++;
   tx /= (float)np, ty /= (float)np, tz /= (float)np;
+  /* the height followed through a short ease: walking a slope, a body's height moves a centimetre or two every other tick
+   * (the mover meets the ground in steps), and the camera held to it rigidly juddered up and down at 30 Hz
+   * (tests/emberthrone-steady.mjs); a fall, a jump or a teleport (over a metre and a half off) is followed at once */
+  const bool raw = getenv("ADV_PROBE_CAMRAW") != NULL; /* the camera of 0.77.1, held to each tick (the steady check's control) */
+  if (raw || !S.cam_head_set || fabsf(ty - S.cam_head_y) > 1.5f) S.cam_head_y = ty, S.cam_head_set = true;
+  else S.cam_head_y += (ty - S.cam_head_y) * (1 - expf(-dt / 0.06f));
+  ty = S.cam_head_y;
   float spread = 0;
   for (int i = 1; i < MAXP; i++)
     if (S.a[i].used && S.a[i].state != ST_DEAD) spread = fmaxf(spread, sqrtf(dist2(pos(&S.a[i]).x, pos(&S.a[i]).z, c.x, c.z)));
@@ -284,13 +291,24 @@ static void camera_step(const input *in) {
     S.cam_lock += ((lk ? 1.0f : 0.0f) - S.cam_lock) * 0.1f;
     if (S.cam_lock < 0.002f) S.cam_lock = 0;
     const float SIDE = 0.5f;
+    if (!lk) S.cam_lock_of = -1; /* (taken again later: fitted afresh) */
     if (lk) {
       float hs = KIND[t->kind].scale;
       cw_frame_point pts[2] = { { c.x, c.y + 0.95f, c.z, 1.0f },
                                 { pos(t).x, pos(t).y + KIND[t->kind].height * hs * 0.5f, pos(t).z, fmaxf(KIND[t->kind].height * 0.55f, KIND[t->kind].radius + 0.3f) * hs } };
       cw_frame_params fp = { .yaw = S.cam_yaw + SIDE, .pitch = S.cam_pitch, .fov_y = 60 * CW_PI / 180, .aspect = 16.0f / 9, .margin = 0.12f, .min_dist = 7.0f, .max_dist = 16 };
       cw_frame_result fr;
-      if (cw_frame_fit(&fp, pts, 2, &fr)) S.cam_lock_at = (t3_vec3){ fr.target[0], fr.target[1], fr.target[2] }, S.cam_lock_dist = fr.dist;
+      /* the fit eased over a few ticks: a foe's place steps unevenly tick to tick (its own moves, a turn of its body), and
+       * the camera held to each fit rigidly juddered back and forth with it at 30 Hz (tests/emberthrone-steady.mjs) */
+      if (cw_frame_fit(&fp, pts, 2, &fr)) {
+        const t3_vec3 at = { fr.target[0], fr.target[1], fr.target[2] };
+        if (raw || p->target != S.cam_lock_of) S.cam_lock_at = at, S.cam_lock_dist = fr.dist, S.cam_lock_of = p->target; /* (a new foe: its own fit at once) */
+        else {
+          const float k = 1 - expf(-dt / 0.08f);
+          S.cam_lock_at.x += (at.x - S.cam_lock_at.x) * k, S.cam_lock_at.y += (at.y - S.cam_lock_at.y) * k, S.cam_lock_at.z += (at.z - S.cam_lock_at.z) * k;
+          S.cam_lock_dist += (fr.dist - S.cam_lock_dist) * k;
+        }
+      }
     }
     if (S.cam_lock > 0) {
       float w = S.cam_lock * S.cam_lock * (3 - 2 * S.cam_lock);

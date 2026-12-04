@@ -1606,6 +1606,7 @@ static void build_flora(void);
 static void build_sky(cw_node world);
 static void build_cliffs(void);
 static void cliffs_drop(void);
+static void cliffs_drop_kind(bool rocks, bool ledges);
 static void build_ranges(cw_node world);
 static void foliage_maps(void);
 int world_cliff_check(float *worst);
@@ -1743,6 +1744,9 @@ void world_build(cw_tree *tree) {
     cw_node_set(g, "fade_mode", cw_val_enum("SHRINK")), cw_node_set(g, "fade", cw_val_float(0)), cw_node_set(g, "lod_blend", cw_val_float(0)), cw_node_set(g, "visible_range", cw_val_float(9));
   }
   if (getenv("ADV_PROBE_NOFOLIAGE")) { const char *n[8] = { "PathGrass", "PathWisps", "PathFlowers", "Bushes", "FlowerBushes", "Ferns", "FieldFlowers", "FieldGrass" }; for (int i = 0; i < 8; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } cw_node_free(cw_node_get(W_root, "World/Terrain/Reeds")); cliffs_drop(); } /* (the foliage layers, the reeds and the cliffs' rocks and ledge plants out: random sizes and turns, no shared planes) */
+  if (getenv("ADV_PROBE_DROP")) { char buf[256]; snprintf(buf, sizeof buf, "%s", getenv("ADV_PROBE_DROP")); for (char *t = strtok(buf, "+"); t; t = strtok(NULL, "+")) { char p[64]; snprintf(p, sizeof p, "World/Terrain/%s", t); cw_node_free(cw_node_get(W_root, p)); } } /* (perf probe: these terrain layers out) */
+  if (getenv("ADV_PROBE_SET")) { char buf[256]; snprintf(buf, sizeof buf, "%s", getenv("ADV_PROBE_SET")); for (char *t = strtok(buf, "+"); t; t = strtok(NULL, "+")) { char *dot = strchr(t, '.'), *eq = strchr(t, '='); if (!dot || !eq) continue; *dot = *eq = 0; char p[64]; snprintf(p, sizeof p, "World/Terrain/%s", t); cw_node n = cw_node_get(W_root, p); if (!strcmp(eq + 1, "true") || !strcmp(eq + 1, "false")) cw_node_set(n, dot + 1, cw_val_bool(eq[1] == 't')); else cw_node_set(n, dot + 1, cw_val_float((float)atof(eq + 1))); } } /* (perf probe: Layer.prop=value+...) */
+  if (getenv("ADV_PROBE_NOCLIFFS") || getenv("ADV_PROBE_NOLEDGES")) cliffs_drop_kind(getenv("ADV_PROBE_NOCLIFFS") != NULL, getenv("ADV_PROBE_NOLEDGES") != NULL); /* (perf probe: the cliffs' rocks, or their ledge plants, out) */
   if (getenv("ADV_PROBE_NOPEBBLES")) cw_node_free(cw_node_get(W_root, "World/Terrain/Pebbles"));
   if (getenv("ADV_PROBE_NOSCATTER")) { const char *n[6] = { "Trees", "Pines", "Mangroves", "Stones", "Pebbles", "CanyonStones" }; for (int i = 0; i < 6; i++) { char p[48]; snprintf(p, sizeof p, "World/Terrain/%s", n[i]); cw_node_free(cw_node_get(W_root, p)); } }
   if (getenv("ADV_PROBE_NOSHADOW")) cw_node_set(W_sun, "shadow", cw_val_bool(false));
@@ -1958,7 +1962,8 @@ typedef struct tree { float x, y, z, yaw, s, phase; int sp, rg; } tree;
 static tree TREE[MAXTREE];
 static int ntree;
 /* the trees are drawn in tiles (FLORA_TILE metres, one species of one region): a tile near the camera draws its full
- * crowns (and they sway), a farther one a few large cards in their place (the impostor crown), and past FLORA_FAR none;
+ * crowns (and they sway), a farther one its far crown (CrownFar: the crown's outer leaf cards, tools/make-foliage-lods.mjs;
+ * the inner ones are hidden from that far), and past FLORA_FAR none;
  * each tile is one instanced draw per part, culled by its own bounds */
 #define FLORA_TILE 48.0f
 #define FLORA_NEAR 70.0f
@@ -2110,6 +2115,7 @@ static void build_flora(void) {
     for (int part = 0; part < 3; part++) {
       t3_mesh *src = part == 0 ? tm : part == 1 ? cm : fm;
       if (!src) continue;
+      if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], b->n);
       /* far crowns are past the sun's shadow range (40 m): they cast nothing */
       im->mesh.base.cast_shadow = part == 0 || (part == 1 && !nocrown), im->mesh.base.receive_shadow = true;
@@ -2136,7 +2142,7 @@ static void build_flora(void) {
   if (getenv("ADV_PROBE_NOTREES")) for (int f = 0; f < nfb; f++) cw_node_set(FB[f].node, "visible", cw_val_bool(false));
   cw_info("emberthrone: %d trees in %d tiles", ntree, nfb);
 }
-/* the trees' level of detail from the camera, every frame (render only): full crowns near, impostor crowns farther,
+/* the trees' level of detail from the camera, every frame (render only): full crowns near, the far crowns farther,
  * nothing past FLORA_FAR (the fog has them by then) */
 /* the cliffs' rock and ledge plant tiles (build_cliffs): the far class to CLIFF_FAR, the near class and the plants to
  * CLIFF_NEAR (each rock seated for the terrain levels that draw the land out to its class's distance) */
@@ -2446,6 +2452,11 @@ static void place_cliffs(void) {
 }
 int world_cliff_count(void) { return ncl; }
 static void cliffs_drop(void) { for (int c = 0; c < ncb; c++) cw_node_free(CB[c].node), CB[c].node = (cw_node){ 0 }; ncb = 0; }
+static void cliffs_drop_kind(bool rocks, bool ledges) {
+  int k = 0;
+  for (int c = 0; c < ncb; c++) { bool ledge = CB[c].kind >= 100; if ((ledge && ledges) || (!ledge && rocks)) cw_node_free(CB[c].node); else CB[k++] = CB[c]; }
+  ncb = k;
+}
 /* the rocks' and plants' tiles */
 static int cliff_key(const void *a, const void *b) {
   const cliff *p = a, *q = b;

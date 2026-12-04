@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.77.11
+
+- **Ember Throne** runs faster where it draws the most leaves. Its bushes are 450 leaf cards each, and its trees'
+  far crowns were the full crowns (960 cards on an oak): from afar every card was still tested and thrown away pixel
+  by pixel behind the outer ones. The bushes now have far levels made of their outer cards (the outer half past 40 m,
+  the outer 30% past 80 m; the full bush still casts within the sun's 40 m of shadow, and each bush swaps at its own
+  distance in one frame), and every tree's far crown is its outer 40% of cards (`tools/make-foliage-lods.mjs`).
+  Frames before and after at the same moment differ in under 0.6% of pixels wherever the camera stands where it stood
+  (elsewhere the camera's new ease, below, moves it a little). GPU time a frame at 1920x1080 High (p95) on the slower
+  test GPU: the glowcap wood 34.7 to 30.7 ms on WebGPU and 41.8 to 36.6 on GL, the spire's downs 27.4 to 25.1 and 33.5
+  to 30.3, the hollow 25.4 to 23.7 on WebGPU.
+- **Ember Throne**'s camera no longer judders. Walking a slope it followed the body's height in 2 cm steps every
+  other frame, and locked on it followed each tick's fit of the hero and the foe, which steps unevenly: both moved
+  the picture back and forth at 30 Hz by about a centimetre. The height it orbits and the lock-on framing now follow
+  through a short ease (60 and 80 ms; a new foe, a fall or a jump is taken at once). `tests/emberthrone-steady.mjs`
+  reads the camera's place every frame of the bot's journey on GL and WebGPU and fails on a shake (four whole swings
+  back and forth past 2 mm at 6 Hz or more), with an 8 Hz and a 12 Hz shake laid over the run as the controls that
+  must fail, and the camera of 0.77.1 (ADV_PROBE_CAMRAW) fails it.
+
 ## 0.77.10
 
 - **Erosion** runs faster: the rock's and the stones' grain noise (simplex noise with its slope, three fields a

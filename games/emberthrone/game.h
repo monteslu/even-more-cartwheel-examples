@@ -222,6 +222,9 @@ typedef struct sim {
   float cam_lock;         /* 0..1: how far the camera has moved to the lock-on framing (eased in and out) */
   t3_vec3 cam_lock_at;    /* the lock-on framing: the point looked at and the distance (kept while it eases out) */
   float cam_lock_dist;
+  int cam_lock_of;        /* the foe the lock-on framing was last fitted to */
+  float cam_head_y;       /* the height the camera orbits, eased (the body's own height on a slope moves in steps) */
+  bool cam_head_set;
   int interact;           /* the object the lead player can use now, -1 none */
   shock sh[4];
   stone st[MAXSTONE];

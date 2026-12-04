@@ -1590,6 +1590,11 @@ void view_camera(cw_node cam, float alpha, float aspect) {
   cw_node3d_look_at(cam, t, (t3_vec3){ 0, 1, 0 });
   float dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, l = sqrtf(dx * dx + dy * dy + dz * dz) + 1e-6f;
   CAM_P = p, CAM_F = (t3_vec3){ dx / l, dy / l, dz / l };
+  /* the camera's place for the debug channel (tests/emberthrone-steady.mjs: the camera never shakes) */
+  static float cam_dbg[3];
+  static bool cam_dbg_on;
+  if (!cam_dbg_on) cw_debug_field("cam.pos", cam_dbg, CW_DBG_F32, 3), cam_dbg_on = true;
+  cam_dbg[0] = p.x, cam_dbg[1] = p.y, cam_dbg[2] = p.z;
   CAM_ASPECT = aspect;
   cw_value v;
   CAM_FOV = cw_node_get_prop(cam, "fov", &v) && v.f > 1 ? (float)v.f : 60;
