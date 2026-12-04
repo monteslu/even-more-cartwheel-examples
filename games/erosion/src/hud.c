@@ -68,6 +68,8 @@ void hud_draw(const hud_state *h) {
   float u = cv.y / 1080.0f;
   char b[64];
   if (h->loading || h->screen == SCREEN_LOAD) {
+    /* (on a page of its own: the course is built and its reflections baked by the frames under it) */
+    cw_r2d_rect(cw_rect_make(0, 0, cv.x, cv.y), rgba(0.063f, 0.075f, 0.102f, 1));
     text("Carving the canyon", cv.x * 0.5f, cv.y * 0.45f, 44 * u, INK, CW_ALIGN_CENTER);
     return;
   }

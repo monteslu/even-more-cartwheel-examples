@@ -267,6 +267,7 @@ static void build_sky(void) {
   t3_release(cube);
 }
 
+static bool live_reflection(void);
 static void build_ball(void) {
   W.steel = t3_mesh_standard_material_new(0xffffff);
   W.steel->color = (t3_color){ 0.6f, 0.59f, 0.57f };
@@ -280,6 +281,7 @@ static void build_ball(void) {
   cw_node_add_child(W.world, W.ball);
   cw_node3d_set_object(W.ball, &m->base);
   t3_release(m);
+  if (!live_reflection()) return;
   W.probe = cw_node_new("ReflectionProbe3D", "BallProbe");
   cw_node_add_child(W.world, W.probe);
   cw_node_set(W.probe, "size", cw_val_vec3(2.2f, 2.2f, 2.2f));
@@ -292,6 +294,117 @@ static void build_ball(void) {
   cw_node_set(W.probe, "near", cw_val_float(0.05f));
   cw_node_set(W.probe, "far", cw_val_float(60));
   cw_node_set(W.probe, "cull_mask", cw_val_int(LAYER_MIRROR));
+}
+
+/* ── the ball's reflection, baked ──
+ * The canyon never moves, so what the ball reflects at a place along the course is the same every time it passes:
+ * the cube is captured once a course at a point every REFLECTION_SPACING metres along the line (at the ball's height,
+ * prefiltered as the live one was), while the course loads, and the ball reflects the two captures either side of it,
+ * cross-faded by how far it has come from one to the next. Each capture is a ReflectionProbe3D made ONCE, hidden
+ * once captured; the two in use are shown with their boxes round the ball, sized so that their weights (1 inside a
+ * box, falling over blend_distance to its faces, per pixel) are the cross-fade's. EROSION_LIVE_REFLECTION=1 captures
+ * one at the ball every frame instead, as before (development; the side by sides). */
+#define REFLECTION_SPACING 2.0f
+#define REFLECTIONS_MAX 160
+#define REFLECTION_BLEND 1000.0f
+/* a capture's face size: half the live one's (the ball, under a quarter of the screen across, shows them the same;
+ * seventy-five at 256 would hold some 470 MB of the GPU's memory, at 128 under 120) */
+#define REFLECTION_RES 128
+static struct {
+  cw_node node[REFLECTIONS_MAX];
+  float at[REFLECTIONS_MAX][3];
+  int n, shown[2], baked, wait, done;
+  float spacing, guess;
+} RF;
+
+static bool live_reflection(void) {
+  static int live = -1;
+  if (live < 0) live = getenv("EROSION_LIVE_REFLECTION") && atoi(getenv("EROSION_LIVE_REFLECTION"));
+  return live;
+}
+
+static cw_node reflection_probe(const char *name, float x, float y, float z) {
+  cw_node p = cw_node_new("ReflectionProbe3D", name);
+  cw_node_add_child(W.world, p);
+  cw_node3d_set_position(p, V3(x, y, z));
+  cw_node_set(p, "size", cw_val_vec3(1, 1, 1));
+  cw_node_set(p, "blend_distance", cw_val_float(REFLECTION_BLEND));
+  cw_node_set(p, "box_projection", cw_val_bool(false));
+  cw_node_set(p, "ambient", cw_val_bool(false));
+  cw_node_set(p, "resolution", cw_val_int(REFLECTION_RES));
+  cw_node_set(p, "update_mode", cw_val_enum("ONCE"));
+  cw_node_set(p, "near", cw_val_float(0.05f));
+  cw_node_set(p, "far", cw_val_float(60));
+  cw_node_set(p, "cull_mask", cw_val_int(LAYER_MIRROR));
+  return p;
+}
+
+static void reflections_build(void) {
+  RF.n = (int)ceilf(A.length / REFLECTION_SPACING);
+  if (RF.n > REFLECTIONS_MAX) RF.n = REFLECTIONS_MAX;
+  if (RF.n < 2) RF.n = 2;
+  RF.spacing = A.length / (float)RF.n;
+  RF.shown[0] = RF.shown[1] = -1, RF.baked = 0, RF.guess = 0, RF.wait = 3;
+  for (int i = 0; i < RF.n; i++) {
+    float t = RF.spacing * (float)i;
+    cpt c;
+    ero_centre(t, &c);
+    RF.at[i][0] = c.x, RF.at[i][1] = ero_floor(t, 0) - BALL_SUNK + BALL_RADIUS, RF.at[i][2] = c.z;
+    RF.node[i] = reflection_probe("Reflection", RF.at[i][0], RF.at[i][1], RF.at[i][2]);
+    cw_node_set(RF.node[i], "visible", cw_val_bool(false));
+  }
+}
+
+/* the captures, one a frame: the probe due shown alone, the surfaces lit as a frame of play lights them (the bake's
+ * strength, the ball shown) with the ball at the capture point, so its shade and its shadow on the sand under it are in
+ * what it reflects, as they were in a capture made at the ball. How many are made so far; once all are, every probe is
+ * hidden (each shown again while the ball is by it) */
+static int reflections_baked(void) {
+  int k = 0;
+  /* (the first frames draw the course's shadow map, which the captures then use: a capture before it would draw its
+   * own, with only what the capture sees casting) */
+  if (RF.wait > 0) { RF.wait--; return 0; }
+  while (k < RF.n) {
+    cw_value v;
+    if (!(cw_node_get_prop(RF.node[k], "captures", &v) && v.i > 0)) break;
+    cw_node_set(RF.node[k], "visible", cw_val_bool(false));
+    k++;
+  }
+  if (k < RF.n) {
+    const float *a = RF.at[k], ball[4] = { a[0], a[1], a[2], BALL_RADIUS }, light[4] = { 1, LUX, 1, 0 };
+    const char *names[4] = { "erorock", "erosand", "erostone", "eroline" };
+    for (int i = 0; i < 4; i++) cw_surface_set_global(names[i], "ball", ball, 4), cw_surface_set_global(names[i], "light", light, 4);
+    cw_node_set(RF.node[k], "visible", cw_val_bool(true));
+  } else RF.baked = 1;
+  RF.done = k;
+  return k;
+}
+
+/* the two captures either side of the ball, their boxes round it: a box of half size r + w x REFLECTION_BLEND gives
+ * every point of the ball (within r of its middle on each axis) a weight within r / REFLECTION_BLEND of w */
+static void reflections_frame(const float ball[3]) {
+  if (!RF.baked) return;
+  float u;
+  RF.guess = ero_locate(ball[0], ball[2], RF.guess, &u, NULL);
+  float s = ero_wrap(RF.guess) / RF.spacing;
+  int i = (int)floorf(s) % RF.n, j = (i + 1) % RF.n;
+  float f = s - floorf(s), w[2] = { 1 - f, f };
+  int want[2] = { i, j };
+  for (int k = 0; k < 2; k++) {
+    int was = RF.shown[k];
+    if (was >= 0 && was != want[0] && was != want[1]) cw_node_set(RF.node[was], "visible", cw_val_bool(false));
+  }
+  for (int k = 0; k < 2; k++) {
+    cw_node p = RF.node[want[k]];
+    float h = BALL_RADIUS * 1.05f + w[k] * REFLECTION_BLEND;
+    cw_node3d_set_position(p, V3(ball[0], ball[1], ball[2]));
+    cw_node_set(p, "size", cw_val_vec3(2 * h, 2 * h, 2 * h));
+    /* (its capture point stays where it was baked: a capture made again, for a new quality preset, is made there) */
+    const float *a = RF.at[want[k]];
+    cw_node_set(p, "origin_offset", cw_val_vec3(a[0] - ball[0], a[1] - ball[1], a[2] - ball[2]));
+    cw_node_set(p, "visible", cw_val_bool(true));
+    RF.shown[k] = want[k];
+  }
 }
 
 /* the course the next build makes (an asset of tools/erosion: canyon.bin, his; course-<seed>.bin, ours) */
@@ -316,6 +429,7 @@ void world_unload(void) {
   W.rock_far = W.sand_far = W.stone_far = NULL;
   W.strata = W.ribs = W.volume = W.sets = W.black = NULL;
   W.step = 0, W.next_mesh = 0, W.triangles = 0;
+  RF.n = 0, RF.baked = 0, RF.done = 0;
   memset(tris_of, 0, sizeof tris_of);
 }
 
@@ -384,7 +498,18 @@ bool world_build_step(cw_node root, int *done, int *total) {
     fx_build(W.world, LUX);
     shadow_fresh = 2;
     cw_info("erosion: triangles: walls %d, sand %d, stones %d, the reflection's walls %d", tris_of[KIND_WALL], tris_of[KIND_SAND], tris_of[KIND_STONES], tris_of[KIND_MIRROR_WALL]);
+    reflections_build(); /* (made with the live one too, so a run of either loads in the same frames) */
     W.step = 3;
+    *done = 90;
+    return false;
+  }
+  if (W.step == 3) {
+    /* (the captures are made by the frames' pipeline, one a frame, under the page that continues the loading screen) */
+    int k = reflections_baked();
+    *done = 90 + 10 * k / (RF.n ? RF.n : 1);
+    if (k < RF.n) return false;
+    cw_info("erosion: the ball's reflection baked at %d places along the course, every %.2f m", RF.n, RF.spacing);
+    W.step = 4;
     *done = 100;
     return true;
   }
@@ -394,18 +519,23 @@ bool world_build_step(cw_node root, int *done, int *total) {
 
 int world_triangles(void) { return W.triangles; }
 
+/* the course is drawn and only its reflections are being captured (they need frames: the warm-up hands over to them) */
+bool world_baking(void) { return W.step == 3; }
+float world_bake_progress(void) { return RF.n ? (float)RF.done / (float)RF.n : 0; }
+
 void world_trail(float ax, float az, float bx, float bz, float oa, float ob) { (void)ax, (void)az, (void)bx, (void)bz, (void)oa, (void)ob; }
 
 void world_frame(const world_view *v, float dt) {
   /* (no view yet: the frame a run begins on, before the walk has placed the camera, keeps the last one) */
-  if (W.step < 3 || v->fov <= 0) return;
+  if (W.step < 4 || v->fov <= 0) return;
   cw_node3d_set_position(W.cam, V3(v->cam[0], v->cam[1], v->cam[2]));
   cw_node3d_look_at(W.cam, V3(v->aim[0], v->aim[1], v->aim[2]), V3(0, 1, 0));
   cw_node_set(W.cam, "fov", cw_val_float(v->fov));
   cw_node3d_set_position(W.ball, V3(v->ball[0], v->ball[1], v->ball[2]));
   cw_node3d_set_quaternion(W.ball, (t3_quat){ v->ball_quat[0], v->ball_quat[1], v->ball_quat[2], v->ball_quat[3] });
   cw_node_set(W.ball, "visible", cw_val_bool(v->ball_on));
-  cw_node3d_set_position(W.probe, V3(v->ball[0], v->ball[1], v->ball[2]));
+  if (cw_node_valid(W.probe)) cw_node3d_set_position(W.probe, V3(v->ball[0], v->ball[1], v->ball[2]));
+  else reflections_frame(v->ball);
   const float ball[4] = { v->ball[0], v->ball[1], v->ball[2], BALL_RADIUS }, light[4] = { 1, LUX, v->ball_on ? 1.f : 0.f, 0 };
   const char *names[4] = { "erorock", "erosand", "erostone", "eroline" };
   for (int i = 0; i < 4; i++) {

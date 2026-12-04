@@ -106,14 +106,19 @@ export function surface({ TSL, p: P, base, caster }) {
   const perArea = float(1).div(area).toVar();
   const towardsCrack = normalize(cameraPosition.sub(p).normalize().add(vec3(0, 1, 0))).toVar();
   const glitter = (o, count) => {
-    const l = lvl.add(o), size = exp2(l), base = floor(corner.div(size)), salt = vec2(l.mul(17.3), l.mul(7.9));
+    const l = lvl.add(o), size = exp2(l), base = floor(corner.div(size)).toVar(), salt = vec2(l.mul(17.3), l.mul(7.9));
+    // (a grain whose glint point lies outside the pixel's footprint adds nothing, and the footprint lies within
+    // xz +- reach: only the cells up to the one holding xz + reach are worked out, the same sum for less)
+    const span = floor(xz.add(reach).div(size)).sub(base).toVar();
     let sum = float(0);
     for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
-      const cell = base.add(vec2(i, j)), h = hash42(cell.add(salt));
-      const d = cell.add(h.xy).mul(size).sub(xz);
-      const u = ey.y.mul(d.x).sub(ey.x.mul(d.y)).mul(perArea), v = ex.x.mul(d.y).sub(ex.y.mul(d.x)).mul(perArea);
-      const facet = normalize(bumped.add(vec3(h.z.sub(.5), 0, h.w.sub(.5)).mul(1.4)));
-      sum = sum.add(step(u.abs(), .5).mul(step(v.abs(), .5)).mul(dot(facet, towardsCrack).max(0).pow(GLITTER.sharpness)));
+      sum = sum.add(where(span.x.greaterThanEqual(i).and(span.y.greaterThanEqual(j)), [], float(0), () => {
+        const cell = base.add(vec2(i, j)), h = hash42(cell.add(salt));
+        const d = cell.add(h.xy).mul(size).sub(xz);
+        const u = ey.y.mul(d.x).sub(ey.x.mul(d.y)).mul(perArea), v = ex.x.mul(d.y).sub(ex.y.mul(d.x)).mul(perArea);
+        const facet = normalize(bumped.add(vec3(h.z.sub(.5), 0, h.w.sub(.5)).mul(1.4)));
+        return step(u.abs(), .5).mul(step(v.abs(), .5)).mul(dot(facet, towardsCrack).max(0).pow(GLITTER.sharpness));
+      }));
     }
     return sum.mul(size.mul(size)).div(footprint);
   };

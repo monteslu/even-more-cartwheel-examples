@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.77.2
+
+- **Erosion** runs faster: the steel ball's reflection is baked. The canyon never moves, so what the ball reflects at
+  a place along the course is the same every time it rolls by. It was captured round the ball every frame (six
+  renders of the canyon and the reflection's whole prefilter, the largest cost of the frame after the scene itself);
+  now it is captured once a course, at a point every 2 m along the line at the ball's height, with the ball's own
+  shade and shadow on the sand under it as a frame of play has them, while the course loads (about 80 frames, under
+  a page that continues the loading screen). The ball reflects the two captures either side of it, cross-faded by how
+  far it has come from one to the next. Frames side by side with the old reflection match except for the groove the
+  ball leaves, which its reflection no longer shows. The sand's glints work out only the grains whose glint can fall
+  in a pixel (the same picture, less work). A course chosen from the list loads on a page of its own. GPU time a frame
+  at 1920x1080 (p95) fell by about a quarter on the test GPUs, GL and WebGPU.
+
 ## 0.77.1
 
 - **Erosion** is the colour of sandstone again on a player's screen. 0.76.1 drew its canyon black and white there (the

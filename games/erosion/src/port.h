@@ -98,6 +98,8 @@ void world_frame(const world_view *v, float dt);
 /* the groove: a stretch of the ball's lowest point from a to b (xz), the odometer at each end */
 void world_trail(float ax, float az, float bx, float bz, float oa, float ob);
 int world_triangles(void);
+bool world_baking(void);
+float world_bake_progress(void); /* how much of the reflections' bake is done, 0 to 1 */
 
 /* fx.c */
 void fx_register_surfaces(void);

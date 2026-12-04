@@ -136,7 +136,10 @@ static void pause_item(int index, void *u) {
 
 static bool warmup(void *u) {
   (void)u;
-  return build_step();
+  /* (the reflections' captures need frames of the scene's own pipeline, which the engine's loading screen does not
+   * run: the warm-up ends when only they are left, and the frames after it make them under a page that continues the
+   * loading screen, bake_page()) */
+  return build_step() || world_baking();
 }
 
 /* ── debug ── */
@@ -297,6 +300,20 @@ static void run_tick(float dt, bool play) {
   }
 }
 
+/* the course's reflections being baked before the title first shows: a page like the engine's loading screen (its
+ * dark page, its thin bar and its stage), drawn over the frames that make them */
+static void bake_page(void) {
+  cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = true, .clear_color = cw_rgba(0.063f, 0.075f, 0.102f, 1) });
+  cw_vec2 cs = cw_r2d_canvas_size();
+  float s = cs.y / 540.0f, bw = fminf(cs.x * 0.6f, 420 * s), x = (cs.x - bw) * 0.5f, y = cs.y * 0.5f, frac = world_bake_progress();
+  cw_r2d_rect(cw_rect_make(x, y, bw, 6 * s), cw_rgba(0.165f, 0.188f, 0.271f, 1));
+  cw_r2d_rect(cw_rect_make(x, y, bw * frac, 6 * s), cw_rgba(1, 0.698f, 0.243f, 1));
+  char label[64];
+  snprintf(label, sizeof label, "Building the scene\xe2\x80\xa6 %d%%", (int)(frac * 100));
+  cw_r2d_text(cw_ui_font_sans(), label, cw_v2(x, y + 14 * s), &(cw_text_style){ .size = 16 * s, .color = cw_rgba(0.604f, 0.631f, 0.714f, 1) });
+  cw_r2d_end();
+}
+
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
   pad_prompts_seats(1, pad_prompts_playing());
@@ -331,6 +348,7 @@ static void render(void *u, double alpha) {
   }
   cw_quality_auto_measure(sc == CW_SHELL_PLAY && G.in_game);
   cw_shell_draw();
+  if (!G.built && !G.in_game && world_baking()) bake_page();
   G.d_mode = walk_mode(), G.d_tour = walk_tour_time(), G.d_tris = world_triangles();
   G.d_screen = G.in_game ? G.screen : -1, G.d_clock = G.clock, G.d_cp = G.next_cp - 1, G.d_course = G.course, G.d_progress = G.progress;
   G.d_speed = G.view.speed;
