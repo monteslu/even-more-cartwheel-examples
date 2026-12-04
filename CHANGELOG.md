@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.77.8
+
+- **Erosion** runs faster: the rock's mud runs (a Perlin noise field) read each lattice point's gradient from a table
+  the course load fills, the same hash worked out once for every lattice point the walls reach (a volume of about
+  3 MB), instead of eight hashes at every pixel. Frames before and after are the same to the bit (a control with the
+  table emptied changes them). GPU time a frame at 1920x1080 (p95) fell by about 0.3 ms on the slower test GPU, GL and
+  WebGPU.
+
 ## 0.77.7
 
 - **Erosion** runs faster: the rock's noise volume (64 texels a side, half floats) is a 3D texture read with one

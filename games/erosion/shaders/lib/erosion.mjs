@@ -64,6 +64,20 @@ export function noiseNode(TSL, seed = 1) {
   });
 }
 
+// three r187 MaterialXNoise.js mx_noise_float (mx_perlin_noise_float: Perlin noise over the integer lattice, its fade,
+// its trilinear blend of the eight corners' gradients and its 0.982), with each lattice point's gradient read from a
+// table (a volume of every point a surface reaches, texel by texel: src/world.c) in place of its hash: the same field
+export function latticeNoise(TSL, table, at, size) {
+  const { floor, vec3, dot, mix, texture3D } = TSL;
+  return q => {
+    const cell = floor(q).toVar(), f = q.sub(cell).toVar(), base = cell.sub(at.xyz).add(.5).toVar();
+    const fade = f.mul(f).mul(f).mul(f.mul(f.mul(6).sub(15)).add(10)).toVar();
+    const corner = (x, y, z) => dot(texture3D(table, base.add(vec3(x, y, z)).div(size.xyz)).rgb.mul(2).round().sub(1), f.sub(vec3(x, y, z)));
+    const along = (y, z) => mix(corner(0, y, z), corner(1, y, z), fade.x);
+    return mix(mix(along(0, 0), along(1, 0), fade.y), mix(along(0, 1), along(1, 1), fade.y), fade.z).mul(.982);
+  };
+}
+
 // noise-volume.js: four fields at a point (in cells), from the volume itself (a 3D texture of TEXELS a side, repeating
 // as noise-volume.js's 3D texture does, read with the hardware's filter in all three directions)
 export function volume3Of(TSL, vol) {

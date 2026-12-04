@@ -6,7 +6,7 @@
 // as irradiance times the albedo over pi: here the emissive) beside the engine's sun and its shadow.
 // The light comes with each vertex: the light gathered in its colour (the material keeps vertex colours on, so the
 // colour returned is the albedo over it), the lobe it is turned by in its two uv sets (src/view.c packs them).
-import { whereOf, hashes, noiseNode, volume3Of, laminaField, turnedLight, ballShade, ballSun, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
+import { whereOf, hashes, noiseNode, volume3Of, latticeNoise, laminaField, turnedLight, ballShade, ballSun, cameraAt, ROCK, FLOOD, SEAM, PERIOD, STRATA_TEXELS } from './lib/erosion.mjs';
 
 export const name = 'erorock';
 export const params = {
@@ -17,6 +17,9 @@ export const params = {
   look: 'vec4',   // bands, relief, laminae, ribs (settings.js)
   light: 'vec4',  // turn, the bake's strength, the ball shown (1) or not, 0
   ball: 'vec4',   // the ball's middle and radius
+  runs: { texture3d: true, wrap: 'clamp', filter: 'nearest' },  // the mud runs' lattice (src/world.c)
+  runsAt: 'vec4',   // its first lattice point
+  runsSize: 'vec4', // its points along x, y and z
   lod: 'vec4',    // x: how many times coarser than the pixel the rock is worked out (1; the ball's reflection, which shows it
                   // minified many times over, a few times coarser: src/world.c)
 };
@@ -82,7 +85,8 @@ export function surface({ TSL, p: P, base, caster }) {
   const proud = knotA.slope.add(knotB.slope).mul(-2.1), proudTone = knotA.knot.max(knotB.knot);
   const muddy = smoothstep(.05, .5, wide.y).toVar();
   const skin = smoothstep(.45, .85, weathered).mul(smoothstep(.1, .5, wide.x.negate().add(broad.x.mul(.3)))).toVar();
-  const runs = where(muddy.max(skin).greaterThan(0), [p], float(0), q => mx_noise_float(q.mul(vec3(4, .11, 4)).add(11)));
+  const runNoise = latticeNoise(TSL, P.runs, P.runsAt, P.runsSize);
+  const runs = where(muddy.max(skin).greaterThan(0), [p], float(0), q => runNoise(q.mul(vec3(4, .11, 4)).add(11)));
   const seamed = seam.mul(smoothstep(.12, .2, under)).mul(smoothstep(SEAM.height + .1, SEAM.height - .08, under)).toVar();
   const wander = broad.x.mul(.04).add(mid.x.mul(.03)).add(ragged.x.mul(.028)), gapes = smoothstep(.02, .4, mid.w.add(broad.y.mul(.4)).add(ragged.y.mul(.6))).mul(.0105).add(.0005).toVar();
   const off = under.sub(SEAM.crack).add(wander).div(gapes.max(spread.mul(1.2))), crack = exp(off.mul(off).negate()).mul(gapes.div(gapes.max(spread.mul(1.2)))).mul(seamed);

@@ -48,7 +48,8 @@ static struct {
   cw_node root, world, canyon, mirror, sun, cam, ball, probe;
   t3_material *rock, *sand, *stone, *steel;
   t3_material *rock_far, *sand_far, *stone_far; /* the same, worked out coarser, for the ball's reflection (REFLECTION_LOD) */
-  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump, *dice;
+  t3_texture *strata, *ribs, *volume, *sets, *trail, *black, *noise, *hump, *dice, *runs;
+  float runs_at[4], runs_size[4];
   bool noise_done;
   float ball_param[4], light_param[4], trail_param[4];
 } W;
@@ -104,8 +105,9 @@ static void register_surfaces(void) {
     { "strata", CW_SURFACE_TEXTURE }, { "ribtex", CW_SURFACE_TEXTURE }, { "volume", CW_SURFACE_TEXTURE3D }, { "sets", CW_SURFACE_TEXTURE },
     { "look", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0.5f } }, { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } },
     { "lod", CW_SURFACE_VEC4, .value = { 1, 0, 0, 0 } },
+    { "runs", CW_SURFACE_TEXTURE3D }, { "runsAt", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } }, { "runsSize", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } },
   };
-  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 8 });
+  cw_surface_register(&(cw_surface_desc){ .name = "erorock", .params = rock, .param_count = 11 });
   static const cw_surface_param sand[] = {
     { "trail", CW_SURFACE_TEXTURE }, { "trailAt", CW_SURFACE_VEC4, .value = { 0.035f, 512, 0, 0 } },
     { "noise", CW_SURFACE_TEXTURE }, { "noiseAt", CW_SURFACE_VEC4, .value = { 0, 0, 1, 1 } }, { "hump", CW_SURFACE_TEXTURE },
@@ -136,7 +138,46 @@ static t3_material *lit_material(const char *surface) {
   return m;
 }
 
+/* the mud runs' lattice (shaders/erorock.mjs: mx_noise_float(p x (4, .11, 4) + 11)): every lattice point the walls
+ * reach, each with the gradient its hash picks (three r187 MaterialXNoise.js mx_gradient_float: h & 15 picks two
+ * axes and their signs), as bytes (0, 128, 255 for -1, 0, 1) in a volume read texel by texel */
+static const float RUNS_SCALE[3] = { 4, 0.11f, 4 }, RUNS_OFFSET = 11;
+static void build_runs(void) {
+  float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+  for (int i = 0; i < A.mesh_count; i++) {
+    const ero_mesh *e = &A.meshes[i];
+    if (e->kind != KIND_WALL && e->kind != KIND_MIRROR_WALL) continue;
+    for (int v = 0; v < e->nv; v++)
+      for (int k = 0; k < 3; k++) lo[k] = fminf(lo[k], e->pos[v * 3 + k]), hi[k] = fmaxf(hi[k], e->pos[v * 3 + k]);
+  }
+  int at[3], n[3];
+  for (int k = 0; k < 3; k++) {
+    if (lo[k] > hi[k]) lo[k] = hi[k] = 0;
+    at[k] = (int)floorf(lo[k] * RUNS_SCALE[k] + RUNS_OFFSET) - 1;
+    n[k] = (int)floorf(hi[k] * RUNS_SCALE[k] + RUNS_OFFSET) + 3 - at[k];
+    W.runs_at[k] = (float)at[k], W.runs_size[k] = (float)n[k];
+  }
+  W.runs_at[3] = W.runs_size[3] = 0;
+  uint8_t *px = malloc(4 * (size_t)n[0] * n[1] * n[2]);
+  for (int z = 0; z < n[2]; z++)
+    for (int y = 0; y < n[1]; y++)
+      for (int x = 0; x < n[0]; x++) {
+        uint32_t h = mx_hash3(at[0] + x, at[1] + y, at[2] + z) & 15u;
+        int ui = h < 8u ? 0 : 1, vi = h < 4u ? 1 : (h == 12u || h == 14u) ? 0 : 2, g[3] = { 0, 0, 0 };
+        g[ui] += (h & 1u) ? -1 : 1, g[vi] += (h & 2u) ? -1 : 1;
+        uint8_t *t = &px[(((size_t)z * n[1] + y) * n[0] + x) * 4];
+        for (int c = 0; c < 3; c++) t[c] = g[c] < 0 ? 0 : g[c] > 0 ? 255 : 128;
+        t[3] = 255;
+      }
+  W.runs = t3_data3d_texture_new(n[0], n[1], n[2], px, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
+  free(px);
+  W.runs->mag_filter = W.runs->min_filter = T3_NEAREST;
+  W.runs->wrap_s = W.runs->wrap_t = W.runs->wrap_r = T3_CLAMP_TO_EDGE;
+  cw_info("erosion: the mud runs' lattice over %d x %d x %d points", n[0], n[1], n[2]);
+}
+
 static void build_textures(void) {
+  build_runs();
   W.strata = half_texture(A.strata_texels, 1, A.strata, true, true, true);
   W.ribs = half_texture(A.strata_texels, 1, A.ribs, true, true, true);
   /* the noise volume: the asset's atlas (its TEXELS slices in rows of 8, each with a texel of border) laid back into
@@ -188,6 +229,8 @@ static void apply_params(t3_material *m, const char *surface) {
     cw_surface_set_texture(m, surface, "sets", W.sets);
     const float look[4] = { 1, 1, 1, 0.5f }; /* settings.js: bands, relief, laminae, ribs */
     cw_surface_set(m, surface, "look", look, 4);
+    cw_surface_set_texture(m, surface, "runs", W.runs);
+    cw_surface_set(m, surface, "runsAt", W.runs_at, 4), cw_surface_set(m, surface, "runsSize", W.runs_size, 4);
   }
 }
 
@@ -451,14 +494,14 @@ void world_unload(void) {
   for (int i = 0; i < 6; i++)
     if (mats[i]) cw_surface_remove(mats[i], names[i]), t3_release(mats[i]);
   if (W.steel) cw_surface_remove(W.steel, "erosteel"), t3_release(W.steel);
-  t3_texture *tex[8] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump, W.dice };
-  for (int i = 0; i < 8; i++)
+  t3_texture *tex[9] = { W.strata, W.ribs, W.volume, W.sets, W.black, W.noise, W.hump, W.dice, W.runs };
+  for (int i = 0; i < 9; i++)
     if (tex[i]) t3_release(tex[i]);
   asset_free();
   W.world = W.canyon = W.ball = W.probe = (cw_node){ 0 };
   W.rock = W.sand = W.stone = W.steel = NULL;
   W.rock_far = W.sand_far = W.stone_far = NULL;
-  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = W.dice = NULL;
+  W.strata = W.ribs = W.volume = W.sets = W.black = W.noise = W.hump = W.dice = W.runs = NULL;
   W.noise_done = false;
   sandnoise_free();
   W.step = 0, W.next_mesh = 0, W.triangles = 0;

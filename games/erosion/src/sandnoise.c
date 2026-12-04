@@ -38,12 +38,13 @@ static uint32_t bjfinal(uint32_t a, uint32_t b, uint32_t c) {
   c ^= b, c -= rotl(b, 24);
   return c;
 }
-static uint32_t hash3(int x, int y, int z) {
+uint32_t mx_hash3(int x, int y, int z) {
   uint32_t a, b, c;
   a = b = c = 0xdeadbeefu + (3u << 2) + 13u;
   a += (uint32_t)x, b += (uint32_t)y, c += (uint32_t)z;
   return bjfinal(a, b, c);
 }
+#define hash3 mx_hash3
 static float grad(uint32_t hash, float x, float y, float z) {
   uint32_t h = hash & 15u;
   float u = h < 8u ? x : y, v = h < 4u ? y : (h == 12u || h == 14u) ? x : z;
