@@ -319,9 +319,9 @@ region's colours (the outfit's material tinted per kind and region).
   marsh, lighter crowns and sparser groves, impostor crowns for far trees, bloom over four levels, the terrain's full
   shading to 85 m. The terrain is most of the frame: a texel that blends two layers reads both, so second layers are
   patches with a narrow blended rim (the wood's moss alone was 1.2 ms on GL, 2.2 on WebGPU as a wide soft blend) and
-  path edges are narrow; foes are drawn within 45 m and cast the sun's shadow within 24 m. The depth pass first is
-  off in the meadow (world.c prepass_for, by the camera's region): it draws every opaque thing a second time with its
-  colour program, and over the meadow's open sward of grass tufts, turf and figures that cost more than the shading it
-  saved (0.43 ms on GL, 0.50 on WebGPU at 1080p High on a desktop card; the same picture). The meadow is still the
+  path edges are narrow; foes are drawn within 45 m and cast the sun's shadow within 24 m. The depth pass first
+  runs everywhere: the engine's scene pass does not write depth again for what the prepass drew (cartwheel-engine 0.105.0), so
+  the grass and leaf cards are depth tested before they shade, and the meadow, where it once cost more than it saved,
+  is about 3 ms cheaper with it on the slower test GPU (the same picture). The meadow is still the
   heaviest place: its frame is the grass and turf (about 0.5 ms), the sun's shadow lookups (0.5), the crowd of figures
   (0.6) and, on GL, the velocity pass (0.6, a tenth of that on WebGPU). The probe moves the terrain node to take the terrain out (Terrain3D ignores `visible`).

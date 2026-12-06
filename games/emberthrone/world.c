@@ -1794,8 +1794,10 @@ void world_build(cw_tree *tree) {
   if (getenv("ADV_PROBE_SHADOWSMALL")) cw_node_set(W_sun, "shadow_size", cw_val_int(1024));
   if (getenv("ADV_PROBE_BLOOMLV")) cw_node_set(W_post, "bloom_levels", cw_val_int(3));
   if (getenv("ADV_PROBE_NOLAMPS")) for (int i = 0; i < nlamps; i++) cw_node_set(LAMPS[i], "energy", cw_val_float(0));
+  /* the depth pass runs everywhere (main.cwscene depth_prepass): the scene pass no longer writes depth again for what the prepass drew
+   * (cartwheel-engine 0.105.0), so the leaf and grass cards are depth tested before they shade and the meadow, where it
+   * once cost more than it saved, is cheaper with it too. ADV_PROBE_NOPREPASS turns it off (the perf checks' other side). */
   if (getenv("ADV_PROBE_NOPREPASS")) cw_node_set(W_post, "depth_prepass", cw_val_bool(false));
-  if (getenv("ADV_PROBE_PREPASS")) cw_node_set(W_post, "depth_prepass", cw_val_bool(true));
   if (getenv("ADV_PROBE_NOAA")) cw_node_set(W_post, "aa", cw_val_enum("NONE"));
   if (getenv("ADV_PROBE_FORWARD")) cw_node_set(cw_node_get(W_root, "World/Lighting"), "mode", cw_val_enum("FORWARD"));
   cw_info("emberthrone: probe land %.2f terrain %.2f ground %.2f", land(160, 281, NULL, NULL), world_height(160, 281), world_ground(160, 281, 100));
@@ -1854,22 +1856,7 @@ static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
 static float g_expo_k = 1; /* (ADV_PROBE_AMBK / ADV_PROBE_EXPOK, development: the fill and the exposure scaled, read each frame for tuning) */
 static bool CUR_SET;
-/* the depth pass first (assets/scenes/main.cwscene depth_prepass) everywhere but the meadow. It draws every opaque
- * thing once more, with the colour program and no colour written, so that the leaf cards, the moss and the paving shade
- * only what is in front (0.6 ms less in the wood). The meadow's open sward is thousands of grass tufts, the turf and a
- * crowd of figures over plain ground: there the second pass of them all cost more than it saved (0.38 ms on GL and 0.40
- * on WebGPU at 1080p High on a desktop card, tests/emberthrone-perf-probe.mjs NOPREPASS). The same picture either way.
- * The camera's region decides, as the regions' colours blend (world_colour). ADV_PROBE_NOPREPASS / ADV_PROBE_PREPASS
- * hold it off or on everywhere (the perf checks' sides). */
-static int PREPASS_HELD = -2, PREPASS_ON = -1;
-static void prepass_for(float x, float z) {
-  if (PREPASS_HELD == -2) PREPASS_HELD = getenv("ADV_PROBE_NOPREPASS") ? 0 : getenv("ADV_PROBE_PREPASS") ? 1 : -1;
-  if (PREPASS_HELD >= 0 || !W_post.id) return;
-  int on = world_region_at(x, z) != RG_MEADOW;
-  if (on != PREPASS_ON) cw_node_set(W_post, "depth_prepass", cw_val_bool(on)), PREPASS_ON = on;
-}
 void world_colour(float x, float z, float dt) {
-  prepass_for(x, z);
   /* weights: each zone's pull at the point (the strongest zone of each region), softened */
   float w[RG_COUNT] = { 0 };
   for (int i = 0; i < NZONES; i++) {

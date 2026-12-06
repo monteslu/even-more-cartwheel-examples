@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.78.7
+
+- **Ember Throne** runs faster in its green hollow and meadow: the depth pass now runs there too. Ember Throne used to
+  leave it off in the meadow, where drawing the open sward of grass tufts, turf and figures a second time cost more than
+  the shading it saved; since the engine's scene pass stopped writing depth again for what the prepass drew (0.105.0),
+  the grass and leaf cards are depth tested before they shade and the pass pays for itself there as well. The same
+  picture. GPU time a frame at 1920x1080 High (p95) on the slower test GPU: where play starts 20.46 to 18.20 ms on WebGPU
+  and 23.43 to 20.33 on GL, the meadow 21.14 to 18.49 and 24.01 to 20.24; on the faster test GPU where play starts 6.10
+  to 5.71 and 6.41 to 5.91.
+
 ## 0.78.6
 
 - **Ember Throne** runs a little faster in its leafiest places, and its far trees look fuller. Its foliage levels now
