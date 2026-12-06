@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.78.6
+
+- **Ember Throne** runs a little faster in its leafiest places, and its far trees look fuller. Its foliage levels now
+  keep the leaf cards seen most from outside the plant (`tools/card-visibility.mjs`: rays from each card's solid
+  texels in 120 directions round the plant, tested against the other cards' leaves), where they kept the cards
+  lying farthest out in the plant's bounds, which left hollows under a bush's skirt and branches showing through a
+  far crown. A bush is now its seen 75% of cards from 25 m, still casting its shadow (the Bushes layers'
+  cast_shadow_lods), and its seen 15% from 40 m; the middle and far crowns keep the same counts of better-chosen cards.
+  GPU time a frame at 1920x1080 High (p95) on the slower test GPU: the glowcap wood 21.31 to 20.97 ms on WebGPU and
+  25.29 to 25.03 on GL; the spire's downs 22.38 to 21.99 on GL (WebGPU the same).
+
 ## 0.78.5
 
 - **Erosion** runs faster on the engine's new tools, with the same picture:

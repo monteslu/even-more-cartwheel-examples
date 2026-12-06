@@ -1962,12 +1962,12 @@ typedef struct tree { float x, y, z, yaw, s, phase; int sp, rg; } tree;
 static tree TREE[MAXTREE];
 static int ntree;
 /* the trees are drawn in tiles (FLORA_TILE metres, one species of one region): a tile near the camera draws its full
- * crowns (and they sway), one past FLORA_MID its middle crowns (CrownMid: the crown's outer half of its leaf cards, swaying
- * too), one past FLORA_NEAR its far crowns (CrownFar, the outer quarter: tools/make-foliage-lods.mjs; the inner cards are
+ * crowns (and they sway), one past FLORA_MID its middle crowns (CrownMid: the half of the crown's leaf cards seen most from outside, swaying
+ * too), one past FLORA_NEAR its far crowns (CrownFar, the quarter seen most: tools/make-foliage-lods.mjs; the other cards are
  * hidden from that far), and past FLORA_FAR none;
  * each tile is one instanced draw per part, culled by its own bounds */
 #define FLORA_TILE 48.0f
-#define FLORA_MID 40.0f /* past the sun's shadow range: the outer cards of a crown (CrownMid) still sway, and hide the rest */
+#define FLORA_MID 40.0f /* past the sun's shadow range: the cards of a crown seen most (CrownMid) still sway, and hide the rest */
 #define FLORA_NEAR 70.0f
 #define FLORA_FAR 190.0f
 typedef struct fbatch { int sp, rg, first, n; float cx, cz, r; t3_instanced_mesh *trunk, *crown, *mid, *far; cw_node node, crown_n, mid_n, far_n; int lod; } fbatch;

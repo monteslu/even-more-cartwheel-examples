@@ -380,9 +380,11 @@ align = false
 scale_min = 0.8
 scale_max = 1.6
 visible_range = 90
-; the outer 15% of the leaf cards past 40 m, the outer 8% past 80 m (tools/make-foliage-lods.mjs): the inner cards are hidden
-; there, and the full bush still casts within the sun's 40 m of shadow
-lod_distance = 40
+; the 75% of the leaf cards seen most from outside past 25 m, still casting within the sun's 40 m of shadow, and the 15%
+; seen most past 40 m (tools/make-foliage-lods.mjs, tools/card-visibility.mjs): the cards they drop are hidden there
+lod_distance = 25
+lod_distance2 = 40
+cast_shadow_lods = 2
 fade = 15
 fade_mode = DITHER
 ; each bush swaps level at its own distance in one frame: the cards a far level drops sit inside, so the swap barely shows,
@@ -408,9 +410,11 @@ align = false
 scale_min = 0.8
 scale_max = 1.4
 visible_range = 90
-; the outer 15% of the leaf cards past 40 m, the outer 8% past 80 m (tools/make-foliage-lods.mjs): the inner cards are hidden
-; there, and the full bush still casts within the sun's 40 m of shadow
-lod_distance = 40
+; the 75% of the leaf cards seen most from outside past 25 m, still casting within the sun's 40 m of shadow, and the 15%
+; seen most past 40 m (tools/make-foliage-lods.mjs, tools/card-visibility.mjs): the cards they drop are hidden there
+lod_distance = 25
+lod_distance2 = 40
+cast_shadow_lods = 2
 fade = 15
 fade_mode = DITHER
 ; each bush swaps level at its own distance in one frame: the cards a far level drops sit inside, so the swap barely shows,
