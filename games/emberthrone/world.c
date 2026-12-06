@@ -1962,13 +1962,15 @@ typedef struct tree { float x, y, z, yaw, s, phase; int sp, rg; } tree;
 static tree TREE[MAXTREE];
 static int ntree;
 /* the trees are drawn in tiles (FLORA_TILE metres, one species of one region): a tile near the camera draws its full
- * crowns (and they sway), a farther one its far crown (CrownFar: the crown's outer leaf cards, tools/make-foliage-lods.mjs;
- * the inner ones are hidden from that far), and past FLORA_FAR none;
+ * crowns (and they sway), one past FLORA_MID its middle crowns (CrownMid: the crown's outer half of its leaf cards, swaying
+ * too), one past FLORA_NEAR its far crowns (CrownFar, the outer quarter: tools/make-foliage-lods.mjs; the inner cards are
+ * hidden from that far), and past FLORA_FAR none;
  * each tile is one instanced draw per part, culled by its own bounds */
 #define FLORA_TILE 48.0f
+#define FLORA_MID 40.0f /* past the sun's shadow range: the outer cards of a crown (CrownMid) still sway, and hide the rest */
 #define FLORA_NEAR 70.0f
 #define FLORA_FAR 190.0f
-typedef struct fbatch { int sp, rg, first, n; float cx, cz, r; t3_instanced_mesh *trunk, *crown, *far; cw_node node, crown_n, far_n; int lod; } fbatch;
+typedef struct fbatch { int sp, rg, first, n; float cx, cz, r; t3_instanced_mesh *trunk, *crown, *mid, *far; cw_node node, crown_n, mid_n, far_n; int lod; } fbatch;
 #define MAXFB 1024
 static fbatch FB[MAXFB];
 static int nfb;
@@ -2105,27 +2107,27 @@ static void build_flora(void) {
   for (int f = 0; f < nfb; f++) {
     fbatch *b = &FB[f];
     t3_object *o = prop_obj(SP_FILE[b->sp]);
-    t3_object *fo = o ? t3_object_get_by_name(o, "CrownFar") : NULL;
+    t3_object *fo = o ? t3_object_get_by_name(o, "CrownFar") : NULL, *mo = o ? t3_object_get_by_name(o, "CrownMid") : NULL;
     t3_mesh *tm = first_mesh(o ? t3_object_get_by_name(o, "Trunk") : NULL), *cm = first_mesh(o ? t3_object_get_by_name(o, "Crown") : NULL);
-    t3_mesh *fm = fo ? first_mesh(fo) : cm;
+    t3_mesh *fm = fo ? first_mesh(fo) : cm, *mm = mo ? first_mesh(mo) : cm;
     char nm[40];
     snprintf(nm, sizeof nm, "Flora%d_%d_%d", b->rg, b->sp, f);
     b->node = cw_node_new("Node3D", nm);
     cw_node_add_child(W_region_node[b->rg], b->node);
-    for (int part = 0; part < 3; part++) {
-      t3_mesh *src = part == 0 ? tm : part == 1 ? cm : fm;
+    for (int part = 0; part < 4; part++) { /* the trunks, the near crowns, the far crowns, the middle crowns */
+      t3_mesh *src = part == 0 ? tm : part == 1 ? cm : part == 2 ? fm : mm;
       if (!src) continue;
       if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], b->n);
       /* far crowns are past the sun's shadow range (40 m): they cast nothing */
-      im->mesh.base.cast_shadow = part == 0 || (part == 1 && !nocrown), im->mesh.base.receive_shadow = true;
-      im->instance_matrix->usage = part == 1 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
+      im->mesh.base.cast_shadow = part == 0 || ((part == 1 || part == 3) && !nocrown), im->mesh.base.receive_shadow = true;
+      im->instance_matrix->usage = part == 1 || part == 3 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
       for (int i = 0; i < b->n; i++) {
         t3_mat4 m;
         crown_matrix(&TREE[b->first + i], 0, 0, &m);
         t3_instanced_mesh_set_matrix_at(im, i, &m);
       }
-      cw_node mn = cw_node_new("MeshInstance3D", part == 0 ? "Trunks" : part == 1 ? "Crowns" : "FarCrowns");
+      cw_node mn = cw_node_new("MeshInstance3D", part == 0 ? "Trunks" : part == 1 ? "Crowns" : part == 2 ? "FarCrowns" : "MidCrowns");
       cw_node_add_child(b->node, mn);
       cw_mesh3d_set_procedural(mn, &im->mesh);
       /* on the land as drawn: past the finest terrain level's reach the coarser levels draw a slope up to metres off
@@ -2134,7 +2136,8 @@ static void build_flora(void) {
       if (W_terrain && !getenv("ADV_PROBE_TREES_NOFOLLOW")) cw_terrain_follow(W_terrain, &im->mesh.base);
       if (part == 0) b->trunk = im;
       else if (part == 1) b->crown = im, b->crown_n = mn;
-      else b->far = im, b->far_n = mn;
+      else if (part == 2) b->far = im, b->far_n = mn;
+      else b->mid = im, b->mid_n = mn;
       t3_release(im);
     }
     if (o) t3_release(o);
@@ -2142,7 +2145,7 @@ static void build_flora(void) {
   if (getenv("ADV_PROBE_NOTREES")) for (int f = 0; f < nfb; f++) cw_node_set(FB[f].node, "visible", cw_val_bool(false));
   cw_info("emberthrone: %d trees in %d tiles", ntree, nfb);
 }
-/* the trees' level of detail from the camera, every frame (render only): full crowns near, the far crowns farther,
+/* the trees' level of detail from the camera, every frame (render only): full crowns near, the middle and far crowns farther,
  * nothing past FLORA_FAR (the fog has them by then) */
 /* the cliffs' rock and ledge plant tiles (build_cliffs): the far class to CLIFF_FAR, the near class and the plants to
  * CLIFF_NEAR (each rock seated for the terrain levels that draw the land out to its class's distance) */
@@ -2164,12 +2167,13 @@ void world_flora_lod(float x, float z) {
   for (int f = 0; f < nfb; f++) {
     fbatch *b = &FB[f];
     float d = sqrtf(dist2(x, z, b->cx, b->cz)) - b->r;
-    int lod = d < FLORA_NEAR ? 0 : d < FLORA_FAR ? 1 : 2;
+    int lod = d < FLORA_MID ? 0 : d < FLORA_NEAR ? 1 : d < FLORA_FAR ? 2 : 3;
     if (lod == b->lod) continue;
     b->lod = lod;
-    cw_node_set(b->node, "visible", cw_val_bool(lod < 2));
+    cw_node_set(b->node, "visible", cw_val_bool(lod < 3));
     if (b->crown_n.id) cw_node_set(b->crown_n, "visible", cw_val_bool(lod == 0));
-    if (b->far_n.id) cw_node_set(b->far_n, "visible", cw_val_bool(lod == 1));
+    if (b->mid_n.id) cw_node_set(b->mid_n, "visible", cw_val_bool(lod == 1));
+    if (b->far_n.id) cw_node_set(b->far_n, "visible", cw_val_bool(lod == 2));
   }
 }
 /* the wind, every frame (render only): the full crowns of the live regions turn about the tops of their trunks */
@@ -2182,7 +2186,8 @@ void world_wind(float t) {
   last = t;
   for (int f = 0; f < nfb; f++) {
     fbatch *b = &FB[f];
-    if (!b->crown || b->lod != 0 || !((g_world_paged >> b->rg) & 1)) continue;
+    t3_instanced_mesh *sw = b->lod == 0 ? b->crown : b->lod == 1 ? b->mid : NULL; /* (the near and the middle crowns sway) */
+    if (!sw || !((g_world_paged >> b->rg) & 1)) continue;
     float amp = SP_SWAY[b->sp];
     for (int i = 0; i < b->n; i++) {
       const tree *tr = &TREE[b->first + i];
@@ -2191,9 +2196,9 @@ void world_wind(float t) {
       float sx = amp * gust * (cw_sin(t * 1.3f + ph) + 0.35f * cw_sin(t * 2.9f + ph * 1.7f)), sz = amp * 0.4f * cw_sin(t * 1.1f + ph * 0.6f);
       t3_mat4 m;
       crown_matrix(tr, sz, sx, &m);
-      t3_instanced_mesh_set_matrix_at(b->crown, i, &m);
+      t3_instanced_mesh_set_matrix_at(sw, i, &m);
     }
-    b->crown->instance_matrix->version++;
+    sw->instance_matrix->version++;
   }
 }
 /* every shown tree's foot (its trunk instance as drawn: placed on the height lookup, moved by cw_terrain_follow) against the
@@ -2204,7 +2209,7 @@ int world_tree_drawn_check(int *shown, float *worst) {
   *shown = 0, *worst = 0;
   for (int f = 0; W_terrain && f < nfb; f++) {
     fbatch *b = &FB[f];
-    if (!b->trunk || b->lod < 0 || b->lod >= 2) continue;
+    if (!b->trunk || b->lod < 0 || b->lod >= 3) continue;
     for (int i = 0; i < b->n; i++) {
       const tree *tr = &TREE[b->first + i];
       t3_mat4 m;

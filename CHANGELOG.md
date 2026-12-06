@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.77.13
+
+- **Ember Throne** runs faster in its leafiest places: its far bushes and its trees keep fewer of their hidden inner
+  leaf cards. A bush past 40 m is now its outer 15% of cards (the outer 8% past 80 m), and a tree draws its whole crown
+  only within 40 m, its outer half from there to 70 m (swaying still) and its outer quarter beyond
+  (`tools/make-foliage-lods.mjs`, world.c `FLORA_MID`). Frames before and after at the same moment differ in under
+  0.8% of pixels, all on far bushes and far crowns. GPU time a frame at 1920x1080 High (p95) on the slower test GPU:
+  the glowcap wood 30.3 to 28.7 ms on WebGPU and 36.9 to 34.7 on GL, the spire's downs 24.8 to 23.5 and 30.1 to
+  28.0, the green hollow 22.3 to 21.3 and 25.7 to 24.3.
+
 ## 0.77.12
 
 - **Erosion** runs faster: its stones (7818 of them, 238 thousand small triangles) are left out of the depth

@@ -13,9 +13,10 @@
 //
 // Idempotent: run it again and the levels are written afresh from the near level.
 //
-// The trees (world.c build_flora) draw each crown in full to FLORA_NEAR and a CrownFar mesh from there out to FLORA_FAR;
-// the kit has none, so the far crowns were the full crown (960 leaf cards on an oak). Each flora file gets a CrownFar
-// here: the crown's outer cards (CROWN_KEEP of them), the same vertices and material, a mesh and node of its own.
+// The trees (world.c build_flora) draw each crown in full to FLORA_MID, a CrownMid mesh from there to FLORA_NEAR and a
+// CrownFar mesh from there out to FLORA_FAR; the kit has neither, so every level was the full crown (960 leaf cards on an
+// oak). Each flora file gets both here: the crown's outer cards (CROWN_LEVELS), the same vertices and material, each a
+// mesh and node of its own.
 //
 //   node games/emberthrone/tools/make-foliage-lods.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,8 +25,9 @@ import { fileURLToPath } from 'node:url';
 
 const MODELS = process.env.MODELS_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'models');
 // the share of cards each far level keeps (outermost first), and the screen error the engine reads for each
-const LEVELS = [{ keep: 0.5, error: 0.05 }, { keep: 0.3, error: 0.1 }];
-const CROWN_KEEP = 0.4;
+const LEVELS = [{ keep: 0.15, error: 0.05 }, { keep: 0.08, error: 0.1 }];
+// the crowns' levels past the near one (world.c: CrownMid from FLORA_MID, CrownFar from FLORA_NEAR): the share of cards each keeps
+const CROWN_LEVELS = [{ name: 'CrownMid', keep: 0.5 }, { name: 'CrownFar', keep: 0.25 }];
 const FLORA = ['flora_oak', 'flora_birch', 'flora_aspen', 'flora_willow', 'flora_pine', 'flora_fir', 'flora_windswept', 'flora_deepwood'];
 
 function readGlb(file) {
@@ -123,25 +125,29 @@ for (const name of ['bush', 'bush_flowers']) {
 for (const name of FLORA) {
   const file = join(MODELS, `${name}.glb`);
   const g = readGlb(file), json = g.json, ref = { bin: g.bin };
-  const fi = json.nodes.findIndex((n) => n.name === 'CrownFar');
-  if (fi >= 0) { // (appended last by this tool: its node, its mesh, its index list)
-    const mi = json.nodes[fi].mesh;
-    cutFrom(json, ref, json.meshes[mi].primitives.map((p) => p.indices));
+  // (appended last by this tool: their nodes, their meshes, their index lists)
+  const mine = json.nodes.map((n, i) => (CROWN_LEVELS.some((L) => L.name === n.name) ? i : -1)).filter((i) => i >= 0);
+  if (mine.length) {
+    const fi = Math.min(...mine), mi = Math.min(...mine.map((i) => json.nodes[i].mesh));
+    cutFrom(json, ref, json.meshes.slice(mi).flatMap((m) => m.primitives.map((p) => p.indices)));
     json.meshes.length = mi, json.nodes.length = fi;
-    for (const s of json.scenes) s.nodes = s.nodes.filter((n) => n !== fi);
+    for (const sc of json.scenes) sc.nodes = sc.nodes.filter((n) => n < fi);
+    for (const n of json.nodes) if (n.children) n.children = n.children.filter((c) => c < fi);
   }
   const ci = json.nodes.findIndex((n) => n.name === 'Crown');
   const crown = json.meshes[json.nodes[ci].mesh], prim = crown.primitives[0];
   const oc = outerCards(json, ref.bin, prim);
-  const far = { ...prim, indices: adder(json, ref)(oc.subset(CROWN_KEEP)) };
-  delete far.extras;
-  json.meshes.push({ name: 'CrownFar', primitives: [far] });
-  const node = { ...json.nodes[ci], name: 'CrownFar', mesh: json.meshes.length - 1 };
-  delete node.children;
-  json.nodes.push(node);
-  const root = json.scenes[json.scene || 0];
-  if (root.nodes.includes(ci)) root.nodes.push(json.nodes.length - 1);
-  else { const p = json.nodes.find((n) => (n.children || []).includes(ci)); p.children.push(json.nodes.length - 1); }
+  for (const L of CROWN_LEVELS) {
+    const lv = { ...prim, indices: adder(json, ref)(oc.subset(L.keep)) };
+    delete lv.extras;
+    json.meshes.push({ name: L.name, primitives: [lv] });
+    const node = { ...json.nodes[ci], name: L.name, mesh: json.meshes.length - 1 };
+    delete node.children;
+    json.nodes.push(node);
+    const root = json.scenes[json.scene || 0];
+    if (root.nodes.includes(ci)) root.nodes.push(json.nodes.length - 1);
+    else json.nodes.find((n) => (n.children || []).includes(ci)).children.push(json.nodes.length - 1);
+  }
   save(file, json, ref);
-  console.log(`ok   ${name}: crown ${oc.count} cards, far crown ${Math.round(oc.count * CROWN_KEEP)}: ${file}`);
+  console.log(`ok   ${name}: crown ${oc.count} cards, ${CROWN_LEVELS.map((L) => `${L.name} ${Math.round(oc.count * L.keep)}`).join(', ')}: ${file}`);
 }
