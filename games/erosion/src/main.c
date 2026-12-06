@@ -8,10 +8,18 @@
  *   the run      the ball on the start line, a count of three, then the clock until it has come all the way round
  *                the loop to the line again, through every checkpoint in turn (the lines across the slot); north puts
  *                it back at the last one, back at the start; the finish card, the best time a course
+ *   the course   its ground (course.c): rises and dips, kickers the ball flies off, banked bends, chutes that take it
+ *                faster than the stick can, quicksand that drags; a ball fallen into a sinkhole or a trench is taken
+ *                back to the last checkpoint (the picture dims over a third of a second and comes back on it, the
+ *                clock running on); a stone that falls on it knocks it aside; a hard landing or a stone thuds through
+ *                the pad, never the camera
  *
  * erosion_auto: the game's own bot rolls the first course again and again (hosts that send no input, the look
  * checks). Debug commands: "walk <s> [hold]" (the walk from that time, his ?t=, on the title), "course <file>" (another
- * canyon, canyon.bin his own for the port's look checks), "place <metres>" (the ball that far round the course). */
+ * canyon, canyon.bin his own for the port's look checks), "place <metres>" (the ball that far round the course),
+ * "launch <metres> <speed> [u]" (there, rolling on), "features" (the course's ground as the cart reads it), "marks
+ * [raise]" and "marksinfo" (the marks on the sand laid again, and as built), "rockwarn <s>" (a stone's warning, the
+ * check's control), "botfall 1" (the auto cart's bot into the holes, the falls' flash check). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,16 +64,22 @@ static struct {
   cw_action roll[4], look[4], brake, restart, back_cp;
   world_view view;
   /* the run */
-  int tick, count, clock, next_cp, done_t, knocks;
+  int tick, count, clock, next_cp, done_t, knocks, lands, falls;
   float progress, last_t, cp_flash;
+  float fall;      /* s since the ball fell in (0: it has not) */
+  bool fall_moved; /* (it has been taken back) */
+  float fell_note; /* the note that it was taken back, fading */
   int split[CHECKPOINTS + 1];
   float attract;
   /* debug fields */
-  int32_t d_mode, d_tris, d_screen, d_clock, d_cp, d_course;
-  float d_tour, d_cam[3], d_ball[3], d_progress, d_speed;
+  int32_t d_mode, d_tris, d_screen, d_clock, d_cp, d_course, d_air, d_falls, d_rock, d_hits, d_warned, d_lands, d_ahead_kind;
+  float d_tour, d_cam[3], d_ball[3], d_progress, d_speed, d_air_last, d_shadow, d_quick, d_chute, d_vel[3], d_ahead[3], d_u, d_veil, d_d, d_lift;
 } G;
 
 static cw_font font;
+#if AUTO
+static bool bot_falls; /* "botfall 1" (the auto cart): the bot rolls into the holes, not round them (the falls' flash check) */
+#endif
 
 static float course_start(void) { return walk_start_t(); }
 
@@ -100,16 +114,33 @@ static void begin_run(void) {
   G.screen = SCREEN_COUNT;
   G.count = TPS * 3, G.tick = 0, G.clock = 0, G.next_cp = 1, G.done_t = 0, G.new_best = false;
   G.progress = 0, G.last_t = course_start(), G.cp_flash = 0;
+  G.fall = 0, G.fall_moved = false, G.fell_note = 0, G.falls = 0;
   memset(G.split, 0, sizeof G.split);
+  course_reset();
   fx_reset_trail();
   fx_markers(course_start(), CHECKPOINTS);
 }
 
-/* back on the last checkpoint passed (the start line before the first) */
-static void to_checkpoint(void) {
+/* back on the last checkpoint passed (the start line before the first); snap: the camera there at once (a fall,
+ * under the dimmed picture) */
+static void to_checkpoint_at(bool snap) {
   float d = A.length * (float)(G.next_cp - 1) / CHECKPOINTS;
-  walk_place(ero_wrap(course_start() + d), false);
+  walk_place(ero_wrap(course_start() + d), snap);
   G.progress = d, G.last_t = ero_wrap(course_start() + d);
+  fx_reset_trail();
+}
+static void to_checkpoint(void) { to_checkpoint_at(false); }
+
+/* the fall: the picture dims over FALL_DIM s, the ball is taken back at FALL_MOVE, the picture comes back by FALL_END */
+#define FALL_DIM 0.35f
+#define FALL_MOVE 0.5f
+#define FALL_END 1.05f
+static float veil(void) {
+  if (G.fall <= 0) return 0;
+  float in = G.fall / FALL_DIM, out = (FALL_END - G.fall) / (FALL_END - FALL_MOVE);
+  float a = fminf(1, fminf(in, out));
+  a = fmaxf(0, a);
+  return a * a * (3 - 2 * a);
 }
 
 static void start(int players, void *u) {
@@ -160,6 +191,70 @@ static void cmd_course(int argc, const char **argv, cw_reply *r) {
   load_course(path);
   cw_reply_printf(r, "{\"course\":\"%s\"}", path);
 }
+/* "launch <metres> <speed> [u]": the ball that far round the course on the safe line (or at `u` across the canyon), rolling
+ * on along the canyon at `speed` m/s, the run going (the course's checks) */
+static void cmd_launch(int argc, const char **argv, cw_reply *r) {
+  if (argc < 3 || !G.built) { cw_reply_error(r, "usage: launch <metres round the course> <speed> [across]"); return; }
+  float d = (float)atof(argv[1]), speed = (float)atof(argv[2]), t = ero_wrap(course_start() + d);
+  walk_place(t, true);
+  if (argc > 3) {
+    cpt c;
+    ero_centre(t, &c);
+    float off = (float)atof(argv[3]) - ero_safe(t);
+    walk_shift(c.nx * off, c.nz * off);
+  }
+  cpt c;
+  ero_centre(t, &c);
+  walk_kick(c.tx * speed, 0, c.tz * speed, 0);
+  G.progress = d, G.last_t = t;
+  G.next_cp = 1;
+  while (G.next_cp <= CHECKPOINTS && d >= A.length * (float)G.next_cp / CHECKPOINTS) G.next_cp++;
+  G.fall = 0, G.fall_moved = false;
+  if (G.screen < SCREEN_RUN || G.screen == SCREEN_DONE) G.screen = SCREEN_RUN;
+  fx_reset_trail();
+  cw_reply_printf(r, "{\"launched\":%.2f,\"speed\":%.2f}", d, speed);
+}
+/* "features": the course's ground, as the cart reads it: kind, metres round from the start line, across, size */
+static void cmd_features(int argc, const char **argv, cw_reply *r) {
+  (void)argc, (void)argv;
+  static char buf[4096];
+  int n = snprintf(buf, sizeof buf, "{\"length\":%.2f,\"start\":%.3f,\"features\":[", A.length, course_start());
+  for (int i = 0; i < course_feature_count() && n < (int)sizeof buf - 80; i++) {
+    int kind;
+    float t, u, size;
+    course_feature(i, &kind, &t, &u, &size);
+    const float *a = A.features + i * 8 + 3;
+    n += snprintf(buf + n, sizeof buf - (size_t)n, "%s[%d,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]", i ? "," : "", kind, ero_wrap(t - course_start()), u, a[0], a[1], a[2], a[3], a[4], ero_safe(t));
+  }
+  snprintf(buf + n, sizeof buf - (size_t)n, "]}");
+  cw_reply_printf(r, "%s", buf);
+}
+/* "marks [raise]": the course's marks laid again (`raise` m higher: the grounding check's control); the most any is off
+ * the ground */
+static void cmd_marks(int argc, const char **argv, cw_reply *r) {
+  course_set_raise(argc > 1 ? (float)atof(argv[1]) : 0);
+  course_unload();
+  course_build_again();
+  cw_reply_printf(r, "{\"worst\":%.4f}", course_worst_lift());
+}
+/* "rockwarn <seconds>": how long a falling stone's shadow shows before it falls (the hazards check's control) */
+static void cmd_rockwarn(int argc, const char **argv, cw_reply *r) {
+  if (argc < 2) { cw_reply_error(r, "usage: rockwarn <seconds>"); return; }
+  course_set_warn((float)atof(argv[1]));
+  cw_reply_printf(r, "{\"rockwarn\":%.2f}", atof(argv[1]));
+}
+static void cmd_marksinfo(int argc, const char **argv, cw_reply *r) {
+  (void)argc, (void)argv;
+  static char buf[4096];
+  course_marks_info(buf, sizeof buf);
+  cw_reply_printf(r, "%s", buf);
+}
+#if AUTO
+static void cmd_botfall(int argc, const char **argv, cw_reply *r) {
+  bot_falls = argc > 1 && atoi(argv[1]);
+  cw_reply_printf(r, "{\"botfall\":%d}", bot_falls);
+}
+#endif
 static void cmd_place(int argc, const char **argv, cw_reply *r) {
   if (argc < 2 || !G.built) { cw_reply_error(r, "usage: place <metres round the course>"); return; }
   float d = (float)atof(argv[1]);
@@ -181,7 +276,7 @@ static void init(void *u) {
   G.want_path = COURSES[0].file;
   world_set_course(G.want_path);
   cw_shell_init(&(cw_shell_desc){ .title = "EROSION", .subtitle = "a steel ball round the slot canyons", .max_players = 1, .game_save_size = sizeof(save_data),
-                                  .game_save_version = 1, .start = start, .quit = quit_to_title, .draw_background = draw_background,
+                                  .game_save_version = 2, .start = start, .quit = quit_to_title, .draw_background = draw_background,
                                   .pause_items = { PAUSE_ITEMS[0], PAUSE_ITEMS[1] }, .pause_item = pause_item });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
@@ -202,6 +297,31 @@ static void init(void *u) {
   cw_debug_command("walk", "walk <seconds> [hold]: the walk from that time (his ?t=) on the title, held there with hold 1", cmd_walk);
   cw_debug_command("course", "course <file>: another canyon (canyon.bin: his own, for the port's look checks)", cmd_course);
   cw_debug_command("place", "place <metres>: the ball that far round the course, the run going", cmd_place);
+  cw_debug_command("launch", "launch <metres> <speed> [u]: the ball that far round on the safe line (or at u across the canyon), rolling on at speed", cmd_launch);
+  cw_debug_command("features", "features: the course's ground: kind (1 sinkhole, 2 trench, 3 kicker, 4 quicksand, 5 chute, 6 bank, 7 rockfall), metres from the start, across, size", cmd_features);
+  cw_debug_command("marks", "marks [raise]: the course's marks laid again (raise m higher: the grounding control); the most any is off the ground", cmd_marks);
+#if AUTO
+  cw_debug_command("botfall", "botfall 1: the bot rolls into the sinkholes and trenches (the falls' flash check)", cmd_botfall);
+#endif
+  cw_debug_command("marksinfo", "marksinfo: the course's marks as built (a check of them)", cmd_marksinfo);
+  cw_debug_command("rockwarn", "rockwarn <seconds>: how long a falling stone's shadow shows before it falls (the check's control: 0)", cmd_rockwarn);
+  cw_debug_i32("ball.air", &G.d_air);
+  cw_debug_f32("ball.air_last", &G.d_air_last);
+  cw_debug_i32("ball.lands", &G.d_lands);
+  cw_debug_field("ball.vel", G.d_vel, CW_DBG_F32, 3);
+  cw_debug_f32("ball.u", &G.d_u);
+  cw_debug_f32("ball.d", &G.d_d);
+  cw_debug_f32("ball.lift", &G.d_lift);
+  cw_debug_f32("ball.quick", &G.d_quick);
+  cw_debug_f32("ball.chute", &G.d_chute);
+  cw_debug_i32("game.falls", &G.d_falls);
+  cw_debug_f32("game.veil", &G.d_veil);
+  cw_debug_i32("hazard.rock", &G.d_rock);
+  cw_debug_f32("hazard.shadow", &G.d_shadow);
+  cw_debug_i32("hazard.hits", &G.d_hits);
+  cw_debug_i32("hazard.warned", &G.d_warned);
+  cw_debug_field("course.ahead", G.d_ahead, CW_DBG_F32, 3);
+  cw_debug_i32("course.ahead_kind", &G.d_ahead_kind);
 #if AUTO
   cw_shell_start(1);
 #endif
@@ -210,10 +330,27 @@ static void init(void *u) {
 /* ── input ── */
 #if AUTO
 /* the bot: rolls towards the walk's line a few metres ahead, easing off in the bends */
+
 static void bot(walk_input *in) {
   float ahead[3];
-  walk_line_ahead(4.0f, ahead);
+  walk_line_ahead(2.5f, ahead);
+  if (bot_falls) {
+    float u, t = ero_locate(G.view.ball[0], G.view.ball[2], walk_ball_t(), &u, NULL), ah, ac, sz;
+    int kind;
+    if (course_ahead(t, u, 12, &ah, &ac, &sz, &kind) && (kind == FEAT_PIT || kind == FEAT_TRENCH)) {
+      cpt c;
+      float tt = ero_wrap(t + fmaxf(ah, 0) + sz);
+      ero_centre(tt, &c);
+      ahead[0] = c.x + c.nx * (u + ac), ahead[2] = c.z + c.nz * (u + ac);
+    }
+  }
   float dx = ahead[0] - G.view.ball[0], dz = ahead[2] - G.view.ball[2], l = sqrtf(dx * dx + dz * dz);
+  if (l < 0.01f) return;
+  dx /= l, dz /= l;
+  /* (its speed across the way to the aim taken off too, so it settles on the line instead of swinging across it) */
+  float nx = -dz, nz = dx, across = G.view.vel[0] * nx + G.view.vel[2] * nz;
+  dx -= nx * across * 0.35f, dz -= nz * across * 0.35f;
+  l = sqrtf(dx * dx + dz * dz);
   if (l < 0.01f) return;
   dx /= l, dz /= l;
   float yaw = walk_yaw(), fx = -sinf(yaw), fz = cosf(yaw);
@@ -226,7 +363,7 @@ static void bot(walk_input *in) {
 
 static void read_input(walk_input *in, bool play) {
   memset(in, 0, sizeof *in);
-  if (!play) return;
+  if (!play || G.fall > 0) return;
 #if AUTO
   bot(in);
 #else
@@ -268,6 +405,34 @@ static void run_tick(float dt, bool play) {
 #endif
   walk_update(play ? dt : 0, &in, G.screen == SCREEN_SELECT, &G.view);
   if (!play) return;
+  course_events ev;
+  course_frame(&G.view, dt, G.screen == SCREEN_RUN && G.fall <= 0, &ev);
+  if (ev.hit) cw_input_rumble(0, 0.9f, 0.5f, 260);
+  /* a landing from the air: a thud through the pad as hard as it came down (never the camera) */
+  if (G.view.lands != G.lands) {
+    G.lands = G.view.lands;
+    if (G.view.land_speed > 1.5f) {
+      float k = fminf(1, (G.view.land_speed - 1.5f) / 4);
+      cw_input_rumble(0, 0.3f + 0.6f * k, 0.1f + 0.3f * k, 90 + (int)(140 * k));
+      if (G.view.land_speed > 3) { float at[3] = { G.view.ball[0], G.view.ball[1] - BALL_RADIUS, G.view.ball[2] }; fx_burst(at, 6, 0.7f); }
+    }
+  }
+  /* fallen in: dimmed, taken back to the last checkpoint, shown again; the clock runs on */
+  if (G.screen == SCREEN_RUN) {
+    float u;
+    float t = ero_locate(G.view.ball[0], G.view.ball[2], walk_ball_t(), &u, NULL);
+    if (G.fall <= 0 && course_fallen(t, u, G.view.ball[1])) {
+      G.fall = 1e-4f, G.fall_moved = false, G.falls++;
+      sound_event(SOUND_FALL, 1, G.view.ball);
+      cw_input_rumble(0, 0.5f, 0.2f, 220);
+    }
+  }
+  if (G.fall > 0) {
+    G.fall += dt;
+    if (!G.fall_moved && G.fall >= FALL_MOVE) to_checkpoint_at(true), G.fall_moved = true, G.fell_note = 1;
+    if (G.fall >= FALL_END) G.fall = 0;
+  }
+  G.fell_note = fmaxf(0, G.fell_note - dt * 0.45f);
   if (G.screen == SCREEN_RUN) {
     G.clock++;
     follow_progress();
@@ -341,7 +506,7 @@ static void render(void *u, double alpha) {
     hud_state h = { .screen = G.screen, .clock = G.clock, .count = G.count, .checkpoint = G.next_cp - 1, .checkpoints = CHECKPOINTS,
                     .progress = G.progress / (A.length > 0 ? A.length : 1), .cp_flash = G.cp_flash, .done = G.done_t, .best = sd->best[G.course], .new_best = G.new_best,
                     .course_name = COURSES[G.course].name, .pick = G.pick, .courses = COURSES, .course_count = COURSE_COUNT, .bests = sd->best,
-                    .loading = !G.built };
+                    .loading = !G.built, .veil = veil(), .fell_note = G.fell_note };
     cw_r2d_begin(NULL);
     hud_draw(&h);
     cw_r2d_end();
@@ -352,6 +517,23 @@ static void render(void *u, double alpha) {
   G.d_mode = walk_mode(), G.d_tour = walk_tour_time(), G.d_tris = world_triangles();
   G.d_screen = G.in_game ? G.screen : -1, G.d_clock = G.clock, G.d_cp = G.next_cp - 1, G.d_course = G.course, G.d_progress = G.progress;
   G.d_speed = G.view.speed;
+  G.d_air = G.view.air, G.d_air_last = walk_air_last(), G.d_lands = G.view.lands;
+  memcpy(G.d_vel, G.view.vel, 12);
+  G.d_quick = G.view.in_quick, G.d_chute = G.view.on_chute, G.d_falls = G.falls, G.d_veil = veil();
+  course_debug(&G.d_rock, &G.d_shadow, &G.d_hits, &G.d_warned);
+  if (G.built && A.length > 0) {
+    float u, t = ero_locate(G.view.ball[0], G.view.ball[2], walk_ball_t(), &u, NULL), ah = 0, ac = 0, sz = 0;
+    int kind = 0;
+    G.d_u = u - ero_safe(t), G.d_d = ero_wrap(t - course_start()), G.d_lift = G.view.ball[1] - ero_floor(t, u) - BALL_RADIUS;
+    if (course_ahead(t, u, 14, &ah, &ac, &sz, &kind)) {
+      /* (across in the view's terms: + to the right as the camera looks) */
+      cpt c;
+      ero_centre(t, &c);
+      float yaw = walk_yaw(), rx = -cosf(yaw), rz = -sinf(yaw), right = (c.nx * rx + c.nz * rz) * ac;
+      G.d_ahead[0] = ah, G.d_ahead[1] = right, G.d_ahead[2] = sz;
+    } else G.d_ahead[0] = -1, G.d_ahead[1] = 0, G.d_ahead[2] = 0;
+    G.d_ahead_kind = kind;
+  }
   memcpy(G.d_cam, G.view.cam, 12), memcpy(G.d_ball, G.view.ball, 12);
 }
 

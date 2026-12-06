@@ -19,7 +19,7 @@ import { judge, blackAndWhite } from './lib/erosion-colour.mjs';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const GPUS = opt('--gpu', 'gl,webgpu').split(','), CART = resolve(opt('--cart', cartPath('erosion'))), OUT = resolve(opt('--out', 'out/gate/colour'));
-const FRAMES = [400, 900, 1200, 2000];
+const FRAMES = opt('--frames', '400,900,1200,2000').split(',').map(Number);
 mkdirSync(OUT, { recursive: true });
 
 let fail = 0;

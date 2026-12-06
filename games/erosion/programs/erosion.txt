@@ -40,3 +40,14 @@ lambert+trans+shadow+lmap+ds+c1lmap+l1010+s100+xerodust
 standard+shadow+l1010+s100+xerosteel_plain
 # surveyed (tools/programs.mjs): 1 state(s) the runs drew
 lambert+shadow+ds+l1010+s100+xeroline
+# surveyed (the course's marks on the sand and a falling stone's shadow, cw.three.missing_states): 3 state(s)
+lambert+map+trans+rep+emap+shadow+ds+l1010+s100+xeroline
+lambert+map+trans+emap+shadow+ds+l1010+s100+xeroline
+lambert+map+trans+shadow+ds+l1010+s100+xeroline
+# closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
+lambert+map+trans+ds+l1010+xeroline
+lambert+map+trans+rep+ds+l1010+xeroline
+# closure (tools/programs.mjs): 3 state(s), the surveyed materials in the environments surveyed for their class
+lambert+map+trans+emap+ds+l1010+xeroline
+lambert+map+trans+rep+emap+ds+l1010+xeroline
+lambert+map+trans+rep+shadow+ds+l1010+s100+xeroline

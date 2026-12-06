@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.78.0
+
+- **Erosion**'s courses are much more to play than a roll along a level floor. Each lays its own ground in the canyon's
+  sand (`tools/erosion/course-ground.mjs`, built into the courses by `build-course.mjs` in its copy of the canyon's
+  code), and the walls, the floods' wear, the bounce light and the stones all meet it:
+  - ups and downs: the floor rises over sand bars and terraces up to two metres and dips into hollows, the tightest
+    bends are banked against their outer walls, and the steepest climbs need a run at them (the stick alone cannot
+    push the ball up much past 35 degrees);
+  - jumps: kickers, a ramp up to a lip the ball leaves the ground from and a slip face it lands on beyond. The flight
+    is the ball's own: it leaves the ground wherever the ground falls away faster than it would fall, and a landing
+    keeps its speed along the ground and loses what goes into it, with a thud through the pad, never the camera;
+  - pitfalls: sinkholes and trenches, each with a clear way past in view from the approach (the side with room, a
+    ledge along one wall) and, for a trench, a kicker that clears it. A ball that falls in goes back to the last
+    checkpoint: the picture dims over a third of a second and comes back there over half a second, the clock running
+    on;
+  - hazards: rockfall (a stone's shadow swells darker on the sand for a second where the ball is heading, then the
+    stone falls; it knocks the ball aside and bursts into dust) and quicksand (dark, rippled, wet sand that holds the
+    ball to a crawl);
+  - speed-ups: chutes, channels the floods polished down a descent, which hold the ball to their middle and take it
+    faster than the stick can.
+  Ember Slot has each of these once, wide and plain; Copper Narrows more of each, a climb that needs a run at it and a
+  trench with a ledge or a jump; Saltlight Gorge the most, with narrow ledges, rockfall in a run and quicksand in a
+  pair. The floor is kept level and clear within five metres of where each beam of sun lands, and is not raised where
+  the crack opens overhead (the sand came up into the sun there and blew out to white). Steering the ball now turns it
+  without slowing it, a ball pressed to a wall rolls along it, and the view comes round after the ball from side-on.
+  GPU time a frame at 1920x1080 on the bot's lap of Ember Slot (p95) is no worse, a little better with fewer stones on
+  the sand: on the slower test GPU 22.0 to 20.0 ms on WebGPU and 21.0 to 19.2 on GL, on the faster 5.9 to 5.4 and 5.5
+  to 5.1.
+- The courses' ground changed, so **Erosion**'s best times start over (its save data is reset; the settings are
+  kept).
+- `tests/erosion-fun.mjs` measures every feature of every course in the game's own physics on GL and WebGPU, each with
+  a control that must fail: the elevation along the safe line (his level canyon fails it), the air time off each
+  kicker (a crawl gets none), each pitfall passed on the safe line by the bot and fallen into by a ball driven at it
+  (and taken back to the checkpoint), each rockfall's shadow at least 1.5 s before the stone strikes (cut to nothing,
+  it fails), the quicksand's hold (plain sand fails), each chute over 7 m/s (the stick alone on the level fails), and
+  every mark on the sand within 3 cm of the ground (laid 8 cm higher, caught). The newcomer's lap of Ember Slot
+  finishes without a fall, steering only round what the screen shows; the flash sweep has a stretch of falls
+  (`erosion-falls`); the launcher art shows the new features.
+
 ## 0.77.16
 
 - **Erosion** runs faster: its exposure meter reads its 32 x 18 points of the frame in parallel, one fragment each into a

@@ -180,7 +180,7 @@ photosensitive flash rules. Settings can hold one style instead.
 
 ### Erosion
 
-![Erosion: the steel ball in a slot canyon of cross-bedded sandstone, pools of sun on the sand](docs/screenshots/erosion.jpg)
+![Erosion: the steel ball in the air off a kicker in a slot canyon of cross-bedded sandstone](docs/screenshots/erosion.jpg)
 
 A port of Mr.doob's [Erosion](https://mrdoob.github.io/codevember-2026/19/)
 (Codevember 2026, MIT), extended into a game. His code grows the canyons: the
@@ -193,8 +193,14 @@ canyon grown from seeds of our own.
 Roll the ball with the left stick (the right turns the view), through the
 checkpoints all the way round the loop to the start line again, on three
 courses: Ember Slot, Copper Narrows and Saltlight Gorge, with the best time on
-each kept. Every stone is checked to sit in the sand, and a newcomer's
-play and the game's bot each roll a lap to the finish.
+each kept. Each course lays its own ground in the canyon's sand: rises and
+dips, banked bends and climbs that take a run at them, kickers the ball flies
+off, sinkholes and trenches to roll round or jump (a fall goes back to the
+last checkpoint), stones that fall where their shadow swells on the sand,
+quicksand that holds the ball, and polished chutes that throw it faster than
+the stick can. Every stone and every mark is checked to sit in the sand, every
+feature is measured in the game's own physics, and a newcomer's play rolls a
+lap of Ember Slot without a fall.
 
 More games are on the way.
 

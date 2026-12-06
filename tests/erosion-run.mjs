@@ -22,12 +22,19 @@ const press = (h, button, after) => call('input', { op: 'sequence', steps: [{ in
 async function fields(h, names) { const st = await h.state(); const o = {}; for (const n of names) o[n] = st[n]; return o; }
 
 // the newcomer: forward on the left stick; when the ball has been slow for a while, a little of the right stick (the
-// view turned to find the way on); the brake never
-const POLICY = `(f, h, t) => {
+// view turned to find the way on); the brake never. What is on the screen steers it: a hole, a trench's gap,
+// quicksand or a stone's shadow in the way ahead (course.ahead: how far ahead, how far to the right as the camera
+// looks, how big; what the picture shows of it) and the stick goes aside of it, the way with more room
+const POLICY = `(() => { const T = []; return (f, h, t) => {
+  if (t.frame % 30 === 0) T.push([t.frame, +(f['ball.d'] || 0).toFixed(2), +(f['ball.u'] || 0).toFixed(2), +(f['ball.speed'] || 0).toFixed(2), f['game.falls'], f['ball.air']]);
+  if (f['game.screen'] === 5 || t.frame + 8 >= ${budget}) return { stop: true, result: T };
   const s = f['ball.speed'] || 0, slow = h.filter((x) => (x['ball.speed'] || 0) < 0.6).length;
   const turn = slow >= 4 ? (Math.floor(t.look / 40) % 2 ? 0.6 : -0.6) : 0;
-  return { ports: [{ axes: { ly: -1, rx: turn } }] };
-}`;
+  const a = f['course.ahead'] || [-1, 0, 0];
+  let lx = 0;
+  if (a[0] >= 0 && a[0] < 9 && Math.abs(a[1]) < a[2] + 0.9) lx = a[1] > 0 ? -0.85 : 0.85;
+  return { ports: [{ axes: { ly: -1, lx, rx: turn } }] };
+}; })()`;
 
 {
   const h = await openCart('erosion', { gpu, seed: null, tag: `run-${gpu}` });
@@ -42,14 +49,16 @@ const POLICY = `(f, h, t) => {
     await h.shot(join(out, `${gpu}-3-count.png`));
     report.count = await fields(h, ['game.screen', 'game.clock']);
     const r = await call('input', { op: 'policy', script: POLICY, every: 6, delay: 3, maxFrames: budget,
-      fields: ['ball.speed', 'game.screen', 'game.progress'], stopWhen: { field: 'game.screen', equals: 5 },
+      fields: ['ball.speed', 'game.screen', 'game.progress', 'course.ahead', 'ball.d', 'ball.u', 'game.falls', 'ball.air'],
       shots: { dir: out, at: [600, 1800, 3600] } }, h.session, { timeoutMs: 1800000 });
-    report.policy = { frames: r && r.framesRun, stopped: r && r.stopped, shots: r && r.shots };
-    const end = await fields(h, ['game.screen', 'game.clock', 'game.checkpoint', 'game.progress', 'cw.gpu.errors', 'cw.three.missing_states']);
+    report.policy = { frames: r && r.framesRun, stopped: r && r.stopped, shots: r && r.shots, trace: r && r.result };
+    const end = await fields(h, ['game.screen', 'game.clock', 'game.checkpoint', 'game.progress', 'game.falls', 'cw.gpu.errors', 'cw.three.missing_states']);
     report.newcomer = end;
     await h.shot(join(out, `${gpu}-4-newcomer-end.png`));
     console.log(`newcomer: ${JSON.stringify(end)}`);
     if (end['game.screen'] !== 5) { console.log('newcomer: did NOT finish'); fail = 1; }
+    // (course 1 without a single fall: game.falls counts this run's falls)
+    if (end['game.falls'] !== 0) { console.log(`newcomer: fell in ${end['game.falls']} time(s)`); fail = 1; }
     if (end['cw.gpu.errors']) fail = 1;
     if (end['cw.three.missing_states'] && String(end['cw.three.missing_states']).trim()) fail = 1;
   } catch (e) { console.log(`game: FAILED ${e.message}`); fail = 1; } finally { await h.close(); }

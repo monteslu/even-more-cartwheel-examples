@@ -14,7 +14,10 @@
  *                hundred a second, dull, under 1.6 kHz) over a low rumble, both louder, and the crunch quicker and a
  *                little brighter, the faster it goes; silent at rest. The knock of steel on rock when it strikes a
  *                wall (a dull clack, a thump under it, the ball's own ring of three partials out of tune, a little
- *                sand shaken loose), as hard as it hit
+ *                sand shaken loose), as hard as it hit; its landing from the air the same knock, its thump deeper
+ *   the course   a stone about to fall: a crack high up and a trickle of grit coming down ahead of it; its landing a
+ *                heavy, dull thud of stone on sand and a patter of what it throws up; the ball falling into a sinkhole
+ *                a slide of sand going down with it
  * Every loop is made to loop by a crossfade of its ends, so it never steps where it starts again. */
 #include <math.h>
 #include <stdlib.h>
@@ -30,7 +33,8 @@
 
 static struct {
   bool on;
-  cw_sound breath_s, moan_s, whistle_s, pour_s, rumble_s, crunch_s, knock_s[KNOCKS];
+  cw_sound breath_s, moan_s, whistle_s, pour_s, rumble_s, crunch_s, knock_s[KNOCKS], warn_s, thud_s, slide_s;
+  int lands;
   cw_voice breath, moan, whistle, pours[POURS], rumble, crunch;
   int pour_n;
   float pour_phase[POURS];
@@ -156,6 +160,59 @@ static cw_sound knock(void) {
   return s;
 }
 
+/* a stone's sounds: the warning (a crack, then grit trickling down), its landing (a thud and a patter), the slide of
+ * sand into a sinkhole */
+static cw_sound stone_sound(int which) {
+  int n = which == 0 ? RATE * 13 / 10 : which == 1 ? RATE * 7 / 10 : RATE;
+  float *out = calloc((size_t)n, sizeof(float)), *tmp = malloc(sizeof(float) * (size_t)n);
+  #define ENV(t, peak, rise, fall) ((t) < (rise) ? (peak) * (t) / (rise) : (t) > (fall) ? 0 : (peak) * powf(1e-4f, ((t) - (rise)) / ((fall) - (rise))))
+  if (which == 0) {
+    /* the crack: a short burst of low noise round 900 Hz */
+    for (int i = 0; i < n; i++) tmp[i] = rnd() * 2 - 1;
+    biquad(tmp, n, BANDPASS, 900, 1.2f);
+    for (int i = 0; i < n; i++) { float t = (float)i / RATE; out[i] += tmp[i] * ENV(t, 0.5f, 0.002f, 0.09f); }
+    /* the grit: grains falling, thinning out over a second */
+    memset(tmp, 0, sizeof(float) * (size_t)n);
+    for (int g = 0; g < 160; g++) {
+      float r = rnd();
+      int at = (int)(RATE * (0.05f + 1.1f * r * r));
+      float st = (0.2f + 0.8f * rnd()) * (1 - r * 0.7f) * (rnd() < 0.5f ? -1 : 1);
+      for (int i = 0; i < 90 && at + i < n; i++) tmp[at + i] += st * (rnd() * 2 - 1) * expf(-i / 14.f);
+    }
+    biquad(tmp, n, LOWPASS, 2200, 0.7071f), biquad(tmp, n, HIGHPASS, 300, 0.7071f);
+    for (int i = 0; i < n; i++) out[i] += tmp[i] * 0.22f;
+  } else if (which == 1) {
+    /* the thud: 95 Hz falling to 48, and a dull clack under 700 Hz */
+    float ph = 0;
+    for (int i = 0; i < n; i++) {
+      float t = (float)i / RATE, f = 95 * powf(48.0f / 95, fminf(1, t / 0.12f));
+      ph += 2 * 3.14159265f * f / RATE;
+      out[i] += sinf(ph) * ENV(t, 0.6f, 0.003f, 0.32f);
+    }
+    for (int i = 0; i < n; i++) tmp[i] = rnd() * 2 - 1;
+    biquad(tmp, n, LOWPASS, 700, 0.7071f), biquad(tmp, n, LOWPASS, 700, 0.7071f);
+    for (int i = 0; i < n; i++) { float t = (float)i / RATE; out[i] += tmp[i] * ENV(t, 0.9f, 0.002f, 0.07f); }
+    memset(tmp, 0, sizeof(float) * (size_t)n);
+    for (int g = 0; g < 90; g++) {
+      int at = (int)(RATE * (0.02f + 0.45f * rnd() * rnd()));
+      float st = (0.3f + 0.7f * rnd()) * (rnd() < 0.5f ? -1 : 1);
+      for (int i = 0; i < 110 && at + i < n; i++) tmp[at + i] += st * (rnd() * 2 - 1) * expf(-i / 22.f);
+    }
+    biquad(tmp, n, LOWPASS, 1800, 0.7071f);
+    for (int i = 0; i < n; i++) out[i] += tmp[i] * 0.12f;
+  } else {
+    /* the slide: brown noise swelling and dying, darkening as it goes */
+    float last = 0;
+    for (int i = 0; i < n; i++) { last = (last + 0.02f * (rnd() * 2 - 1)) / 1.02f; tmp[i] = last * 3.5f; }
+    biquad(tmp, n, LOWPASS, 500, 0.7071f);
+    for (int i = 0; i < n; i++) { float t = (float)i / n; out[i] = tmp[i] * 0.9f * sinf(3.14159265f * fminf(1, t * 1.6f)) * (1 - t); }
+  }
+  #undef ENV
+  cw_sound snd = cw_sound_from_pcm(out, n, 1, RATE, NULL);
+  free(out), free(tmp);
+  return snd;
+}
+
 static cw_voice loop_at(cw_sound s, bool spatial, float ref, float rolloff, float x, float y, float z, float reverb) {
   cw_play_desc d = { .volume = 1, .loop = true, .bus = S.bus, .spatial = spatial };
   if (spatial)
@@ -195,6 +252,7 @@ void sound_build(void) {
   S.rumble_s = noise(6, true, LOWPASS, 110, 0.7f, 0, 1);
   S.crunch_s = grains(3, 420, 2.5f, 1600, 160, 1);
   for (int k = 0; k < KNOCKS; k++) S.knock_s[k] = knock();
+  S.warn_s = stone_sound(0), S.thud_s = stone_sound(1), S.slide_s = stone_sound(2);
   S.breath = loop_at(S.breath_s, false, 0, 0, 0, 0, 0, 0);
   S.moan = loop_at(S.moan_s, false, 0, 0, 0, 0, 0, 0);
   S.whistle = loop_at(S.whistle_s, true, 20, 1, 0, 24, 0, 0.5f);
@@ -244,7 +302,7 @@ void sound_frame(const world_view *v, const float forward[3], float dt) {
     cw_voice_set_volume(S.pours[i], 0.012f + 0.03f * swell * swell);
   }
   /* the ball rolling, by its speed: louder, and the crunch quicker and a little brighter, the faster; nothing at rest */
-  float metres = v->ball_on ? v->speed : 0, f = fminf(1, fmaxf(0, (metres - 0.08f) / 1.6f)), loud = f * f * (3 - 2 * f);
+  float metres = v->ball_on && !v->air ? v->speed : 0, f = fminf(1, fmaxf(0, (metres - 0.08f) / 1.6f)), loud = f * f * (3 - 2 * f);
   float r = fminf(1, fmaxf(0, (metres - 2.3f) / 2.5f)), run = r * r * (3 - 2 * r);
   t3_vec3 at = { v->ball[0], v->ball[1] - 0.3f, v->ball[2] };
   cw_voice_set_position(S.rumble, at, (t3_vec3){ 0, 0, 0 });
@@ -253,11 +311,22 @@ void sound_frame(const world_view *v, const float forward[3], float dt) {
   S.crunch_level = ease(S.crunch_level, 0.07f * loud * (1 + 0.5f * run), dt, 0.04f);
   if (S.rumble_level < 1e-4f && loud == 0) S.rumble_level = 0;
   if (S.crunch_level < 1e-4f && loud == 0) S.crunch_level = 0;
-  S.crunch_pitch = ease(S.crunch_pitch ? S.crunch_pitch : 0.6f, 0.6f + 0.45f * loud + 0.3f * run, dt, 0.08f);
+  /* (in quicksand the crunch is a slow, soft squelch) */
+  S.crunch_pitch = ease(S.crunch_pitch ? S.crunch_pitch : 0.6f, (0.6f + 0.45f * loud + 0.3f * run) * (1 - 0.45f * v->in_quick), dt, 0.08f);
   cw_voice_set_volume(S.rumble, S.rumble_level);
   cw_voice_set_pitch(S.rumble, 0.7f + 0.5f * loud + 0.4f * run);
   cw_voice_set_volume(S.crunch, S.crunch_level);
   cw_voice_set_pitch(S.crunch, S.crunch_pitch);
+  /* a landing from the air: the knock, as hard as it came down (a soft one, off a ripple, unheard) */
+  if (v->lands != S.lands) {
+    S.lands = v->lands;
+    if (v->ball_on && v->land_speed > 0.8f) {
+      float strength = fminf(1, v->land_speed / 5);
+      cw_play_desc d = { .volume = 0.9f * strength, .pitch = 0.8f + 0.1f * strength, .bus = S.bus, .spatial = true,
+                         .space = { .position = at, .model = CW_ATTEN_INVERSE, .ref_distance = 2, .rolloff = 1, .max_distance = 10000, .reverb_send = 0.15f } };
+      cw_audio_play(S.knock_s[(int)(rnd() * KNOCKS) % KNOCKS], &d);
+    }
+  }
   /* a knock against a wall */
   if (v->knocks != S.knocks) {
     S.knocks = v->knocks;
@@ -268,4 +337,14 @@ void sound_frame(const world_view *v, const float forward[3], float dt) {
       cw_audio_play(S.knock_s[(int)(rnd() * KNOCKS) % KNOCKS], &d);
     }
   }
+}
+
+/* the course's sounds, where they happen */
+void sound_event(int kind, float strength, const float at[3]) {
+  if (!S.on) return;
+  cw_sound snd = kind == SOUND_ROCK_WARN ? S.warn_s : kind == SOUND_ROCK_LAND ? S.thud_s : kind == SOUND_FALL ? S.slide_s : S.knock_s[0];
+  float vol = (kind == SOUND_ROCK_WARN ? 0.5f : kind == SOUND_ROCK_LAND ? 0.7f : kind == SOUND_FALL ? 0.45f : 0.9f) * strength;
+  cw_play_desc d = { .volume = vol, .pitch = 0.95f + 0.1f * rnd(), .bus = S.bus, .spatial = true,
+                     .space = { .position = { at[0], at[1], at[2] }, .model = CW_ATTEN_INVERSE, .ref_distance = 3, .rolloff = 1, .max_distance = 10000, .reverb_send = 0.25f } };
+  cw_audio_play(snd, &d);
 }

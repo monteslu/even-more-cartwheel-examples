@@ -44,7 +44,7 @@ typedef struct ero_asset {
   float walk_period, walk_dt, walk_total;
   const float *walk;
   /* the ball's room: n rows of `across` sand heights (u from -4 every 0.1 m), low, high; every `room_step` m */
-  int room_n, room_across;
+  int room_n, room_across, room_stride;
   float room_step;
   const float *room;
   /* the light */
@@ -61,6 +61,11 @@ typedef struct ero_asset {
   const float *beams;          /* t, floorT, topT, along, depth, x, z, drift */
   int stream_count;
   const float *streams;        /* x, z, top, bottom, seed, flow (streams.js sources()) */
+  /* the course's ground (tools/erosion/course-ground.mjs): its start line, and a row of 8 a feature (kind, t, u, and
+   * five of its own); none on his canyon */
+  float course_start;
+  int feature_count;
+  const float *features;
 } ero_asset;
 
 extern ero_asset A;
@@ -76,6 +81,9 @@ float ero_locate(float x, float z, float guess, float *u, cpt *c);
 /* the sand's height at (t, u); the least and most u the ball's middle may have at t */
 float ero_floor(float t, float u);
 void ero_room(float t, float *low, float *high);
+/* the room the ball's middle has in the air (from 60 cm over the sand up), and where the safe line crosses at t */
+void ero_room_air(float t, float *low, float *high);
+float ero_safe(float t);
 
 /* world.c */
 typedef struct world_view {
@@ -90,6 +98,11 @@ typedef struct world_view {
   float speed;   /* the ball's speed (m/s) */
   int knocks;    /* its knocks against the walls so far, and how hard the last (m/s into the wall) */
   float knock_speed;
+  bool air;      /* off the ground; its landings so far, and how hard the last (m/s into the ground) */
+  int lands;
+  float land_speed;
+  float vel[3];  /* its velocity (m/s) */
+  float in_quick, on_chute; /* how deep in quicksand, how far on a chute (0 to 1) */
 } world_view;
 void world_set_course(const char *path);
 bool world_build_step(cw_node root, int *done, int *total);
@@ -118,12 +131,17 @@ void fx_unload(void);
 void fx_reset_trail(void);
 void fx_markers(float start, int count);
 void fx_frame(const world_view *v, float dt);
+/* the bake's light of the sand round (x, z) (false: none there); a burst of dust at a point */
+bool fx_light_at(float x, float z, float out[3]);
+void fx_burst(const float at[3], int count, float size);
 
 /* sound.c */
 void sound_build(void);
 bool sound_ready(void);
 void sound_course(void);
 void sound_frame(const world_view *v, const float forward[3], float dt);
+enum { SOUND_ROCK_WARN, SOUND_ROCK_LAND, SOUND_LAND, SOUND_FALL, SOUND_ROCK_HIT };
+void sound_event(int kind, float strength, const float at[3]);
 
 /* post.c */
 void post_install(cw_tree *tree);
@@ -142,6 +160,36 @@ float walk_yaw(void);
 float walk_start_t(void);
 void walk_place(float t, bool snap);
 void walk_line_ahead(float ahead, float out[3]);
+void walk_kick(float vx, float vy, float vz, float keep);
+void walk_shift(float dx, float dz);
+bool walk_in_air(void);
+float walk_air_last(void);
+
+/* course.c: the course's ground (tools/erosion/course-ground.mjs), what of it the sand cannot show, and its hazards */
+enum { FEAT_PIT = 1, FEAT_TRENCH, FEAT_KICKER, FEAT_QUICK, FEAT_CHUTE, FEAT_BANK, FEAT_ROCK };
+typedef struct course_at { float quick, chute, way[2], centre[2]; } course_at;
+void course_ground(float t, float u, course_at *g);
+/* the ball fallen into a sinkhole or a trench's gap: in one and sunk under its rim */
+bool course_fallen(float t, float u, float y);
+void course_build(cw_node parent, float lux);
+void course_build_again(void);
+void course_unload(void);
+void course_reset(void);
+/* what the hazards did to the ball this frame */
+typedef struct course_events { bool hit; float hit_speed; int warns; } course_events;
+void course_frame(const world_view *v, float dt, bool live, course_events *ev);
+/* the nearest hazard in the way ahead within `reach` m (a sinkhole, a trench's gap, quicksand, a rock's shadow): how far
+ * ahead, and how far across from the ball (+ to the canyon's left), and its kind; false if none */
+bool course_ahead(float t, float u, float reach, float *ahead, float *across, float *size, int *kind);
+float course_worst_lift(void);
+int course_marks_info(char *out, int cap);
+void course_set_raise(float raise);
+void course_set_warn(float seconds);
+int course_feature_count(void);
+bool course_feature(int i, int *kind, float *t, float *u, float *size);
+/* the hazards' state for the checks: the rock nearest the ball (0 none, 1 its shadow swelling, 2 falling), its shadow's
+ * strength, the rocks that have hit so far */
+void course_debug(int *rock_state, float *shadow, int *hits, int *warned);
 
 /* the courses (main.c) */
 #define COURSE_COUNT 3
@@ -153,6 +201,8 @@ typedef struct hud_state {
   int screen, clock, count, checkpoint, checkpoints, best, pick, course_count, done;
   float progress, cp_flash;
   bool new_best, loading;
+  float veil;      /* the picture dimmed (a fall), 0 to 1 */
+  float fell_note; /* "back to the checkpoint", fading */
   const char *course_name;
   const course *courses;
   const int32_t *bests;

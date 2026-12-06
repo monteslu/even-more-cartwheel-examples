@@ -446,7 +446,9 @@ static void reflections_build(void) {
     float t = RF.spacing * (float)i;
     cpt c;
     ero_centre(t, &c);
-    RF.at[i][0] = c.x, RF.at[i][1] = ero_floor(t, 0) - BALL_SUNK + BALL_RADIUS, RF.at[i][2] = c.z;
+    /* (on the safe line, where the ball rolls: on a course the middle may be a sinkhole) */
+    float u = ero_safe(t);
+    RF.at[i][0] = c.x + c.nx * u, RF.at[i][1] = ero_floor(t, u) - BALL_SUNK + BALL_RADIUS, RF.at[i][2] = c.z + c.nz * u;
     RF.node[i] = reflection_probe("Reflection", RF.at[i][0], RF.at[i][1], RF.at[i][2]);
     cw_node_set(RF.node[i], "visible", cw_val_bool(false));
   }
@@ -510,6 +512,7 @@ void world_set_course(const char *path) { W.path = path; }
 /* the course taken down: its nodes, materials, textures and asset (the lights, the camera and the sky stay) */
 void world_unload(void) {
   if (W.step == 0) return;
+  course_unload();
   fx_unload();
   if (cw_node_valid(W.world)) cw_node_free(W.world);
   const char *names[6] = { "erorock", "erosand", "erostone", "erorock", "erosand", "erostone" };
@@ -604,6 +607,7 @@ bool world_build_step(cw_node root, int *done, int *total) {
     fit_shadow();
     if (!W.sky_built) build_sky(), W.sky_built = true;
     fx_build(W.world, LUX);
+    course_build(W.world, LUX);
     shadow_fresh = 2;
     cw_info("erosion: triangles: walls %d, sand %d, stones %d, the reflection's walls %d", tris_of[KIND_WALL], tris_of[KIND_SAND], tris_of[KIND_STONES], tris_of[KIND_MIRROR_WALL]);
     reflections_build(); /* (made with the live one too, so a run of either loads in the same frames) */

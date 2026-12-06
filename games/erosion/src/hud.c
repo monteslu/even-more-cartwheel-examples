@@ -75,6 +75,8 @@ void hud_draw(const hud_state *h) {
   }
   if (h->screen == SCREEN_SELECT) { select_screen(h, cv, u); return; }
   if (h->screen < SCREEN_COUNT) return;
+  /* a fall: the picture dimmed and brought back (it swells and fades over a third of a second and more: never a flash) */
+  if (h->veil > 0) cw_r2d_rect(cw_rect_make(0, 0, cv.x, cv.y), rgba(0.05f, 0.03f, 0.02f, 0.92f * h->veil));
   /* the clock, top middle, and how far round the loop under it */
   clock_text(h->clock, b, sizeof b);
   text(b, cv.x * 0.5f, 34 * u, 54 * u, INK, CW_ALIGN_CENTER);
@@ -93,6 +95,13 @@ void hud_draw(const hud_state *h) {
     snprintf(b, sizeof b, "Checkpoint %d / %d", h->checkpoint, h->checkpoints - 1);
     float a = h->cp_flash * fminf(1, (1 - h->cp_flash) / 0.16f);
     text(b, cv.x * 0.5f, 130 * u, 34 * u, rgba(1, 0.85f, 0.6f, a), CW_ALIGN_CENTER);
+  }
+  /* taken back after a fall */
+  if (h->fell_note > 0 && h->screen == SCREEN_RUN) {
+    float a = fminf(1, h->fell_note * 2.5f) * fminf(1, (1 - h->fell_note) / 0.12f + 0.0f);
+    a = fmaxf(0, fminf(1, a));
+    snprintf(b, sizeof b, h->checkpoint ? "Fell in: back to checkpoint %d" : "Fell in: back to the start line", h->checkpoint);
+    text(b, cv.x * 0.5f, cv.y * 0.3f, 40 * u, rgba(1, 0.85f, 0.6f, a), CW_ALIGN_CENTER);
   }
   /* the count */
   if (h->screen == SCREEN_COUNT) {

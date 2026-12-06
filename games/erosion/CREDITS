@@ -28,7 +28,8 @@ His files, and where they are in this game:
 - tools/erosion/vendor/: canyon.js, canyon-geometry.js, breaks.js, noise.js, strata.js, viewer.js and noise-volume.js
   (its field() only) are his files, unchanged but for their three.js import lines; the cart's canyon assets are made
   by running them at build time (tools/erosion/build-canyon.mjs for his canyon; build-course.mjs for the game's
-  courses, which runs a copy of them with our own seed in canyon.js's noise and harmonics).
+  courses, which runs a copy of them with our own seed in canyon.js's noise and harmonics, and our course's ground
+  (tools/erosion/course-ground.mjs) in the copy's floor, its walk's heights and its sand's reach to the walls).
 - tools/erosion/build-canyon.mjs: streams.js's sources() (where the sand streams leave the rock), at build time.
 - tools/erosion/erosion-cpu.js: erosion.js's floods, its four compute kernels written as CPU loops.
 - tools/erosion/bake-cpu.js: bake.js's bounce light (the radiosity passes, the despeckling, the edge-avoiding
@@ -48,8 +49,10 @@ His files, and where they are in this game:
 - src/world.c: main.js's scene.
 
 The game itself is original to this repository (MIT, see LICENSE): its name, its courses (canyons grown from our
-own seeds), the run round them (the start line, the checkpoints, the clock and best times), its controls, title,
-HUD and bot (src/main.c, src/hud.c, the game's parts of src/walk.c and src/fx.c).
+own seeds, and the ground laid in each: rises and dips, banked bends, kickers, sinkholes, trenches, quicksand,
+chutes and rockfall, tools/erosion/course-ground.mjs and src/course.c), the ball's flight and landings, the run round
+them (the start line, the checkpoints, the clock and best times, the falls back to a checkpoint), its controls, title,
+HUD and bot (src/main.c, src/hud.c, src/course.c, the game's parts of src/walk.c, src/fx.c and src/sound.c).
 
 Built on cartwheel-engine and three.c (MIT; three.c ports three.js, MIT, Copyright (c) 2010-2026 three.js authors),
 three.js, three-mesh-bvh and meshoptimizer (MIT; the build tools, and meshoptimizer's decoders in the engine),

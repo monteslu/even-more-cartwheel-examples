@@ -67,7 +67,7 @@ static struct {
   int tri_n;
   float steel_param[4];
   int sand_mesh;
-  float dust_light[3];
+  float dust_light[3], time;
   cw_node parent, markers[8];
   t3_material *marker_mats[8]; /* (each carries the line's surface, which holds it until taken off) */
   int marker_n;
@@ -589,6 +589,21 @@ static bool light_at(float x, float z, float out[3]) {
   return true;
 }
 
+bool fx_light_at(float x, float z, float out[3]) { return F.built && light_at(x, z, out); }
+
+/* a burst of dust at `at` (a stone landing, the ball's hard landing): `count` puffs thrown out round it and up, `size`
+ * times a rolling puff's size */
+void fx_burst(const float at[3], int count, float size) {
+  if (!F.built) return;
+  for (int n = 0; n < count; n++) {
+    int k = F.next++ % PUFFS;
+    float ang = rnd() * 6.2831853f, out = 0.25f + 0.9f * rnd();
+    F.born[k][0] = at[0] + cosf(ang) * 0.15f, F.born[k][1] = at[1], F.born[k][2] = at[2] + sinf(ang) * 0.15f, F.born[k][3] = F.time - 0.05f * rnd();
+    F.drift[k][0] = cosf(ang) * out, F.drift[k][1] = 0.15f + 0.5f * rnd(), F.drift[k][2] = sinf(ang) * out;
+    F.drift[k][3] = size * (0.9f + 0.8f * rnd());
+  }
+}
+
 /* the light by the ball, for the dust: as bright as the rock round it */
 static void dust_light_at(const world_view *v, float out[3]) {
   float l[3];
@@ -666,8 +681,12 @@ void fx_frame(const world_view *v, float dt) {
   if (!F.built) return;
   float dx = v->ball[0] - F.last[0], dz = v->ball[2] - F.last[2], jump = sqrtf(dx * dx + dz * dz);
   bool jumped = F.have_last && jump > 2;
-  float moved = F.have_last && !jumped ? jump : 0;
-  trail_frame(v, jumped);
+  /* (in the air the ball leaves no groove and raises no dust; it lands where the groove starts again) */
+  float moved = F.have_last && !jumped && !v->air ? jump : 0;
+  F.time = v->clock;
+  if (v->air) {
+    F.last[0] = v->ball[0], F.last[1] = v->ball[1] - BALL_RADIUS + BALL_SUNK, F.last[2] = v->ball[2];
+  } else trail_frame(v, jumped);
   streams_frame(v, v->clock);
   if (F.frames % 8 == 0) dust_light_at(v, F.dust_light);
   dust_frame(v, v->clock, moved, dx, dz, F.dust_light);

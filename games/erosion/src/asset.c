@@ -113,7 +113,11 @@ bool asset_load(const char *path) {
   }
   A.centre_n = (int)u32(&r), A.length = f1(&r), A.centre = floats(&r, (size_t)A.centre_n * 2);
   A.walk_n = (int)u32(&r), A.walk_period = f1(&r), A.walk_dt = f1(&r), A.walk_total = f1(&r), A.walk = floats(&r, (size_t)A.walk_n * 12);
-  A.room_n = (int)u32(&r), A.room_across = (int)u32(&r), A.room_step = f1(&r), A.room = floats(&r, (size_t)A.room_n * (A.room_across + 2));
+  A.room_n = (int)u32(&r);
+  uint32_t across = u32(&r);
+  /* (a course's table: three more numbers a row, the room in the air and the safe line) */
+  A.room_across = (int)(across & 0xffff), A.room_stride = A.room_across + ((across & 0x10000) ? 5 : 2);
+  A.room_step = f1(&r), A.room = floats(&r, (size_t)A.room_n * (size_t)A.room_stride);
   const float *l = floats(&r, 12);
   if (l) {
     memcpy(A.to_sun, l, 12), A.sun_lux = l[3], memcpy(A.sun_color, l + 4, 12), A.sky_scale = l[7], memcpy(A.sky_tint, l + 8, 12);
@@ -124,6 +128,10 @@ bool asset_load(const char *path) {
   A.set_count = (int)u32(&r), A.set_from = (int)(int32_t)u32(&r), A.sets = floats(&r, (size_t)A.set_count * 12);
   A.beam_count = (int)u32(&r), A.beams = floats(&r, (size_t)A.beam_count * 8);
   if (r.p < r.end) A.stream_count = (int)u32(&r), A.streams = floats(&r, (size_t)A.stream_count * 6);
+  /* the course's ground (tools/erosion/course-ground.mjs): 'CRS1', the start line, its features */
+  if (r.p + 4 <= r.end && u32(&r) == 0x31535243u) {
+    A.course_start = f1(&r), A.feature_count = (int)u32(&r), A.features = floats(&r, (size_t)A.feature_count * 8);
+  }
   if (r.bad) { cw_error("erosion: %s ends early", path); return false; }
   cw_info("erosion: canyon %d meshes, loop %.1f m, walk %.1f s, sun %.0f lux", A.mesh_count, A.length, A.walk_period, A.sun_lux);
   return true;
@@ -157,7 +165,7 @@ static const float *room_row(float t, float *f) {
   float g = ero_wrap(t) / A.room_step;
   int i = (int)floorf(g) % A.room_n;
   *f = g - floorf(g);
-  return A.room + (size_t)i * (A.room_across + 2);
+  return A.room + (size_t)i * (size_t)A.room_stride;
 }
 
 float ero_floor(float t, float u) {
@@ -176,4 +184,23 @@ void ero_room(float t, float *low, float *high) {
   const float *a = room_row(t, &f), *b = room_row(t + A.room_step, &f);
   int n = A.room_across;
   *low = a[n] + (b[n] - a[n]) * f, *high = a[n + 1] + (b[n + 1] - a[n + 1]) * f;
+}
+
+/* the room in the air (a course's table; else the room on the sand) */
+void ero_room_air(float t, float *low, float *high) {
+  if (A.room_stride < A.room_across + 5) { ero_room(t, low, high); return; }
+  float f;
+  const float *a = room_row(t, &f), *b = room_row(t + A.room_step, &f);
+  int n = A.room_across + 2;
+  *low = a[n] + (b[n] - a[n]) * f, *high = a[n + 1] + (b[n + 1] - a[n + 1]) * f;
+}
+
+/* where the safe line crosses at t (a course's table; else the room's middle) */
+float ero_safe(float t) {
+  float low, high;
+  if (A.room_stride < A.room_across + 5) { ero_room(t, &low, &high); return (low + high) / 2; }
+  float f;
+  const float *a = room_row(t, &f), *b = room_row(t + A.room_step, &f);
+  int n = A.room_across + 4;
+  return a[n] + (b[n] - a[n]) * f;
 }

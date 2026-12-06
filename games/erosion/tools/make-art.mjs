@@ -22,12 +22,7 @@ im('-size', '3000x700', 'xc:none', '-font', FONT, '-pointsize', '300', '-gravity
   '-trim', '+repage', '-bordercolor', 'none', '-border', '24', join(ART, 'logo.png'));
 
 // the screenshots, as they are
-const SHOTS = [
-  ['ember', 'Ember Slot: the steel ball rolls on through the sand, sunlight pouring down the slot ahead'],
-  ['ember-deep', 'Deeper in Ember Slot: pools of sun on the sand where the walls open overhead'],
-  ['copper', 'Copper Narrows: light bounced warm down the cross-bedded sandstone'],
-  ['salt', 'Saltlight Gorge: the ball rolls on past stones fallen from the walls'],
-];
+const SHOTS = (await import('./art-shots.mjs')).SHOTS.map(([name, , , , , label]) => [name, label]);
 SHOTS.forEach(([n], i) => im(src(n), '-resize', '1920x1080!', '-quality', '88', join(ART, `shot-${i + 1}.jpg`)));
 // background: the brightest view; title: the same, a little darker, with the logo over it
 im(src('copper'), '-resize', '1920x1080!', '-quality', '88', join(ART, 'background.jpg'));
