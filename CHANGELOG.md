@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.77.16
+
+- **Erosion** runs faster: its exposure meter reads its 32 x 18 points of the frame in parallel, one fragment each into a
+  small target, and then sums them, where one fragment used to read all of them in turn. The meter pass takes 0.07 ms
+  instead of 0.14 on the faster test GPU and 0.12 instead of 0.18 on the slower. Frames before and after match to
+  within one level of 255, GL and WebGPU. GPU time a frame at 1920x1080 (p95) on the slower test GPU: WebGPU 22.02 to
+  21.88 ms (GL the same within the noise); on the faster: GL 5.49 to 5.43, WebGPU 5.89 to 5.81.
+- **Tests**: Erosion's checks for this release: cart smoke, art, prompts and the keys guard; the program survey of its
+  release cart on GL and WebGPU finds no missing state; the flash sweep (strobe control failing), the steady-camera
+  check (both shake controls failing), the grounding check (control failing), the newcomer and bot laps on GL and
+  WebGPU, the sound check and the colour check (control failing) pass.
+
 ## 0.77.15
 
 - **Every game** moves to cartwheel-engine 0.102.4 (three.c 0.187.40; was 0.100.0 with three.c 0.187.37). The engine

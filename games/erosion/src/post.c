@@ -1,8 +1,9 @@
 /* erosion: Erosion's picture (port.h), after his post-processing.js, exposure.js and display-transform.js.
  *
- *   ero_meter     (POST 285) his camera's metering: a grid of 32 x 18 points of the lit frame, weighted to the
- *                 middle, the sky and the far sunlit rim weighing a fifth; the log average held within a stop under
- *                 and .4 over the mean; held up so the sunlit rock and sand (their cube mean, within 20 m) stand no
+ *   ero_meter     (POST 285) his camera's metering: a grid of 32 x 18 points of the lit frame (each read by a
+ *                 fragment of its own into a 32 x 18 target, then summed), weighted to the middle, the sky and
+ *                 the far sunlit rim weighing a fifth; the log average held within a stop under and .4 over the
+ *                 mean; held up so the sunlit rock and sand (their cube mean, within 20 m) stand no
  *                 more than HEADROOM stops over it; the EV100 that renders it middle grey, less the compensation; a
  *                 partial grey-world white balance; both eased towards over a second or two. Into a 1 x 1 target
  *                 that the next pass reads (no readback).
@@ -30,7 +31,7 @@ static const float HIGHLIGHT_KNEE = 1.5f, HIGHLIGHT_MAX = 4.0f;
 static const float COMPENSATION = 0.8f, AUTO_BALANCE = 0.1f, WHITE_BALANCE = 6900, CONTRAST = 1.4f, SATURATION = 1, VIGNETTE = 0.7f, RATE = 1.2f;
 
 static struct {
-  unsigned meter, expose, response;
+  unsigned points, meter, expose, response;
   int cur, snap;
   double last;
   float balance[3];
@@ -39,22 +40,45 @@ static struct {
 
 #define REC "vec3(0.2126, 0.7152, 0.0722)"
 
-static const char *METER_GLSL =
-  "uniform sampler2D u_scene; uniform sampler2D u_depth; uniform sampler2D u_prev;\n"
-  "uniform vec4 u_p; uniform vec4 u_q;\n"
+/* the meter's points, one fragment each into a 32 x 18 target (in parallel, where one fragment once read them all in
+ * turn): the lit frame at the point (clamped as the meter clamps it) and how far away it is (-1: the sky) */
+static const char *POINTS_GLSL =
+  "uniform sampler2D u_scene; uniform sampler2D u_depth; uniform vec4 u_q;\n"
   "out vec4 o;\n"
   "float away(float d) { return u_q.y * u_q.z / (u_q.z - d * (u_q.z - u_q.y)); }\n"
   "void main() {\n"
+  "  vec3 rgb = clamp(textureLod(u_scene, v_uv, 0.0).rgb, 1e-3, 4e3);\n"
+  "  float z = textureLod(u_depth, v_uv, 0.0).r;\n"
+  "  o = vec4(rgb, z < 0.99999 ? min(away(z), 6e4) : -1.0);\n"
+  "}\n";
+static const char *POINTS_WGSL =
+  "struct U { u_q: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_scene: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_depth: texture_2d<f32>;\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  let rgb = clamp(textureSampleLevel(u_scene, cw_linear, uv, 0.0).rgb, vec3f(1e-3), vec3f(4e3));\n"
+  "  let dist = cw_load(u_depth, uv).r;\n"
+  "  return vec4f(rgb, select(-1.0, min(dist, 6e4), dist < 1e30));\n"
+  "}\n";
+
+/* the metering, from the points */
+static const char *METER_GLSL =
+  "uniform sampler2D u_pts; uniform sampler2D u_prev;\n"
+  "uniform vec4 u_p; uniform vec4 u_q;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
   "  vec3 sum = vec3(0.0); float weight = 0.0, cubes = 0.0;\n"
   "  for (int j = 0; j < 18; j++) for (int i = 0; i < 32; i++) {\n"
+  "    vec4 pt = texelFetch(u_pts, ivec2(i, j), 0);\n"
   "    vec2 at = vec2((float(i) + 0.5) / 32.0, (float(j) + 0.5) / 18.0);\n"
-  "    vec3 rgb = clamp(textureLod(u_scene, at, 0.0).rgb, 1e-3, 4e3);\n"
+  "    vec3 rgb = pt.rgb;\n"
   "    vec2 d = (at - 0.5) * vec2(1.1, 1.3); float w = exp(-dot(d, d));\n"
-  "    float z = textureLod(u_depth, at, 0.0).r, dist = away(z);\n"
+  "    float dist = pt.a < 0.0 ? 1e6 : pt.a;\n"
   "    float sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
   "    sum += log2(rgb) * w * sky; weight += w * sky;\n"
   "    float l = dot(rgb, " REC ");\n"
-  "    float h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * (z < 0.99999 ? 1.0 : 0.0);\n"
+  "    float h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * (pt.a < 0.0 ? 0.0 : 1.0);\n"
   "    cubes += h * h * h * w;\n"
   "  }\n"
   "  vec3 logs = sum / weight;\n"
@@ -62,7 +86,7 @@ static const char *METER_GLSL =
   "  float clipped = 0.0, cw = 0.0;\n"
   "  for (int j = 0; j < 18; j++) for (int i = 0; i < 32; i++) {\n"
   "    vec2 at = vec2((float(i) + 0.5) / 32.0, (float(j) + 0.5) / 18.0);\n"
-  "    float l = log2(dot(clamp(textureLod(u_scene, at, 0.0).rgb, 1e-3, 4e3), " REC "));\n"
+  "    float l = log2(dot(texelFetch(u_pts, ivec2(i, j), 0).rgb, " REC "));\n"
   "    vec2 d = (at - 0.5) * vec2(1.1, 1.3); float w = exp(-dot(d, d));\n"
   "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
   "  }\n"
@@ -78,21 +102,21 @@ static const char *METER_GLSL =
 static const char *METER_WGSL =
   "struct U { u_p: vec4f, u_q: vec4f };\n"
   "@group(0) @binding(0) var<uniform> u: U;\n"
-  "@group(0) @binding(1) var u_scene: texture_2d<f32>;\n"
-  "@group(0) @binding(2) var u_depth: texture_2d<f32>;\n"
-  "@group(0) @binding(3) var u_prev: texture_2d<f32>;\n"
+  "@group(0) @binding(1) var u_pts: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_prev: texture_2d<f32>;\n"
   "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
   "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
   "  var sum = vec3f(0.0); var weight = 0.0; var cubes = 0.0;\n"
   "  for (var j = 0; j < 18; j++) { for (var i = 0; i < 32; i++) {\n"
+  "    let pt = textureLoad(u_pts, vec2i(i, j), 0);\n"
   "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
-  "    let rgb = clamp(textureSampleLevel(u_scene, cw_linear, at, 0.0).rgb, vec3f(1e-3), vec3f(4e3));\n"
+  "    let rgb = pt.rgb;\n"
   "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d));\n"
-  "    let dist = cw_load(u_depth, at).r;\n"
+  "    let dist = select(pt.a, 1e6, pt.a < 0.0);\n"
   "    let sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
   "    sum += log2(rgb) * w * sky; weight += w * sky;\n"
   "    let l = dot(rgb, REC);\n"
-  "    let h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * select(0.0, 1.0, dist < 1e30);\n"
+  "    let h = l * (1.0 - smoothstep(12.0, 16.0, dist)) * select(1.0, 0.0, pt.a < 0.0);\n"
   "    cubes += h * h * h * w;\n"
   "  } }\n"
   "  let logs = sum / weight;\n"
@@ -100,7 +124,7 @@ static const char *METER_WGSL =
   "  var clipped = 0.0; var cw = 0.0;\n"
   "  for (var j = 0; j < 18; j++) { for (var i = 0; i < 32; i++) {\n"
   "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
-  "    let l = log2(dot(clamp(textureSampleLevel(u_scene, cw_linear, at, 0.0).rgb, vec3f(1e-3), vec3f(4e3)), REC));\n"
+  "    let l = log2(dot(textureLoad(u_pts, vec2i(i, j), 0).rgb, REC));\n"
   "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d));\n"
   "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
   "  } }\n"
@@ -201,8 +225,9 @@ static unsigned prog(const char *name, const char *glsl, const char *wgsl) {
 
 static void meter_exec(cw_pass_ctx *ctx, void *user) {
   (void)user;
+  if (!P.points) P.points = prog("ero_meter_points", POINTS_GLSL, POINTS_WGSL);
   if (!P.meter) P.meter = prog("ero_meter", METER_GLSL, METER_WGSL);
-  if (!P.meter || !ctx->depth_tex) return;
+  if (!P.points || !P.meter || !ctx->depth_tex) return;
   bool fresh0, fresh1;
   const cw_rt *a = cw_pipeline_rt_persistent(ctx->pipeline, "ero.meter0", 1, 1, CW_RT_RGBA16F, &fresh0);
   const cw_rt *b = cw_pipeline_rt_persistent(ctx->pipeline, "ero.meter1", 1, 1, CW_RT_RGBA16F, &fresh1);
@@ -212,12 +237,20 @@ static void meter_exec(cw_pass_ctx *ctx, void *user) {
   P.last = ctx->time;
   float lin[3];
   cw_pass_linear_depth_params(ctx, lin);
-  cw_pass_bind_target(ctx, next);
-  cw_pass_use(P.meter);
+  bool fresh;
+  const cw_rt *pts = cw_pipeline_rt_persistent(ctx->pipeline, "ero.points", 32, 18, CW_RT_RGBA16F, &fresh);
+  cw_pass_bind_target(ctx, pts);
+  cw_pass_use(P.points);
   cw_pass_bind_texture(0, ctx->src->tex);
   cw_pass_bind_texture(1, ctx->depth_tex);
-  cw_pass_bind_texture(2, prev->tex);
-  if (!P.wg) cw_pass_uniform1i(P.meter, "u_scene", 0), cw_pass_uniform1i(P.meter, "u_depth", 1), cw_pass_uniform1i(P.meter, "u_prev", 2);
+  if (!P.wg) cw_pass_uniform1i(P.points, "u_scene", 0), cw_pass_uniform1i(P.points, "u_depth", 1);
+  cw_pass_uniform4f(P.points, "u_q", 0, lin[0], lin[1], 0);
+  cw_pass_fullscreen();
+  cw_pass_bind_target(ctx, next);
+  cw_pass_use(P.meter);
+  cw_pass_bind_texture(0, pts->tex);
+  cw_pass_bind_texture(1, prev->tex);
+  if (!P.wg) cw_pass_uniform1i(P.meter, "u_pts", 0), cw_pass_uniform1i(P.meter, "u_prev", 1);
   cw_pass_uniform4f(P.meter, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
   cw_pass_uniform4f(P.meter, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
   cw_pass_fullscreen();
