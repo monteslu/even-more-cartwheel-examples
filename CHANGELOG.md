@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.78.3
+
+- **Every game** moves to cartwheel-engine 0.106.0 (was 0.105.0). The engine adds distance levels of detail for
+  procedural meshes (cw_mesh3d_set_procedural_lod) and lets the visibility manager cull shadow casters while a game
+  holds its shadow maps (cull_held_casters). Both are opt-in and no game turns them on in this release, so nothing
+  changes for players. Every game's frame 1200, GL and WebGPU, is the same to the bit as on 0.78.2 (0.78.1 for the
+  games 0.78.2 left alone). The program tables were generated again and are unchanged; Tint accepts every WebGPU
+  program.
+- **Tests**: this release's checks: every game's cart smoke, art, version, prompts and the keys guard (its control
+  caught); the program survey of every cart on GL and WebGPU finds no missing state (Destructo's and Detexto's
+  player-style runs still outrun their loading screens on the survey host, as before).
+
 ## 0.78.2
 
 - **Erosion**'s falling stones are easy to see while they fall: each is a pale block of the slot's upper sandstone,
