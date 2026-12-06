@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.78.8
+
+- **Every game on cartwheel-engine 0.107.0** (program tables generated again, unchanged; Tint accepts every WebGPU
+  program). Every game but Erosion draws the same frames to the bit.
+- **Erosion** runs a little faster with the same picture. The shadow maps now draw every chunk of the walls at its full
+  detail (the visibility manager's `shadow_lod` FULL, new in the engine), whatever level the camera drew it at, so a
+  coarser far chunk never moves a shadow and the sun's held map keeps the spots of sun it always had. With that the
+  walls' coarser levels are simplified by their shape alone (`cw_procedural_lod_desc` normal and colour weights at
+  their defaults of 0, where 0.78.5 kept 0.5 to keep the sun spots in place). The held map and the culling of shadow
+  casters under it (`cull_held_casters`) are as before. On fixed cameras along all three courses, against 0.78.5's
+  release cart, the sun spots are where they were and at most 600 pixels of a frame (0.03%) differ by more than
+  16/255, in the shading of far walls. GPU time a frame at 1920x1080 on the bot's lap of Ember Slot (p95, three rounds,
+  0.78.7's Erosion on engine 0.106.0 against this one in the same hold): on the faster test GPU 4.86 to 4.69 ms on GL
+  and 4.82 to 4.62 on WebGPU; on the slower 18.43 to 17.81 on GL and 18.87 to 18.34 on WebGPU.
+- **Tests**: this release's Erosion checks on GL and WebGPU: the flash sweep of the lap and the falls (their strobe
+  controls caught), the steady camera (its shake controls caught), the grounding check (its control caught), the
+  newcomer's lap with no falls, every course's features (each control caught), colour on a player's load (its control
+  caught), the program survey of every game (nothing missing), prompts, the keys guard (its control caught), cart art,
+  cart smoke, and sound on GL (its controls caught).
+
 ## 0.78.7
 
 - **Ember Throne** runs faster in its green hollow and meadow: the depth pass now runs there too. Ember Throne used to

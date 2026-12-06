@@ -28,9 +28,6 @@
 #include "port.h"
 
 #define LAYER_MAIN 1
-/* the walls' coarser levels keep their shading and their bake's light this closely (cw_procedural_lod_desc) */
-#define WALL_LOD_NORMALS 0.5f
-#define WALL_LOD_COLOURS 0.5f
 #define LAYER_MIRROR 4
 /* the stones: in the view, but left out of the depth prepass (src/post.c): 7818 small stones, 238 thousand triangles,
  * hide next to nothing, so drawing them twice costs more than the shading the prepass saves on them */
@@ -306,11 +303,13 @@ static void add_mesh(cw_node parent, const ero_mesh *e, t3_material *mat, int la
   cw_node drawn = mesh_node(parent, geo, own && far ? far : mat, both ? layers & ~LAYER_MIRROR : layers, cast, name);
   /* the walls in chunks with distance LOD (cw_mesh3d_set_procedural_lod; the VisibilityManager below picks each
    * chunk's level within a pixel on screen, and culls the chunks out of view): near they are their own triangles to
-   * the bit, far the coarser levels of a wall whose triangles shrink to a few pixels. EROSION_PLOD=0 draws them whole,
+   * the bit, far the coarser levels of a wall whose triangles shrink to a few pixels, simplified by their shape alone
+   * (the desc's normal and colour weights at 0; the sun's map draws every chunk at level 0, shadow_lod FULL below, so
+   * a coarser level never moves a shadow). EROSION_PLOD=0 draws them whole,
    * EROSION_PLOD=<chunk triangles>[,levels[,normal weight[,colour weight]]] tries others (development) */
   if (e->kind == KIND_WALL) {
     const char *pl = getenv("EROSION_PLOD");
-    cw_procedural_lod_desc d = { .normal_weight = WALL_LOD_NORMALS, .color_weight = WALL_LOD_COLOURS };
+    cw_procedural_lod_desc d = { 0 };
     if (pl && *pl) sscanf(pl, "%d,%d,%f,%f", &d.chunk_triangles, &d.levels, &d.normal_weight, &d.color_weight);
     if (!(pl && !strcmp(pl, "0")) && !cw_mesh3d_set_procedural_lod(drawn, &d)) cw_error("erosion: the walls' LOD was refused");
   }
@@ -594,8 +593,10 @@ bool world_build_step(cw_node root, int *done, int *total) {
     cw_node_set(W.cam, "current", cw_val_bool(true));
     cw_node_set(W.cam, "cull_layers", cw_val_int(LAYER_MAIN | LAYER_STONES));
     /* the walls' chunks: each one's level within a pixel on screen, those out of view culled, and (the sun's map being
-     * held once drawn) the shadow casters culled as any mesh while it is held (cull_held_casters). EROSION_VIS=0 none,
-     * EROSION_VIS=<lod_error_px>, EROSION_HELD=0 casters kept, EROSION_VISOCC=1 occlusion queries (development) */
+     * held once drawn) the shadow casters culled as any mesh while it is held (cull_held_casters). The shadow maps draw
+     * every chunk at level 0 whatever the camera picked (shadow_lod FULL), so the held map is the whole walls' map.
+     * EROSION_VIS=0 none, EROSION_VIS=<lod_error_px>, EROSION_HELD=0 casters kept, EROSION_VISOCC=1 occlusion queries,
+     * EROSION_SLOD=CAMERA|LIGHT another shadow_lod (development) */
     const char *vis = getenv("EROSION_VIS");
     if (!(vis && !strcmp(vis, "0"))) {
       cw_node vm = cw_node_new("VisibilityManager", "Visibility");
@@ -603,6 +604,8 @@ bool world_build_step(cw_node root, int *done, int *total) {
       cw_node_set(vm, "impostors", cw_val_bool(false));
       cw_node_set(vm, "occlusion_cull", cw_val_bool(getenv("EROSION_VISOCC") && atoi(getenv("EROSION_VISOCC"))));
       cw_node_set(vm, "cull_held_casters", cw_val_bool(!(getenv("EROSION_HELD") && !atoi(getenv("EROSION_HELD")))));
+      const char *slod = getenv("EROSION_SLOD");
+      cw_node_set(vm, "shadow_lod", cw_val_enum(slod && *slod ? slod : "FULL"));
       cw_node_add_child(root, vm);
     }
     return false;
