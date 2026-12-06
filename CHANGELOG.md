@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.78.9
+
+- **Every game on cartwheel-engine 0.109.0** (program tables generated again, unchanged; Tint accepts every WebGPU
+  program). Every game but Erosion draws the same frames to the bit on GL and WebGPU.
+- **Erosion**: its pools of sun on the sand read as warm sunlit sand with its grain, where they were flat white. Erosion
+  now turns on the engine's local highlight compression (`cw_pipeline_set_scene_highlight_compression`, pivot 3, ratio
+  0.05, edge 1 stop, saturation 1) and its detail gain (`cw_pipeline_set_scene_highlight_detail`, 6), set once in
+  `post_install`; its own highlight roll-off is unchanged and runs after the compression. A pool many times white is
+  brought down as a region, keeps the sand's colour and shows its grain; a wall in the sun, just over the pivot, keeps
+  its own. On the bot's lap of Ember Slot, against 0.78.8's cart, the pools change and the rest hardly does: outside
+  the pools at most 0.62% of a frame's pixels differ by more than 2/255 and 0.05% by more than 10/255 (in the shading
+  of a far sunlit wall); the steel ball's glint is a little warmer. On the title's walk the brightest walls, which were
+  near white, now show their colour and lamination too. EROSION_HIGHLIGHT_COMPRESSION=0 leaves it off (development).
+  GPU time a frame at 1920x1080 on the bot's lap of Ember Slot (median of three rounds, 0.78.8's cart and this one in
+  the same hold, full clocks): on the faster test GPU at its peak clocks p95 GL 3.34 to 3.36 ms, WebGPU 3.15 to 3.16
+  (means 2.40 to 2.42, 2.22 to 2.23); on the slower GL 9.48 to 9.21, WebGPU 10.53 to 10.73 (means 7.03 to 7.01, 7.63
+  to 7.65), within its run-to-run spread.
+- **Tests**: this release's checks: the program survey of every game on GL and WebGPU (nothing missing), frame 1200
+  of every game against 0.78.8's release carts on GL and WebGPU, cart smoke, cart version, cart art, prompts and the
+  keys guard (its control caught); Erosion on GL and WebGPU: the flash sweep of the lap and the falls (their strobe
+  controls caught), the steady camera (its shake controls caught), the grounding check (its control caught), the
+  newcomer's lap with no falls, every course's features (each control caught), colour on a player's load (its control
+  caught), and sound on GL (its controls caught).
+
 ## 0.78.8
 
 - **Every game on cartwheel-engine 0.107.0** (program tables generated again, unchanged; Tint accepts every WebGPU

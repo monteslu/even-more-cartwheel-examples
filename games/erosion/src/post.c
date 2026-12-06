@@ -28,6 +28,10 @@
  * glows, and with the camera rolling past them at the finish of Ember Slot the lower screen swung between sand and
  * white three times a second (the flash limit). EROSION_HIGHLIGHT=<knee>,<max> sets another (development; 0 is his). */
 static const float HIGHLIGHT_KNEE = 1.5f, HIGHLIGHT_MAX = 4.0f;
+/* the highlight compression (cartwheel/pipeline.h cw_pipeline_set_scene_highlight_compression and _detail): over 3 at
+ * the curve's input a region keeps 5% of its stops, its rims matched within a stop, the pool of sun given the sand's
+ * colour (saturation 1) and its grain six times */
+static const float HIGHLIGHT_PIVOT = 3.0f, HIGHLIGHT_RATIO = 0.05f, HIGHLIGHT_EDGE_STOPS = 1.0f, HIGHLIGHT_SATURATION = 1.0f, HIGHLIGHT_DETAIL = 6.0f;
 static const float COMPENSATION = 0.8f, AUTO_BALANCE = 0.1f, WHITE_BALANCE = 6900, CONTRAST = 1.4f, SATURATION = 1, VIGNETTE = 0.7f, RATE = 1.2f;
 
 static struct {
@@ -489,6 +493,15 @@ void post_install(cw_tree *tree) {
     if (hl) { char *end; knee = strtof(hl, &end); top = *end == ',' ? strtof(end + 1, NULL) : 0; }
     cw_pipeline_set_scene_exposure(p, P.balance);
     cw_pipeline_set_scene_highlight_rolloff(p, knee, top);
+  }
+  /* the highlight compression (in the tone map pass, before the roll-off above): a pool of sun many times white on the
+   * sand is brought down toward the curve as a region, its grain kept (raised by HIGHLIGHT_DETAIL, as the response
+   * flattens what it leaves near white) and its colour the sand's, where it read as a flat white decal; a sunlit wall,
+   * just over the pivot, keeps its own. EROSION_HIGHLIGHT_COMPRESSION=0 leaves it off (development: the side by
+   * sides). */
+  if (!getenv("EROSION_HIGHLIGHT_COMPRESSION") || atoi(getenv("EROSION_HIGHLIGHT_COMPRESSION"))) {
+    cw_pipeline_set_scene_highlight_compression(p, HIGHLIGHT_PIVOT, HIGHLIGHT_RATIO, HIGHLIGHT_EDGE_STOPS, HIGHLIGHT_SATURATION);
+    cw_pipeline_set_scene_highlight_detail(p, HIGHLIGHT_DETAIL);
   }
   /* his response in the tone map pass (the scene grade); EROSION_RESPONSE_PASS=1 runs it as a pass of its own, as
    * before (development: the side by sides) */
