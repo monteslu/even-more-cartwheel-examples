@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.78.1
+
+- **Every game** moves to cartwheel-engine 0.105.0 (three.c 0.187.43; was 0.102.4 with three.c 0.187.40). After a depth
+  prepass the scene pass no longer writes depth for the meshes the prepass drew, so alpha-tested leaf and grass cards
+  are depth tested before they shade; the engine also gathers SSAO in its composite on WebGPU, bloom no longer
+  multiplies by the exposure a second time, scatter layers can choose which LODs cast shadows, and the web player keeps
+  at most three frames in flight. Every game's frame 1200, GL and WebGPU, is the same to the bit as on 0.78.0 (0.77.16
+  for the games 0.78.0 left alone). The program tables were generated again and are unchanged; Tint accepts every
+  WebGPU program. **Ember Throne** gains the most: GPU time a frame at 1920x1080 High (p95) on the slower test GPU, the
+  glowcap wood 28.8 to 21.3 ms on WebGPU and 34.6 to 25.3 on GL; on the faster test GPU 8.28 to 6.46 on WebGPU.
+- **Tests**: this release's checks: every game's cart smoke, art, version, prompts and the keys guard (its control
+  caught); the program survey of every cart on GL and WebGPU finds no missing state (Destructo's and Detexto's
+  player-style runs still outrun their loading screens on the survey host, as before); the depth-fighting scan of
+  Towers, Ember Throne, Skate and Pinball finds no pairs (controls caught); Ember Throne's journey on GL and WebGPU.
+
 ## 0.78.0
 
 - **Erosion**'s courses are much more to play than a roll along a level floor. Each lays its own ground in the canyon's
