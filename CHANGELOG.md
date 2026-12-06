@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.77.14
+
+- **Ember Throne**: the tree tiles near where a game starts no longer draw their middle and far crowns over the full
+  crowns until the player first walks away. A tile now starts with no level set, so its first look at the camera
+  shows one crown level only. Before, the levels' identical leaf cards fought for the depth test there
+  (`tests/coplanar.mjs` finds none now).
+
 ## 0.77.13
 
 - **Ember Throne** runs faster in its leafiest places: its far bushes and its trees keep fewer of their hidden inner

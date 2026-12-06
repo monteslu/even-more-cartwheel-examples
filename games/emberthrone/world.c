@@ -2099,7 +2099,7 @@ static void build_flora(void) {
             float r = 0;
             cx /= (float)n, cz /= (float)n;
             for (int i = first; i < k; i++) r = fmaxf(r, sqrtf(dist2(SORTED[i].x, SORTED[i].z, cx, cz)));
-            FB[nfb++] = (fbatch){ sp, rg, first, n, cx, cz, r, NULL, NULL, NULL, { 0 }, { 0 }, { 0 }, -1 };
+            FB[nfb++] = (fbatch){ .sp = sp, .rg = rg, .first = first, .n = n, .cx = cx, .cz = cz, .r = r, .lod = -1 };
           }
         }
   memcpy(TREE, SORTED, sizeof(tree) * (size_t)k);
