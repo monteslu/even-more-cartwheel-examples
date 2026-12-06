@@ -10,8 +10,8 @@
  *                  it takes the ball along, faster than the stick can (walk.c)
  *   rockfall       stones let go from high in the slot over a place in the floor, one every so often while the ball
  *                  is near: first the stone's shadow on the sand, swelling darker for a second, where it will land (on
- *                  the line the ball is taking); then the stone, falling, a pale block of the upper sandstone lit by
- *                  the light at the height it is at, faces turning through it, grit strung out above it; it bursts
+ *                  the line the ball is taking); then the stone, falling, a block of the upper sandstone paler than
+ *                  the wall, lit by the light at the height it is at, grit strung out above it; it bursts
  *                  into dust where it lands, and a ball under it is knocked aside and slowed (the pad thuds; the
  *                  camera never shakes)
  * Everything here lies on the sand: each mark's corners are laid on the ground the ball rolls on, a centimetre over
@@ -54,8 +54,6 @@ typedef struct rock {
   int site, state; /* 0 idle, 1 its shadow, 2 falling */
   float clock, x, z, ground, spin[3], grain[GRAINS][3];
   float light[ROCK_BANDS * 3]; /* the bake's light up the column it falls through */
-  t3_attribute *uv;            /* each corner's place in the stone's shading: how far its face looks up */
-  const float *nor;            /* its faces' normals (the stone's own frame) */
   cw_node node, shadow, grains[GRAINS];
   t3_material *shadow_mat, *mat;
 } rock;
@@ -323,78 +321,67 @@ static void strip_corner(void *user, int i, int j, float *x, float *z, float *s,
 }
 
 /* ── the stones ── */
-static t3_geometry *stone_geometry(uint32_t seed) {
-  t3_geometry *g = t3_icosahedron_geometry_new(ROCK_SIZE, 2);
+/* a stone as it breaks off: a block of the bedded rock, its faces nearly flat and its edges and corners rounded by the
+ * weather (a superellipsoid), longer than it is tall, one corner broken off along a plane, a little uneven all over
+ * (the same corner moved the same way each time); smooth shaded. A sphere's grid moved along each direction to the
+ * block's surface: indexed, so its normals are smooth, and the seam's and the poles' corners share theirs */
+static float stone_shape(float x, float y, float z, uint32_t seed) {
+  float s = (float)seed, P = 3.2f;
+  float ax = fabsf(x) / 1.18f, ay = fabsf(y) / 0.74f, az = fabsf(z) / 0.92f;
+  float r = 1 / powf(powf(ax, P) + powf(ay, P) + powf(az, P), 1 / P);
+  /* (a corner broken off: the surface no farther out than a plane across it) */
+  float cx = cosf(s) * 0.6f, cz = sinf(s) * 0.6f, cy = 0.52f, cl = sqrtf(cx * cx + cy * cy + cz * cz);
+  float along = (x * cx + y * cy + z * cz) / cl;
+  if (along > 1e-3f) r = fminf(r, 0.8f / along);
+  return r * (1 + 0.025f * sinf(x * 5.3f + s) * cosf(z * 4.7f - y * 3.1f) + 0.012f * sinf(x * 11.1f - z * 9.7f + y * 7.3f + s));
+}
+static t3_geometry *stone_geometry(uint32_t seed, float size, int ws, int hs) {
+  t3_geometry *g = t3_sphere_geometry_new(size, ws, hs);
   t3_attribute *p = g->attributes[T3_ATTR_POSITION];
   float *f = t3_attribute_f32(p);
   for (int v = 0; v < p->count; v++) {
-    float x = f[v * 3], y = f[v * 3 + 1], z = f[v * 3 + 2];
-    /* broken along a few planes and squashed: a block off the wall (the same corner moved the same way each time) */
-    float k = 1 + 0.14f * sinf(x * 11 + (float)seed) * cosf(z * 9 - (float)seed * 0.7f) + 0.08f * sinf(y * 13 + 2) + 0.05f * sinf(x * 31 + y * 23 - z * 27 + (float)seed);
-    float cut = fminf(1, 0.82f * ROCK_SIZE / fmaxf(1e-4f, fabsf(y)));
-    f[v * 3] = x * k * 1.15f, f[v * 3 + 1] = y * k * 0.78f * fminf(1, cut + 0.3f), f[v * 3 + 2] = z * k * 0.95f;
+    float x = f[v * 3] / size, y = f[v * 3 + 1] / size, z = f[v * 3 + 2] / size;
+    float k = stone_shape(x, y, z, seed);
+    f[v * 3] = x * size * k, f[v * 3 + 1] = y * size * k, f[v * 3 + 2] = z * size * k;
   }
   p->version++;
   t3_geometry_compute_vertex_normals(g);
+  /* (the seam's two columns and each pole's row are the same corners: one normal each) */
+  float *n = t3_attribute_f32(g->attributes[T3_ATTR_NORMAL]);
+  int row = ws + 1;
+  for (int j = 0; j <= hs; j++) {
+    float *a = &n[(j * row) * 3], *b = &n[(j * row + ws) * 3];
+    for (int c = 0; c < 3; c++) a[c] = b[c] = (a[c] + b[c]) * 0.5f;
+  }
+  for (int pole = 0; pole < 2; pole++) {
+    int j = pole ? hs : 0;
+    float m[3] = { 0, 0, 0 };
+    for (int i = 0; i <= ws; i++)
+      for (int c = 0; c < 3; c++) m[c] += n[(j * row + i) * 3 + c];
+    float l = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) + 1e-9f;
+    for (int i = 0; i <= ws; i++)
+      for (int c = 0; c < 3; c++) n[(j * row + i) * 3 + c] = m[c] / l;
+  }
+  for (int v = 0; v < p->count; v++) {
+    float *q = &n[v * 3], l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) + 1e-9f;
+    q[0] /= l, q[1] /= l, q[2] /= l;
+  }
+  g->attributes[T3_ATTR_NORMAL]->version++;
   t3_geometry_compute_bounding_sphere(g);
   return g;
 }
 
-/* a falling stone's shading, its map and its emissive map: down its height (v) from its underside, in its own shadow
- * and lit by little but the sand's light, to its top in the light from the slot's opening; across it (u) each face a
- * little lighter or darker, the faces of a broken block */
-static t3_texture *stone_texture(void) {
-  enum { N = 64 };
-  uint8_t *px = malloc(N * N * 4);
-  for (int j = 0; j < N; j++)
-    for (int i = 0; i < N; i++) {
-      float v = (j + 0.5f) / N, up = smooth(0, 1, v), face = 0.9f + 0.2f * (float)((i * 2654435761u >> 7) % 97) / 96;
-      float k = (0.28f + 0.72f * up * up) * face;
-      uint8_t *q = px + (j * N + i) * 4;
-      q[0] = q[1] = q[2] = (uint8_t)fminf(255, 255 * k);
-      q[3] = 255;
-    }
-  t3_texture *t = rgba_texture(N, N, px, false);
-  free(px);
-  return t;
-}
-
-/* a stone's corners placed in its shading for how it is turned (q): each face's v how far it looks up, its u its own */
-static void stone_shade(rock *r, t3_quat q) {
-  float *uv = t3_attribute_f32(r->uv);
-  /* (y of q applied to n: the second row of q's matrix) */
-  float rx = 2 * (q.x * q.y + q.w * q.z), ry = 1 - 2 * (q.x * q.x + q.z * q.z), rz = 2 * (q.y * q.z - q.w * q.x);
-  for (int v = 0; v < r->uv->count; v++) {
-    const float *n = &r->nor[v * 3];
-    float up = rx * n[0] + ry * n[1] + rz * n[2];
-    uv[v * 2] = ((float)((v / 3) % 61) + 0.5f) / 61, uv[v * 2 + 1] = fminf(0.995f, fmaxf(0.005f, 0.5f + 0.5f * up));
-  }
-  r->uv->version++;
-}
-
-/* a falling stone: a pale block of the slot's upper sandstone, bleached paler than the wall it falls past so it
- * stands off it, lit by the sun where the sun reaches and (its emissive, set as it falls) by the bake's light at the
- * height it is at */
-static const float STONE[3] = { 0.80f, 0.66f, 0.50f };
+/* a falling stone: a block of the slot's upper sandstone, paler than the wall it falls past so it stands off it
+ * (shaders/erofall.mjs), lit by the sun where the sun reaches and (set as it falls) by the bake's light at the height
+ * it is at */
 static void build_rocks(void) {
-  t3_texture *shade = shadow_texture(), *look = stone_texture();
+  t3_texture *shade = shadow_texture();
   for (int i = 0; i < ROCKS; i++) {
     rock *r = &C.rocks[i];
     r->mat = t3_mesh_lambert_material_new(0xffffff);
-    t3_material_set_map(r->mat, look);
-    t3_material_set_texture(r->mat, T3_EMISSIVE_MAP, look);
-    r->mat->color = (t3_color){ STONE[0], STONE[1], STONE[2] };
     r->mat->side = T3_DOUBLE_SIDE;
-    r->mat->emissive = (t3_color){ STONE[0] * 0.25f, STONE[1] * 0.25f, STONE[2] * 0.25f };
-    r->mat->emissive_intensity = 1.2f;
-    cw_surface_apply(r->mat, "eroline");
-    t3_geometry *g = stone_geometry(17 + (uint32_t)i * 31);
-    t3_attribute *nor = g->attributes[T3_ATTR_NORMAL];
-    r->nor = t3_attribute_f32(nor); /* (the mesh's geometry holds it) */
-    r->uv = t3_attribute_new(T3_FLOAT32, NULL, nor->count, 2);
-    r->uv->usage = T3_DYNAMIC_DRAW;
-    t3_geometry_set_attribute(g, T3_ATTR_UV, r->uv);
-    stone_shade(r, (t3_quat){ 0, 0, 0, 1 });
+    cw_surface_apply(r->mat, "erofall");
+    t3_geometry *g = stone_geometry(17 + (uint32_t)i * 31, ROCK_SIZE, 64, 40);
     t3_mesh *m = t3_mesh_new(g, r->mat);
     t3_release(g);
     m->base.cast_shadow = false, m->base.receive_shadow = true;
@@ -404,13 +391,9 @@ static void build_rocks(void) {
     cw_node3d_set_object(r->node, &m->base);
     t3_release(m);
     cw_node_set(r->node, "visible", cw_val_bool(false));
-    /* its grit: chips of the same stone, a few centimetres each, lit as it is (their faces mid-way in its shading) */
+    /* its grit: chips of the same stone, a few centimetres each, lit as it is */
     for (int k = 0; k < GRAINS; k++) {
-      t3_geometry *gg = t3_icosahedron_geometry_new(0.022f + 0.012f * (float)(k % 3), 0);
-      t3_attribute *gu = t3_attribute_new(T3_FLOAT32, NULL, gg->attributes[T3_ATTR_POSITION]->count, 2);
-      float *u = t3_attribute_f32(gu);
-      for (int v = 0; v < gu->count; v++) u[v * 2] = ((float)((v / 3 + k * 7) % 61) + 0.5f) / 61, u[v * 2 + 1] = 0.45f + 0.4f * (float)((v / 3) % 2);
-      t3_geometry_set_attribute(gg, T3_ATTR_UV, gu), t3_release(gu);
+      t3_geometry *gg = stone_geometry(5 + (uint32_t)(i * GRAINS + k) * 13, 0.022f + 0.012f * (float)(k % 3), 10, 7);
       t3_mesh *gm = t3_mesh_new(gg, r->mat);
       t3_release(gg);
       gm->base.cast_shadow = false, gm->base.receive_shadow = true;
@@ -430,7 +413,7 @@ static void build_rocks(void) {
     cw_surface_apply(r->shadow_mat, "eroline");
     r->site = -1;
   }
-  t3_release(shade), t3_release(look);
+  t3_release(shade);
 }
 
 /* a stone's shadow laid where it will land: a grid round (x, z) on the ground */
@@ -531,7 +514,7 @@ void course_unload(void) {
   for (int i = 0; i < ROCKS; i++)
     if (C.rocks[i].shadow_mat) cw_surface_remove(C.rocks[i].shadow_mat, "eroline");
   for (int i = 0; i < ROCKS; i++)
-    if (C.rocks[i].mat) cw_surface_remove(C.rocks[i].mat, "eroline");
+    if (C.rocks[i].mat) cw_surface_remove(C.rocks[i].mat, "erofall");
   for (int i = 0; i < C.mark_n; i++)
     if (cw_node_valid(C.marks[i])) cw_node_free(C.marks[i]);
   for (int i = 0; i < ROCKS; i++) {
@@ -540,7 +523,6 @@ void course_unload(void) {
       if (cw_node_valid(C.rocks[i].grains[k])) cw_node_free(C.rocks[i].grains[k]);
     if (cw_node_valid(C.rocks[i].shadow)) cw_node_free(C.rocks[i].shadow);
     if (C.rocks[i].shadow_mat) t3_release(C.rocks[i].shadow_mat);
-    if (C.rocks[i].uv) t3_release(C.rocks[i].uv);
     if (C.rocks[i].mat) t3_release(C.rocks[i].mat);
   }
   for (int i = 0; i < C.n; i++) free(C.f[i].groove);
@@ -644,20 +626,19 @@ void course_frame(const world_view *v, float dt, bool live, course_events *ev) {
       float b = fminf(ROCK_BANDS - 1.001f, fmaxf(0, (y - r->ground) / (ROCK_HIGH + ROCK_SIZE) * (ROCK_BANDS - 1)));
       int k0 = (int)b;
       float fb = b - (float)k0, e[3];
-      for (int c = 0; c < 3; c++) e[c] = (r->light[k0 * 3 + c] * (1 - fb) + r->light[(k0 + 1) * 3 + c] * fb) * STONE[c] * C.lux / 3.14159265f;
-      r->mat->emissive = (t3_color){ e[0], e[1], e[2] };
-      r->mat->version++;
+      for (int c = 0; c < 3; c++) e[c] = (r->light[k0 * 3 + c] * (1 - fb) + r->light[(k0 + 1) * 3 + c] * fb) * C.lux / 3.14159265f * 1.2f;
+      const float lit[4] = { e[0], e[1], e[2], 0 };
+      cw_surface_set(r->mat, "erofall", "light", lit, 4);
       /* the grit shaken off it, strung out above it as it drops (none yet as it lets go) */
       float strung = smooth(0, 0.35f, s);
       for (int k = 0; k < GRAINS; k++) {
         cw_node_set(r->grains[k], "visible", cw_val_bool(true));
         cw_node3d_set_position(r->grains[k], (t3_vec3){ r->x + r->grain[k][0] * strung, y + ROCK_SIZE * 0.3f + r->grain[k][1] * strung, r->z + r->grain[k][2] * strung });
       }
-      /* (tumbling about its own axis; its faces shaded for where they look as it turns) */
+      /* (tumbling about its own axis: its laminae and grain turn with it, its light stays overhead) */
       float sl = sqrtf(r->spin[0] * r->spin[0] + r->spin[1] * r->spin[1] + r->spin[2] * r->spin[2]) + 1e-6f, ha = 0.5f * sl * s * 3, sh = sinf(ha) / sl;
       t3_quat q = { r->spin[0] * sh, r->spin[1] * sh, r->spin[2] * sh, cosf(ha) };
       cw_node3d_set_quaternion(r->node, q);
-      stone_shade(r, q);
       if (s >= T) {
         /* it lands: burst into dust; the ball under it struck */
         float at[3] = { r->x, r->ground, r->z };

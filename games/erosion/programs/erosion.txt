@@ -6,6 +6,7 @@
 # extend: ../shaders/erostream.mjs
 # extend: ../shaders/erodust.mjs
 # extend: ../shaders/eroline.mjs
+# extend: ../shaders/erofall.mjs
 # surveyed (tools/programs.mjs): 8 state(s) the runs drew
 depth+xerostone
 depth+xerosand
@@ -51,10 +52,10 @@ lambert+map+trans+rep+ds+l1010+xeroline
 lambert+map+trans+emap+ds+l1010+xeroline
 lambert+map+trans+rep+emap+ds+l1010+xeroline
 lambert+map+trans+rep+shadow+ds+l1010+s100+xeroline
-# surveyed (a falling stone, its shading in its map and emissive map, cw.three.missing_states): 1 state(s)
-lambert+map+emap+shadow+ds+l1010+s100+xeroline
+# surveyed (a falling stone, cw.three.missing_states): 1 state(s)
+lambert+shadow+ds+l1010+s100+xerofall
 # closure (tools/programs.mjs): 1 state(s), the surveyed material in the environments surveyed for its class
-lambert+map+emap+ds+l1010+xeroline
+lambert+ds+l1010+xerofall
 # closure (tools/programs.mjs): 5 state(s), the surveyed materials in the environments surveyed for their class
 lambert+ds+l1010
 lambert+ds+l1010+xeroline

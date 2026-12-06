@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.78.4
+
+- **Erosion**'s falling stone looks like a piece of the canyon, not a placeholder: a block of the upper sandstone, its
+  faces nearly flat and its edges and corners rounded by the weather, one corner broken off, smooth shaded (a fine
+  grid of a few thousand triangles, where 0.78.2's was a few hundred flat facets). Its own surface
+  (`shaders/erofall.mjs`) lays fine laminae across it with a darker parting every few beds, its grain and a little
+  iron, all fixed to the stone as it tumbles; it is still lit by the walls' light at the height it has reached, its top
+  towards the crack overhead and its underside in its own shade, and still paler than the wall it falls past. The grit
+  above it is chips of the same stone. The shadow that warns of it, the dust where it lands and the thud through the
+  pad are as they were; the camera never shakes. The program tables trade the stone's two old states for two of the
+  new surface (43 states; Tint accepts every WebGPU program).
+- **Tests**: this release's Erosion checks on GL and WebGPU: the flash sweep of the lap and the falls (their strobe
+  controls caught), the steady camera (its shake controls caught), the grounding check (its control caught), the
+  newcomer's lap with no falls, every course's features (each control caught), the program survey (nothing missing,
+  during a rockfall too), prompts, the keys guard (its control caught), cart art, cart smoke, sound and colour (their
+  controls caught).
+
 ## 0.78.3
 
 - **Every game** moves to cartwheel-engine 0.106.0 (was 0.105.0). The engine adds distance levels of detail for

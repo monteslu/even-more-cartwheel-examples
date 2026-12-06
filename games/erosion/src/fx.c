@@ -522,6 +522,8 @@ void fx_register_surfaces(void) {
   cw_surface_register(&(cw_surface_desc){ .name = "erodust", .params = dust, .param_count = 1 });
   static const cw_surface_param line[] = { { "light", CW_SURFACE_VEC4, .value = { 1, 1, 1, 0 } }, { "ball", CW_SURFACE_VEC4, .value = { 0, -100, 0, BALL_RADIUS } } };
   cw_surface_register(&(cw_surface_desc){ .name = "eroline", .params = line, .param_count = 2 });
+  static const cw_surface_param fall[] = { { "light", CW_SURFACE_VEC4, .value = { 0, 0, 0, 0 } } };
+  cw_surface_register(&(cw_surface_desc){ .name = "erofall", .params = fall, .param_count = 1 });
 }
 
 /* the groove smoothed over (a run starts, the walk jumps): laid again from where the ball is */
