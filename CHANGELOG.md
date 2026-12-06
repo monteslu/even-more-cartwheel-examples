@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.77.15
+
+- **Every game** moves to cartwheel-engine 0.102.4 (three.c 0.187.40; was 0.100.0 with three.c 0.187.37). The engine
+  now applies a game's metered exposure on the GPU inside bloom and the tone map, captures reflection probes made once
+  under the loading screen, no longer freezes a held shadow map before its casters exist, draws only the moved meshes
+  in WebGPU's velocity pass, keeps WebGPU's geometry buffers within the device's limit, and stops writing the
+  screen-space G-buffer once nothing reads it. Every program table was generated again for it and came out the same
+  (Beat Sync 1534 states, Ember Throne 827, Destructo and Detexto 203 each, Skate 128, Erosion 28, Towers 26 and its
+  map view 11, Pinball 22); Tint accepts every WebGPU program.
+- **Erosion**: its exposure (the metered EV, the white balance and the highlight roll-off) is applied by the engine's
+  bloom and tone map instead of a full-screen pass of its own (`cw_pipeline_set_scene_exposure_texture`), one pass
+  fewer a frame. Frames before and after match to within one level of 255, GL and WebGPU. GPU time a frame at
+  1920x1080 (p95) on the slower test GPU: GL 21.38 to 20.87 ms, WebGPU 22.26 to 22.02.
+- **Tests**: the romdev sessions of the games' tests are named for the game. Checks run for this engine move: every
+  game builds as release carts and passes its cart smoke, art, version and prompt checks and the keys guard; the
+  program survey of every release cart on GL and WebGPU through romdev finds no missing state (Destructo's and
+  Detexto's runs as a player's host loads them end before the loading bar does, as before, and survey nothing); each
+  game's frame 1200 against 0.77.12's release cart, GL and WebGPU, matches to within one level of 255; Erosion's
+  colour check passes on GL and WebGPU with its control failing, as do its flash sweep (strobe control failing), its
+  steady-camera check (both shake controls failing), its grounding check (control failing), its newcomer and bot laps
+  on GL and WebGPU and its sound check.
+
 ## 0.77.14
 
 - **Ember Throne**: the tree tiles near where a game starts no longer draw their middle and far crowns over the full

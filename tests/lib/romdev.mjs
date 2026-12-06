@@ -73,7 +73,7 @@ const STEP_MAX = 300;
 export async function openCart(app, { gpu = 'gl', seed = 1, tag = '', load = {} } = {}) {
   const path = cartPath(app);
   if (!existsSync(path)) throw new Error(`no ${path}: build it (ninja -C build/cart-wgpu -j4 ${app})`);
-  const session = `destructo-${tag || app}-${process.pid}-${++seq}`;
+  const session = `${tag || app}-${process.pid}-${++seq}`; // (named for the game, so a server log traces it)
   const loaded = await call('loadMedia', { platform: 'wasmcart', path, gpuPower: 'low-power', wgpu: gpu === 'webgpu', ...(seed === null ? {} : { deterministicSeed: seed }), ...load }, session);
   const got = loaded && loaded.gpu;
   if (gpu === 'webgpu' && got !== 'webgpu') { await call('host', { op: 'shutdown' }, session).catch(() => {}); throw new Error(`romdev: ${app} asked for WebGPU and runs on ${got}`); }

@@ -6,8 +6,9 @@
  *                 more than HEADROOM stops over it; the EV100 that renders it middle grey, less the compensation; a
  *                 partial grey-world white balance; both eased towards over a second or two. Into a 1 x 1 target
  *                 that the next pass reads (no readback).
- *   ero_expose    (POST 290) the frame times his exposure (1 / (2^EV100 x 1.2)), his white balance (a camera set for
- *                 6900 K) and the metered balance: the engine's bloom (300) then glows from what is exposed, as his
+ *   the exposure  (the engine's scene exposure, read from the meter's 1 x 1 target by bloom's first level, its
+ *                 composite and the tone map; before, ero_expose, POST 290, a pass of its own) the frame times his
+ *                 exposure (1 / (2^EV100 x 1.2)), his white balance (a camera set for 6900 K) and the metered balance: the engine's bloom (300) then glows from what is exposed, as his
  *                 does. What is exposed far past white (the pools of sun on the sand, many times white) is rolled
  *                 off from HIGHLIGHT_KNEE towards HIGHLIGHT_MAX, by its brightest channel so its colour holds,
  *                 after the metering, so the exposure and everything under the knee are his
@@ -22,7 +23,7 @@
 #include "cartwheel/pipeline.h"
 #include "port.h"
 
-/* the highlight roll-off (ero_expose): at his full exposure a pool of sun on the sand is many times white, clips and
+/* the highlight roll-off (after the exposure): at his full exposure a pool of sun on the sand is many times white, clips and
  * glows, and with the camera rolling past them at the finish of Ember Slot the lower screen swung between sand and
  * white three times a second (the flash limit). EROSION_HIGHLIGHT=<knee>,<max> sets another (development; 0 is his). */
 static const float HIGHLIGHT_KNEE = 1.5f, HIGHLIGHT_MAX = 4.0f;
@@ -33,7 +34,7 @@ static struct {
   int cur, snap;
   double last;
   float balance[3];
-  bool wg;
+  bool wg, expose_pass;
 } P;
 
 #define REC "vec3(0.2126, 0.7152, 0.0722)"
@@ -220,6 +221,8 @@ static void meter_exec(cw_pass_ctx *ctx, void *user) {
   cw_pass_uniform4f(P.meter, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
   cw_pass_uniform4f(P.meter, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
   cw_pass_fullscreen();
+  /* (the engine applies what was just metered: 1 / (1.2 x 2^EV100) and the balance in g, b, a, as ero_expose did) */
+  if (!P.expose_pass) cw_pipeline_set_scene_exposure_texture(ctx->pipeline, next, CW_EXPOSURE_TEXEL_EV100);
   P.cur = !P.cur;
   if (P.snap > 0) P.snap--;
 }
@@ -289,7 +292,18 @@ void post_install(cw_tree *tree) {
   s->bloom = true, s->bloom_intensity = 0.07f, s->bloom_threshold = 1.2f;
   s->vignette = false;
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_meter", .phase = CW_PHASE_POST, .order = 285, .reads = CW_RES_COLOR | CW_RES_DEPTH, .execute = meter_exec, .webgpu = true });
-  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_expose", .phase = CW_PHASE_POST, .order = 290, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = expose_exec, .webgpu = true });
+  /* the exposure: the engine's scene exposure from the meter (above), his white balance and his highlight roll-off;
+   * EROSION_EXPOSE_PASS=1 applies it in a pass of its own, as before (development: the side by sides) */
+  P.expose_pass = getenv("EROSION_EXPOSE_PASS") && atoi(getenv("EROSION_EXPOSE_PASS"));
+  if (P.expose_pass)
+    cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ero_expose", .phase = CW_PHASE_POST, .order = 290, .reads = CW_RES_COLOR, .writes = CW_RES_COLOR, .execute = expose_exec, .webgpu = true });
+  else {
+    float knee = HIGHLIGHT_KNEE, top = HIGHLIGHT_MAX;
+    const char *hl = getenv("EROSION_HIGHLIGHT");
+    if (hl) { char *end; knee = strtof(hl, &end); top = *end == ',' ? strtof(end + 1, NULL) : 0; }
+    cw_pipeline_set_scene_exposure(p, P.balance);
+    cw_pipeline_set_scene_highlight_rolloff(p, knee, top);
+  }
   /* his response in the tone map pass (the scene grade); EROSION_RESPONSE_PASS=1 runs it as a pass of its own, as
    * before (development: the side by sides) */
   if (getenv("EROSION_RESPONSE_PASS") && atoi(getenv("EROSION_RESPONSE_PASS")))
