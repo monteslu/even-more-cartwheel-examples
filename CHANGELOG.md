@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.78.5
+
+- **Erosion** runs faster on the engine's new tools, with the same picture:
+  - the canyon's walls are drawn in chunks with distance levels of detail (cw_mesh3d_set_procedural_lod): near, each
+    chunk is the wall's own triangles to the bit; far, a coarser level whose error stays within a pixel on screen, its
+    shading and its baked light kept close (normal and colour weights 0.5). A visibility manager picks each chunk's
+    level and culls the chunks out of view, and, since the sun's shadow map is drawn once a course and held, culls
+    the shadow casters too while it is held (cull_held_casters);
+  - the exposure meter adds its 32 x 18 points in stages, a row at a time, where one fragment read them all twice
+    (0.07 to 0.03 ms on the faster test GPU).
+  On fixed cameras along all three courses at most 16 pixels of a frame differ, by at most 10/255. GPU time a frame at
+  1920x1080 on the bot's lap of Ember Slot (p95), in one hold with the 0.78.4 picture on the same engine: on the faster
+  test GPU 5.05 to 4.87 ms on GL and 5.25 to 4.82 on WebGPU; on the slower 19.2 to 18.4 on GL and 19.7 to 18.9 on
+  WebGPU.
+- **Tests**: this release's Erosion checks on GL and WebGPU: the flash sweep of the lap and the falls (their strobe
+  controls caught), the steady camera (its shake controls caught), the grounding check (its control caught), the
+  newcomer's lap with no falls, every course's features (each control caught), the program survey (nothing missing),
+  prompts, the keys guard (its control caught), cart art, cart smoke, sound and colour (their controls caught).
+
 ## 0.78.4
 
 - **Erosion**'s falling stone looks like a piece of the canyon, not a placeholder: a block of the upper sandstone, its

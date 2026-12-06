@@ -28,6 +28,9 @@
 #include "port.h"
 
 #define LAYER_MAIN 1
+/* the walls' coarser levels keep their shading and their bake's light this closely (cw_procedural_lod_desc) */
+#define WALL_LOD_NORMALS 0.5f
+#define WALL_LOD_COLOURS 0.5f
 #define LAYER_MIRROR 4
 /* the stones: in the view, but left out of the depth prepass (src/post.c): 7818 small stones, 238 thousand triangles,
  * hide next to nothing, so drawing them twice costs more than the shading the prepass saves on them */
@@ -300,7 +303,17 @@ static void add_mesh(cw_node parent, const ero_mesh *e, t3_material *mat, int la
   /* the reflection's own walls are drawn in far alone; a mesh the view and the reflection both see is drawn in mat in
    * the view and by a second mesh of the same geometry in far in the reflection */
   bool own = e->kind == KIND_MIRROR_WALL, both = far && !own && (layers & LAYER_MIRROR);
-  mesh_node(parent, geo, own && far ? far : mat, both ? layers & ~LAYER_MIRROR : layers, cast, name);
+  cw_node drawn = mesh_node(parent, geo, own && far ? far : mat, both ? layers & ~LAYER_MIRROR : layers, cast, name);
+  /* the walls in chunks with distance LOD (cw_mesh3d_set_procedural_lod; the VisibilityManager below picks each
+   * chunk's level within a pixel on screen, and culls the chunks out of view): near they are their own triangles to
+   * the bit, far the coarser levels of a wall whose triangles shrink to a few pixels. EROSION_PLOD=0 draws them whole,
+   * EROSION_PLOD=<chunk triangles>[,levels[,normal weight[,colour weight]]] tries others (development) */
+  if (e->kind == KIND_WALL) {
+    const char *pl = getenv("EROSION_PLOD");
+    cw_procedural_lod_desc d = { .normal_weight = WALL_LOD_NORMALS, .color_weight = WALL_LOD_COLOURS };
+    if (pl && *pl) sscanf(pl, "%d,%d,%f,%f", &d.chunk_triangles, &d.levels, &d.normal_weight, &d.color_weight);
+    if (!(pl && !strcmp(pl, "0")) && !cw_mesh3d_set_procedural_lod(drawn, &d)) cw_error("erosion: the walls' LOD was refused");
+  }
   if (both) {
     mesh_node(parent, geo, far, LAYER_MIRROR, false, "Reflected");
   }
@@ -580,6 +593,18 @@ bool world_build_step(cw_node root, int *done, int *total) {
     cw_node_set(W.cam, "far", cw_val_float(400));
     cw_node_set(W.cam, "current", cw_val_bool(true));
     cw_node_set(W.cam, "cull_layers", cw_val_int(LAYER_MAIN | LAYER_STONES));
+    /* the walls' chunks: each one's level within a pixel on screen, those out of view culled, and (the sun's map being
+     * held once drawn) the shadow casters culled as any mesh while it is held (cull_held_casters). EROSION_VIS=0 none,
+     * EROSION_VIS=<lod_error_px>, EROSION_HELD=0 casters kept, EROSION_VISOCC=1 occlusion queries (development) */
+    const char *vis = getenv("EROSION_VIS");
+    if (!(vis && !strcmp(vis, "0"))) {
+      cw_node vm = cw_node_new("VisibilityManager", "Visibility");
+      cw_node_set(vm, "lod_error_px", cw_val_float(vis && *vis ? (float)atof(vis) : 1.0f));
+      cw_node_set(vm, "impostors", cw_val_bool(false));
+      cw_node_set(vm, "occlusion_cull", cw_val_bool(getenv("EROSION_VISOCC") && atoi(getenv("EROSION_VISOCC"))));
+      cw_node_set(vm, "cull_held_casters", cw_val_bool(!(getenv("EROSION_HELD") && !atoi(getenv("EROSION_HELD")))));
+      cw_node_add_child(root, vm);
+    }
     return false;
   }
   if (W.step == 1) {

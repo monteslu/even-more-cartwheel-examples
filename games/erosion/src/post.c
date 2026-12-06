@@ -31,7 +31,7 @@ static const float HIGHLIGHT_KNEE = 1.5f, HIGHLIGHT_MAX = 4.0f;
 static const float COMPENSATION = 0.8f, AUTO_BALANCE = 0.1f, WHITE_BALANCE = 6900, CONTRAST = 1.4f, SATURATION = 1, VIGNETTE = 0.7f, RATE = 1.2f;
 
 static struct {
-  unsigned points, meter, expose, response;
+  unsigned points, meter, rows, clip, meter2, expose, response;
   int cur, snap;
   double last;
   float balance[3];
@@ -129,6 +129,125 @@ static const char *METER_WGSL =
   "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
   "  } }\n"
   "  let logL = clipped / cw; let highlights = log2(max(cubes / weight, 1e-9)) / 3.0;\n"
+  "  let held = max(logL, highlights - 3.9);\n"
+  "  let tgt = held + 3.0 - u.u_p.z;\n"
+  "  var gains = exp2((logL - logs) * u.u_p.w); gains /= dot(gains, REC);\n"
+  "  let k = select(1.0 - exp(-u.u_p.x * u.u_p.y), 1.0, u.u_q.x > 0.5);\n"
+  "  let prev = textureLoad(u_prev, vec2i(0), 0);\n"
+  "  return select(mix(prev, vec4f(tgt, gains), k), vec4f(tgt, gains), u.u_q.x > 0.5);\n"
+  "}\n";
+
+/* the metering in stages (each a few dozen reads, where the one-pass meter above reads its 576 points twice in one
+ * fragment): the rows' sums (a fragment a row: the weighted log light, its weight, the log of its weighted cubes), the
+ * rows' clipped means (each row's fragment takes the mean from the rows' sums), then the sum of the rows. Each row
+ * keeps its means and its weight (half floats hold a mean far closer than a sum). The same metering in another order
+ * of adding. EROSION_METER1=1 runs the one-pass meter (development: the side by sides) */
+#define ROW_PT \
+  "    vec2 at = vec2((float(i) + 0.5) / 32.0, (float(j) + 0.5) / 18.0);\n" \
+  "    vec2 d = (at - 0.5) * vec2(1.1, 1.3); float w = exp(-dot(d, d)) * u_q.x;\n"
+static const char *ROWS_GLSL =
+  "uniform sampler2D u_pts; uniform vec4 u_q;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
+  "  int j = int(gl_FragCoord.y); vec3 sum = vec3(0.0); float weight = 0.0, cubes = 0.0;\n"
+  "  for (int i = 0; i < 32; i++) {\n"
+  "    vec4 pt = texelFetch(u_pts, ivec2(i, j), 0);\n"
+  ROW_PT
+  "    float dist = pt.a < 0.0 ? 1e6 : pt.a;\n"
+  "    float sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
+  "    sum += log2(pt.rgb) * w * sky; weight += w * sky;\n"
+  "    float h = dot(pt.rgb, " REC ") * (1.0 - smoothstep(12.0, 16.0, dist)) * (pt.a < 0.0 ? 0.0 : 1.0);\n"
+  "    cubes += h * h * h * w;\n"
+  "  }\n"
+  "  o = int(gl_FragCoord.x) == 0 ? vec4(sum / weight, weight) : vec4(log2(max(cubes, 1e-30)), 0.0, 0.0, 1.0);\n"
+  "}\n";
+static const char *ROWS_WGSL =
+  "struct U { u_q: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_pts: texture_2d<f32>;\n"
+  "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  let j = i32(pos.y); var sum = vec3f(0.0); var weight = 0.0; var cubes = 0.0;\n"
+  "  for (var i = 0; i < 32; i++) {\n"
+  "    let pt = textureLoad(u_pts, vec2i(i, j), 0);\n"
+  "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
+  "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d)) * u.u_q.x;\n"
+  "    let dist = select(pt.a, 1e6, pt.a < 0.0);\n"
+  "    let sky = 1.0 - 0.8 * smoothstep(18.0, 26.0, dist);\n"
+  "    sum += log2(pt.rgb) * w * sky; weight += w * sky;\n"
+  "    let h = dot(pt.rgb, REC) * (1.0 - smoothstep(12.0, 16.0, dist)) * select(1.0, 0.0, pt.a < 0.0);\n"
+  "    cubes += h * h * h * w;\n"
+  "  }\n"
+  "  return select(vec4f(log2(max(cubes, 1e-30)), 0.0, 0.0, 1.0), vec4f(sum / weight, weight), i32(pos.x) == 0);\n"
+  "}\n";
+static const char *CLIP_GLSL =
+  "uniform sampler2D u_pts; uniform sampler2D u_rows; uniform vec4 u_q;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
+  "  vec4 tot = vec4(0.0);\n"
+  "  for (int r = 0; r < 18; r++) { vec4 t = texelFetch(u_rows, ivec2(0, r), 0); tot += vec4(t.rgb * t.a, t.a); }\n"
+  "  float mean = log2(dot(exp2(tot.rgb / tot.a), " REC "));\n"
+  "  int j = int(gl_FragCoord.y); float clipped = 0.0, cw = 0.0;\n"
+  "  for (int i = 0; i < 32; i++) {\n"
+  ROW_PT
+  "    float l = log2(dot(texelFetch(u_pts, ivec2(i, j), 0).rgb, " REC "));\n"
+  "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
+  "  }\n"
+  "  o = vec4(clipped / cw, cw, 0.0, 1.0);\n"
+  "}\n";
+static const char *CLIP_WGSL =
+  "struct U { u_q: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_pts: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_rows: texture_2d<f32>;\n"
+  "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  var tot = vec4f(0.0);\n"
+  "  for (var r = 0; r < 18; r++) { let t = textureLoad(u_rows, vec2i(0, r), 0); tot += vec4f(t.rgb * t.a, t.a); }\n"
+  "  let mean = log2(dot(exp2(tot.rgb / tot.a), REC));\n"
+  "  let j = i32(pos.y); var clipped = 0.0; var cw = 0.0;\n"
+  "  for (var i = 0; i < 32; i++) {\n"
+  "    let at = vec2f((f32(i) + 0.5) / 32.0, (f32(j) + 0.5) / 18.0);\n"
+  "    let d = (at - 0.5) * vec2f(1.1, 1.3); let w = exp(-dot(d, d)) * u.u_q.x;\n"
+  "    let l = log2(dot(textureLoad(u_pts, vec2i(i, j), 0).rgb, REC));\n"
+  "    clipped += clamp(l, mean - 1.0, mean + 0.4) * w; cw += w;\n"
+  "  }\n"
+  "  return vec4f(clipped / cw, cw, 0.0, 1.0);\n"
+  "}\n";
+static const char *METER2_GLSL =
+  "uniform sampler2D u_rows; uniform sampler2D u_clip; uniform sampler2D u_prev;\n"
+  "uniform vec4 u_p; uniform vec4 u_q;\n"
+  "out vec4 o;\n"
+  "void main() {\n"
+  "  vec4 tot = vec4(0.0), cl = vec4(0.0); float cubes = 0.0;\n"
+  "  for (int r = 0; r < 18; r++) {\n"
+  "    vec4 t = texelFetch(u_rows, ivec2(0, r), 0); tot += vec4(t.rgb * t.a, t.a); cubes += exp2(texelFetch(u_rows, ivec2(1, r), 0).r);\n"
+  "    vec4 c = texelFetch(u_clip, ivec2(0, r), 0); cl += vec4(c.r * c.g, c.g, 0.0, 0.0);\n"
+  "  }\n"
+  "  vec3 logs = tot.rgb / tot.a;\n"
+  "  float logL = cl.r / cl.g, highlights = log2(max(cubes / tot.a, 1e-9)) / 3.0;\n"
+  "  float held = max(logL, highlights - 3.9);\n"
+  "  float tgt = held + 3.0 - u_p.z;\n"
+  "  vec3 gains = exp2((logL - logs) * u_p.w); gains /= dot(gains, " REC ");\n"
+  "  float k = u_q.x > 0.5 ? 1.0 : 1.0 - exp(-u_p.x * u_p.y);\n"
+  "  vec4 prev = texelFetch(u_prev, ivec2(0), 0);\n"
+  "  o = u_q.x > 0.5 ? vec4(tgt, gains) : mix(prev, vec4(tgt, gains), k);\n"
+  "}\n";
+static const char *METER2_WGSL =
+  "struct U { u_p: vec4f, u_q: vec4f };\n"
+  "@group(0) @binding(0) var<uniform> u: U;\n"
+  "@group(0) @binding(1) var u_rows: texture_2d<f32>;\n"
+  "@group(0) @binding(2) var u_clip: texture_2d<f32>;\n"
+  "@group(0) @binding(3) var u_prev: texture_2d<f32>;\n"
+  "const REC = vec3f(0.2126, 0.7152, 0.0722);\n"
+  "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+  "  var tot = vec4f(0.0); var cl = vec4f(0.0); var cubes = 0.0;\n"
+  "  for (var r = 0; r < 18; r++) {\n"
+  "    let t = textureLoad(u_rows, vec2i(0, r), 0); tot += vec4f(t.rgb * t.a, t.a); cubes += exp2(textureLoad(u_rows, vec2i(1, r), 0).r);\n"
+  "    let c = textureLoad(u_clip, vec2i(0, r), 0); cl += vec4f(c.r * c.g, c.g, 0.0, 0.0);\n"
+  "  }\n"
+  "  let logs = tot.rgb / tot.a;\n"
+  "  let logL = cl.r / cl.g; let highlights = log2(max(cubes / tot.a, 1e-9)) / 3.0;\n"
   "  let held = max(logL, highlights - 3.9);\n"
   "  let tgt = held + 3.0 - u.u_p.z;\n"
   "  var gains = exp2((logL - logs) * u.u_p.w); gains /= dot(gains, REC);\n"
@@ -246,14 +365,48 @@ static void meter_exec(cw_pass_ctx *ctx, void *user) {
   if (!P.wg) cw_pass_uniform1i(P.points, "u_scene", 0), cw_pass_uniform1i(P.points, "u_depth", 1);
   cw_pass_uniform4f(P.points, "u_q", 0, lin[0], lin[1], 0);
   cw_pass_fullscreen();
-  cw_pass_bind_target(ctx, next);
-  cw_pass_use(P.meter);
-  cw_pass_bind_texture(0, pts->tex);
-  cw_pass_bind_texture(1, prev->tex);
-  if (!P.wg) cw_pass_uniform1i(P.meter, "u_pts", 0), cw_pass_uniform1i(P.meter, "u_prev", 1);
-  cw_pass_uniform4f(P.meter, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
-  cw_pass_uniform4f(P.meter, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
-  cw_pass_fullscreen();
+  static int one = -1;
+  if (one < 0) one = getenv("EROSION_METER1") && atoi(getenv("EROSION_METER1"));
+  if (!one) {
+    if (!P.rows) P.rows = prog("ero_meter_rows", ROWS_GLSL, ROWS_WGSL);
+    if (!P.clip) P.clip = prog("ero_meter_clip", CLIP_GLSL, CLIP_WGSL);
+    if (!P.meter2) P.meter2 = prog("ero_meter_sum", METER2_GLSL, METER2_WGSL);
+  }
+  if (!one && P.rows && P.clip && P.meter2) {
+    const cw_rt *rows = cw_pipeline_rt_persistent(ctx->pipeline, "ero.rows", 2, 18, CW_RT_RGBA16F, &fresh);
+    const cw_rt *clip = cw_pipeline_rt_persistent(ctx->pipeline, "ero.clip", 1, 18, CW_RT_RGBA16F, &fresh);
+    cw_pass_bind_target(ctx, rows);
+    cw_pass_use(P.rows);
+    cw_pass_bind_texture(0, pts->tex);
+    if (!P.wg) cw_pass_uniform1i(P.rows, "u_pts", 0);
+    cw_pass_uniform4f(P.rows, "u_q", 1, 0, 0, 0); /* (a weight on every point: 1) */
+    cw_pass_fullscreen();
+    cw_pass_bind_target(ctx, clip);
+    cw_pass_use(P.clip);
+    cw_pass_bind_texture(0, pts->tex);
+    cw_pass_bind_texture(1, rows->tex);
+    if (!P.wg) cw_pass_uniform1i(P.clip, "u_pts", 0), cw_pass_uniform1i(P.clip, "u_rows", 1);
+    cw_pass_uniform4f(P.clip, "u_q", 1, 0, 0, 0);
+    cw_pass_fullscreen();
+    cw_pass_bind_target(ctx, next);
+    cw_pass_use(P.meter2);
+    cw_pass_bind_texture(0, rows->tex);
+    cw_pass_bind_texture(1, clip->tex);
+    cw_pass_bind_texture(2, prev->tex);
+    if (!P.wg) cw_pass_uniform1i(P.meter2, "u_rows", 0), cw_pass_uniform1i(P.meter2, "u_clip", 1), cw_pass_uniform1i(P.meter2, "u_prev", 2);
+    cw_pass_uniform4f(P.meter2, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
+    cw_pass_uniform4f(P.meter2, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
+    cw_pass_fullscreen();
+  } else {
+    cw_pass_bind_target(ctx, next);
+    cw_pass_use(P.meter);
+    cw_pass_bind_texture(0, pts->tex);
+    cw_pass_bind_texture(1, prev->tex);
+    if (!P.wg) cw_pass_uniform1i(P.meter, "u_pts", 0), cw_pass_uniform1i(P.meter, "u_prev", 1);
+    cw_pass_uniform4f(P.meter, "u_p", (float)fmin(dt, 0.1), RATE, COMPENSATION, AUTO_BALANCE);
+    cw_pass_uniform4f(P.meter, "u_q", P.snap > 0 ? 1.f : 0.f, lin[0], lin[1], 0);
+    cw_pass_fullscreen();
+  }
   /* (the engine applies what was just metered: 1 / (1.2 x 2^EV100) and the balance in g, b, a, as ero_expose did) */
   if (!P.expose_pass) cw_pipeline_set_scene_exposure_texture(ctx->pipeline, next, CW_EXPOSURE_TEXEL_EV100);
   P.cur = !P.cur;
