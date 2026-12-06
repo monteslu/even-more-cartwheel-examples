@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.78.2
+
+- **Erosion**'s falling stones are easy to see while they fall: each is a pale block of the slot's upper sandstone,
+  lighter than the orange wall it drops past, lit by the canyon's light at the height it has reached (the bake's light
+  of the walls round the column it falls through, eight bands from the floor to where it lets go) and by the sun where
+  the sun reaches it. Its faces are shaded for where each looks as it tumbles, the top lit from the crack overhead and
+  the underside in its own shade, and a few chips of grit string out above it as it drops. Before, the stone took the
+  floor's light under it and drew as a dark brown shape against the wall. The shadow that swells on the sand before it
+  falls is as it was; a stone that lands still bursts into dust and thuds through the pad, and the camera never
+  shakes. The game's program tables gain the stone's two states (Tint accepts all 43 WebGPU programs).
+- **Tests**: this release's Erosion checks on GL and WebGPU: the flash sweep of the lap and the falls (their strobe
+  controls caught), the steady camera (its shake controls caught), the grounding check (its control caught), the
+  newcomer's lap with no falls, every course's features (tests/erosion-fun.mjs, each control caught), the program
+  survey (nothing missing; no missing state during a rockfall either), prompts, the keys guard (its control caught),
+  cart art, cart smoke, sound and colour (their controls caught).
+
 ## 0.78.1
 
 - **Every game** moves to cartwheel-engine 0.105.0 (three.c 0.187.43; was 0.102.4 with three.c 0.187.40). After a depth

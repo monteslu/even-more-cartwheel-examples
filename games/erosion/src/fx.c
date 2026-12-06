@@ -604,6 +604,48 @@ void fx_burst(const float at[3], int count, float size) {
   }
 }
 
+/* the bake's light up a column of the slot over (x, z): the walls' light within 3 m of it, in `n` bands from y0 to y1
+ * (out: n rgb); a band no wall reaches takes its neighbours' (false: no wall near). Read from the reflection's coarse
+ * walls, which carry the same bake as the full ones in fewer vertices: one scan a stone. */
+bool fx_light_column(float x, float z, float y0, float y1, int n, float *out) {
+  if (!F.built || n < 1) return false;
+  int kind = KIND_WALL;
+  for (int i = 0; i < A.mesh_count; i++)
+    if (A.meshes[i].kind == KIND_MIRROR_WALL) kind = KIND_MIRROR_WALL;
+  float w[16] = { 0 };
+  if (n > 16) n = 16;
+  memset(out, 0, sizeof(float) * 3 * (size_t)n);
+  float step = (y1 - y0) / (float)(n > 1 ? n - 1 : 1);
+  for (int i = 0; i < A.mesh_count; i++) {
+    const ero_mesh *e = &A.meshes[i];
+    if (e->kind != kind) continue;
+    for (int v = 0; v < e->nv; v++) {
+      const float *p = &e->pos[v * 3];
+      float dx = p[0] - x, dz = p[2] - z;
+      if (dx * dx + dz * dz > 9) continue;
+      float b = (p[1] - y0) / step;
+      int k = (int)floorf(b + 0.5f);
+      if (k < 0 || k >= n || fabsf(b - (float)k) > 0.75f) continue;
+      for (int c = 0; c < 3; c++) out[k * 3 + c] += e->light[v * 3 + c];
+      w[k] += 1;
+    }
+  }
+  bool any = false;
+  for (int k = 0; k < n; k++)
+    if (w[k] > 0) { any = true; for (int c = 0; c < 3; c++) out[k * 3 + c] /= w[k]; }
+  if (!any) return false;
+  /* (the empty bands from the nearest full one) */
+  for (int k = 0; k < n; k++) {
+    if (w[k] > 0) continue;
+    int near = -1;
+    for (int d = 1; d < n && near < 0; d++)
+      if (k - d >= 0 && w[k - d] > 0) near = k - d;
+      else if (k + d < n && w[k + d] > 0) near = k + d;
+    for (int c = 0; c < 3; c++) out[k * 3 + c] = out[near * 3 + c];
+  }
+  return true;
+}
+
 /* the light by the ball, for the dust: as bright as the rock round it */
 static void dust_light_at(const world_view *v, float out[3]) {
   float l[3];

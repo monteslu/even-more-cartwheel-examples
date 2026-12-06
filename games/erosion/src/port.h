@@ -134,6 +134,7 @@ void fx_frame(const world_view *v, float dt);
 /* the bake's light of the sand round (x, z) (false: none there); a burst of dust at a point */
 bool fx_light_at(float x, float z, float out[3]);
 void fx_burst(const float at[3], int count, float size);
+bool fx_light_column(float x, float z, float y0, float y1, int n, float *out);
 
 /* sound.c */
 void sound_build(void);

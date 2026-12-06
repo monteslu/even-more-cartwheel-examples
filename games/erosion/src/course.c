@@ -10,8 +10,10 @@
  *                  it takes the ball along, faster than the stick can (walk.c)
  *   rockfall       stones let go from high in the slot over a place in the floor, one every so often while the ball
  *                  is near: first the stone's shadow on the sand, swelling darker for a second, where it will land (on
- *                  the line the ball is taking); then the stone, falling; it bursts into dust where it lands, and a
- *                  ball under it is knocked aside and slowed (the pad thuds; the camera never shakes)
+ *                  the line the ball is taking); then the stone, falling, a pale block of the upper sandstone lit by
+ *                  the light at the height it is at, faces turning through it, grit strung out above it; it bursts
+ *                  into dust where it lands, and a ball under it is knocked aside and slowed (the pad thuds; the
+ *                  camera never shakes)
  * Everything here lies on the sand: each mark's corners are laid on the ground the ball rolls on, a centimetre over
  * it ("ground" debug command: the most any is off it). */
 #include <math.h>
@@ -33,6 +35,8 @@ static float ROCK_WARN = 1.1f;  /* s: the shadow alone, swelling */
 #define ROCK_FALL 0.9f         /* s: the stone falling from ROCK_HIGH */
 #define ROCK_HIGH 5.6f
 #define ROCK_SIZE 0.34f
+#define ROCK_BANDS 8
+#define GRAINS 5          /* grit shaken off a falling stone, trailing it */
 #define ROCK_HIT 0.8f          /* m: the ball's middle this near where a stone lands is struck */
 #define LIFT 0.012f            /* m: a mark over the ground */
 
@@ -48,9 +52,12 @@ typedef struct feat {
 
 typedef struct rock {
   int site, state; /* 0 idle, 1 its shadow, 2 falling */
-  float clock, x, z, ground, spin[3];
-  cw_node node, shadow;
-  t3_material *shadow_mat;
+  float clock, x, z, ground, spin[3], grain[GRAINS][3];
+  float light[ROCK_BANDS * 3]; /* the bake's light up the column it falls through */
+  t3_attribute *uv;            /* each corner's place in the stone's shading: how far its face looks up */
+  const float *nor;            /* its faces' normals (the stone's own frame) */
+  cw_node node, shadow, grains[GRAINS];
+  t3_material *shadow_mat, *mat;
 } rock;
 
 static struct {
@@ -62,7 +69,6 @@ static struct {
   t3_material *mark_mats[MARKS];
   int mark_n;
   rock rocks[ROCKS];
-  t3_material *rock_mat;
   float *site_next; /* a rockfall site's next stone (its clock) */
   float clock;
   int hits, warned;
@@ -334,19 +340,62 @@ static t3_geometry *stone_geometry(uint32_t seed) {
   return g;
 }
 
+/* a falling stone's shading, its map and its emissive map: down its height (v) from its underside, in its own shadow
+ * and lit by little but the sand's light, to its top in the light from the slot's opening; across it (u) each face a
+ * little lighter or darker, the faces of a broken block */
+static t3_texture *stone_texture(void) {
+  enum { N = 64 };
+  uint8_t *px = malloc(N * N * 4);
+  for (int j = 0; j < N; j++)
+    for (int i = 0; i < N; i++) {
+      float v = (j + 0.5f) / N, up = smooth(0, 1, v), face = 0.9f + 0.2f * (float)((i * 2654435761u >> 7) % 97) / 96;
+      float k = (0.28f + 0.72f * up * up) * face;
+      uint8_t *q = px + (j * N + i) * 4;
+      q[0] = q[1] = q[2] = (uint8_t)fminf(255, 255 * k);
+      q[3] = 255;
+    }
+  t3_texture *t = rgba_texture(N, N, px, false);
+  free(px);
+  return t;
+}
+
+/* a stone's corners placed in its shading for how it is turned (q): each face's v how far it looks up, its u its own */
+static void stone_shade(rock *r, t3_quat q) {
+  float *uv = t3_attribute_f32(r->uv);
+  /* (y of q applied to n: the second row of q's matrix) */
+  float rx = 2 * (q.x * q.y + q.w * q.z), ry = 1 - 2 * (q.x * q.x + q.z * q.z), rz = 2 * (q.y * q.z - q.w * q.x);
+  for (int v = 0; v < r->uv->count; v++) {
+    const float *n = &r->nor[v * 3];
+    float up = rx * n[0] + ry * n[1] + rz * n[2];
+    uv[v * 2] = ((float)((v / 3) % 61) + 0.5f) / 61, uv[v * 2 + 1] = fminf(0.995f, fmaxf(0.005f, 0.5f + 0.5f * up));
+  }
+  r->uv->version++;
+}
+
+/* a falling stone: a pale block of the slot's upper sandstone, bleached paler than the wall it falls past so it
+ * stands off it, lit by the sun where the sun reaches and (its emissive, set as it falls) by the bake's light at the
+ * height it is at */
+static const float STONE[3] = { 0.80f, 0.66f, 0.50f };
 static void build_rocks(void) {
-  static const float ROCK[3] = { 0.54f, 0.38f, 0.262f };
-  C.rock_mat = t3_mesh_lambert_material_new(0xffffff);
-  C.rock_mat->color = (t3_color){ ROCK[0] * 0.8f, ROCK[1] * 0.8f, ROCK[2] * 0.8f };
-  C.rock_mat->side = T3_DOUBLE_SIDE;
-  C.rock_mat->emissive = (t3_color){ ROCK[0] * 0.25f, ROCK[1] * 0.25f, ROCK[2] * 0.25f };
-  C.rock_mat->emissive_intensity = 0.55f;
-  cw_surface_apply(C.rock_mat, "eroline");
-  t3_texture *shade = shadow_texture();
+  t3_texture *shade = shadow_texture(), *look = stone_texture();
   for (int i = 0; i < ROCKS; i++) {
     rock *r = &C.rocks[i];
+    r->mat = t3_mesh_lambert_material_new(0xffffff);
+    t3_material_set_map(r->mat, look);
+    t3_material_set_texture(r->mat, T3_EMISSIVE_MAP, look);
+    r->mat->color = (t3_color){ STONE[0], STONE[1], STONE[2] };
+    r->mat->side = T3_DOUBLE_SIDE;
+    r->mat->emissive = (t3_color){ STONE[0] * 0.25f, STONE[1] * 0.25f, STONE[2] * 0.25f };
+    r->mat->emissive_intensity = 1.2f;
+    cw_surface_apply(r->mat, "eroline");
     t3_geometry *g = stone_geometry(17 + (uint32_t)i * 31);
-    t3_mesh *m = t3_mesh_new(g, C.rock_mat);
+    t3_attribute *nor = g->attributes[T3_ATTR_NORMAL];
+    r->nor = t3_attribute_f32(nor); /* (the mesh's geometry holds it) */
+    r->uv = t3_attribute_new(T3_FLOAT32, NULL, nor->count, 2);
+    r->uv->usage = T3_DYNAMIC_DRAW;
+    t3_geometry_set_attribute(g, T3_ATTR_UV, r->uv);
+    stone_shade(r, (t3_quat){ 0, 0, 0, 1 });
+    t3_mesh *m = t3_mesh_new(g, r->mat);
     t3_release(g);
     m->base.cast_shadow = false, m->base.receive_shadow = true;
     t3_object_set_layers(&m->base, 1);
@@ -355,6 +404,23 @@ static void build_rocks(void) {
     cw_node3d_set_object(r->node, &m->base);
     t3_release(m);
     cw_node_set(r->node, "visible", cw_val_bool(false));
+    /* its grit: chips of the same stone, a few centimetres each, lit as it is (their faces mid-way in its shading) */
+    for (int k = 0; k < GRAINS; k++) {
+      t3_geometry *gg = t3_icosahedron_geometry_new(0.022f + 0.012f * (float)(k % 3), 0);
+      t3_attribute *gu = t3_attribute_new(T3_FLOAT32, NULL, gg->attributes[T3_ATTR_POSITION]->count, 2);
+      float *u = t3_attribute_f32(gu);
+      for (int v = 0; v < gu->count; v++) u[v * 2] = ((float)((v / 3 + k * 7) % 61) + 0.5f) / 61, u[v * 2 + 1] = 0.45f + 0.4f * (float)((v / 3) % 2);
+      t3_geometry_set_attribute(gg, T3_ATTR_UV, gu), t3_release(gu);
+      t3_mesh *gm = t3_mesh_new(gg, r->mat);
+      t3_release(gg);
+      gm->base.cast_shadow = false, gm->base.receive_shadow = true;
+      t3_object_set_layers(&gm->base, 1);
+      r->grains[k] = cw_node_new("Node3D", "Grit");
+      cw_node_add_child(C.parent, r->grains[k]);
+      cw_node3d_set_object(r->grains[k], &gm->base);
+      t3_release(gm);
+      cw_node_set(r->grains[k], "visible", cw_val_bool(false));
+    }
     /* its shadow: a square over the ground, laid on it each time the stone is let go */
     r->shadow_mat = t3_mesh_lambert_material_new(0x000000);
     t3_material_set_map(r->shadow_mat, shade);
@@ -364,7 +430,7 @@ static void build_rocks(void) {
     cw_surface_apply(r->shadow_mat, "eroline");
     r->site = -1;
   }
-  t3_release(shade);
+  t3_release(shade), t3_release(look);
 }
 
 /* a stone's shadow laid where it will land: a grid round (x, z) on the ground */
@@ -464,15 +530,19 @@ void course_unload(void) {
     if (C.mark_mats[i]) cw_surface_remove(C.mark_mats[i], "eroline");
   for (int i = 0; i < ROCKS; i++)
     if (C.rocks[i].shadow_mat) cw_surface_remove(C.rocks[i].shadow_mat, "eroline");
-  if (C.rock_mat) cw_surface_remove(C.rock_mat, "eroline");
+  for (int i = 0; i < ROCKS; i++)
+    if (C.rocks[i].mat) cw_surface_remove(C.rocks[i].mat, "eroline");
   for (int i = 0; i < C.mark_n; i++)
     if (cw_node_valid(C.marks[i])) cw_node_free(C.marks[i]);
   for (int i = 0; i < ROCKS; i++) {
     if (cw_node_valid(C.rocks[i].node)) cw_node_free(C.rocks[i].node);
+    for (int k = 0; k < GRAINS; k++)
+      if (cw_node_valid(C.rocks[i].grains[k])) cw_node_free(C.rocks[i].grains[k]);
     if (cw_node_valid(C.rocks[i].shadow)) cw_node_free(C.rocks[i].shadow);
     if (C.rocks[i].shadow_mat) t3_release(C.rocks[i].shadow_mat);
+    if (C.rocks[i].uv) t3_release(C.rocks[i].uv);
+    if (C.rocks[i].mat) t3_release(C.rocks[i].mat);
   }
-  if (C.rock_mat) t3_release(C.rock_mat);
   for (int i = 0; i < C.n; i++) free(C.f[i].groove);
   free(C.f), free(C.site_next);
   memset(&C, 0, sizeof C);
@@ -484,6 +554,8 @@ void course_reset(void) {
     rock *r = &C.rocks[i];
     r->state = 0, r->site = r->site >= 0 ? r->site : -1;
     if (cw_node_valid(r->node)) cw_node_set(r->node, "visible", cw_val_bool(false));
+    for (int k = 0; k < GRAINS; k++)
+      if (cw_node_valid(r->grains[k])) cw_node_set(r->grains[k], "visible", cw_val_bool(false));
     if (cw_node_valid(r->shadow)) cw_node_set(r->shadow, "visible", cw_val_bool(false));
   }
   for (int i = 0; i < C.n; i++) C.site_next[i] = C.clock + 0.5f;
@@ -515,12 +587,19 @@ static void let_go(int site, const world_view *v) {
   r->x = c.x + c.nx * u, r->z = c.z + c.nz * u, r->ground = ero_floor(t, u);
   r->spin[0] = rnd() * 6, r->spin[1] = rnd() * 6, r->spin[2] = rnd() * 6;
   lay_shadow(r);
-  /* (the stone as light as the rock round where it falls: the bake's light there, as the marks are) */
+  /* (the bake's light up the column the stone falls through, from the walls round it; the floor's under it) */
   float l[3] = { 1, 1, 1 };
   fx_light_at(r->x, r->z, l);
-  static const float ROCK[3] = { 0.54f, 0.38f, 0.262f };
-  C.rock_mat->emissive = (t3_color){ ROCK[0] * 0.8f * l[0] * C.lux / 3.14159265f, ROCK[1] * 0.8f * l[1] * C.lux / 3.14159265f, ROCK[2] * 0.8f * l[2] * C.lux / 3.14159265f };
-  C.rock_mat->version++;
+  if (!fx_light_column(r->x, r->z, r->ground, r->ground + ROCK_HIGH + ROCK_SIZE, ROCK_BANDS, r->light))
+    for (int k = 0; k < ROCK_BANDS * 3; k++) r->light[k] = l[k % 3];
+  /* (the grit's places from a dice of its own: the course's dice, which times the stones, left as it was) */
+  uint32_t dice = 0x9e3779b9u * (uint32_t)(C.warned + 1) ^ (uint32_t)site * 0x85ebca6bu;
+  for (int k = 0; k < GRAINS; k++) {
+    float d[3];
+    for (int j = 0; j < 3; j++) dice = dice * 1664525u + 1013904223u, d[j] = (float)(dice >> 8) / 16777216.0f;
+    float a = d[0] * 6.2831853f, out = 0.05f + 0.12f * d[1];
+    r->grain[k][0] = cosf(a) * out, r->grain[k][1] = 0.16f + 0.22f * (float)k + 0.1f * d[2], r->grain[k][2] = sinf(a) * out;
+  }
   C.warned++;
   float at[3] = { r->x, r->ground + ROCK_HIGH, r->z };
   sound_event(SOUND_ROCK_WARN, 1, at);
@@ -561,8 +640,24 @@ void course_frame(const world_view *v, float dt, bool live, course_events *ev) {
       float y = r->ground + ROCK_SIZE * 0.7f + ROCK_HIGH - (v0 * s + 0.5f * g * s * s);
       shade = 0.65f + 0.2f * smooth(0, T, s);
       cw_node3d_set_position(r->node, (t3_vec3){ r->x, y, r->z });
-      float q = s * 3;
-      cw_node3d_set_rotation(r->node, (t3_vec3){ r->spin[0] * q, r->spin[1] * q, r->spin[2] * q });
+      /* lit by the bake's light at its height (between the column's bands) */
+      float b = fminf(ROCK_BANDS - 1.001f, fmaxf(0, (y - r->ground) / (ROCK_HIGH + ROCK_SIZE) * (ROCK_BANDS - 1)));
+      int k0 = (int)b;
+      float fb = b - (float)k0, e[3];
+      for (int c = 0; c < 3; c++) e[c] = (r->light[k0 * 3 + c] * (1 - fb) + r->light[(k0 + 1) * 3 + c] * fb) * STONE[c] * C.lux / 3.14159265f;
+      r->mat->emissive = (t3_color){ e[0], e[1], e[2] };
+      r->mat->version++;
+      /* the grit shaken off it, strung out above it as it drops (none yet as it lets go) */
+      float strung = smooth(0, 0.35f, s);
+      for (int k = 0; k < GRAINS; k++) {
+        cw_node_set(r->grains[k], "visible", cw_val_bool(true));
+        cw_node3d_set_position(r->grains[k], (t3_vec3){ r->x + r->grain[k][0] * strung, y + ROCK_SIZE * 0.3f + r->grain[k][1] * strung, r->z + r->grain[k][2] * strung });
+      }
+      /* (tumbling about its own axis; its faces shaded for where they look as it turns) */
+      float sl = sqrtf(r->spin[0] * r->spin[0] + r->spin[1] * r->spin[1] + r->spin[2] * r->spin[2]) + 1e-6f, ha = 0.5f * sl * s * 3, sh = sinf(ha) / sl;
+      t3_quat q = { r->spin[0] * sh, r->spin[1] * sh, r->spin[2] * sh, cosf(ha) };
+      cw_node3d_set_quaternion(r->node, q);
+      stone_shade(r, q);
       if (s >= T) {
         /* it lands: burst into dust; the ball under it struck */
         float at[3] = { r->x, r->ground, r->z };
@@ -578,6 +673,7 @@ void course_frame(const world_view *v, float dt, bool live, course_events *ev) {
         sound_event(SOUND_ROCK_LAND, 1, at);
         r->state = 0;
         cw_node_set(r->node, "visible", cw_val_bool(false));
+        for (int k = 0; k < GRAINS; k++) cw_node_set(r->grains[k], "visible", cw_val_bool(false));
         if (cw_node_valid(r->shadow)) cw_node_set(r->shadow, "visible", cw_val_bool(false));
         continue;
       }

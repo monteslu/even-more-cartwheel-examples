@@ -51,3 +51,13 @@ lambert+map+trans+rep+ds+l1010+xeroline
 lambert+map+trans+emap+ds+l1010+xeroline
 lambert+map+trans+rep+emap+ds+l1010+xeroline
 lambert+map+trans+rep+shadow+ds+l1010+s100+xeroline
+# surveyed (a falling stone, its shading in its map and emissive map, cw.three.missing_states): 1 state(s)
+lambert+map+emap+shadow+ds+l1010+s100+xeroline
+# closure (tools/programs.mjs): 1 state(s), the surveyed material in the environments surveyed for its class
+lambert+map+emap+ds+l1010+xeroline
+# closure (tools/programs.mjs): 5 state(s), the surveyed materials in the environments surveyed for their class
+lambert+ds+l1010
+lambert+ds+l1010+xeroline
+lambert+vcol+lmap+ds+c1lmap+l1010+xerorock
+lambert+vcol+lmap+ds+c1lmap+l1010+xerosand
+lambert+vcol+lmap+ds+c1lmap+l1010+xerostone
