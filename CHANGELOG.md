@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.78.10
+
+- **Every game on cartwheel-engine 0.113.0** (program tables generated again: Beat Sync's and Ember Throne's for the
+  engine's new near-terrain program, the same states; the rest unchanged; Tint accepts every WebGPU program). Every
+  game but Ember Throne draws the same frames to the bit on GL and WebGPU, Erosion included (its frames at 1200, 1500,
+  1960 and 2000 and the title's walk on each course).
+- **Ember Throne runs faster with the same picture**: the engine's ambient occlusion is now filtered inside its
+  temporal pass (one full-frame pass less), the near terrain draws a lighter program where its texture rotations
+  agree, and the sky is shaded only where it shows. Frame 1200 differs in 0.26% of pixels on GL (at most 3/255) and
+  0.23% on WebGPU (at most 5/255); in the wood with the camera moving the mean difference is 0.4 to 0.8/255, at the
+  edges of grass and leaves. GPU time a frame at 1920x1080, p95 at the faster test GPU's peak clocks, 0.78.9's cart
+  and this one interleaved in the same hold, two rounds: GL wood 4.78 to 4.28 ms, start 4.03 to 3.61, meadow 4.05 to
+  3.62, spire 4.10 to 3.59, tide 3.46 to 2.95, thorn 3.18 to 2.57, king 3.44 to 2.74, under 3.39 to 2.88, heights
+  2.98 to 2.46; WebGPU wood 4.17 to 3.72, start 3.70 to 3.20, meadow 3.67 to 3.17, spire 3.85 to 3.21, tide 3.30 to
+  2.65, thorn 3.18 to 2.31, king 3.41 to 2.48, under 2.94 to 2.53, heights 2.69 to 2.16. On the slower test GPU at its
+  peak clocks, GL wood 13.80 to 12.15 ms and start 12.08 to 10.37 (one round).
+- **Erosion**: the same frames, and the same GPU time within its run-to-run spread (the bot's lap of Ember Slot,
+  median of three rounds at peak clocks: on the faster test GPU p95 GL 3.35 to 3.35 ms, WebGPU 3.16 to 3.18; on the
+  slower GL 9.05 to 9.21, WebGPU 9.66 to 9.75).
+- **Tests**: this release's checks: the program survey of every game on GL and WebGPU (nothing missing), frame 1200
+  of every game against 0.78.9's release carts on GL and WebGPU, Ember Throne's wood over a moving camera against
+  0.78.9's cart on GL and WebGPU, cart smoke, cart version, cart art, prompts and the keys guard (their controls
+  caught); Erosion on GL and WebGPU: the flash sweep of the lap and the falls (their strobe controls caught), the
+  steady camera (its shake controls caught), the grounding check (its control caught), the newcomer's lap with no
+  falls, every course's features (each control caught), colour on a player's load (its control caught), and sound on
+  GL (its controls caught).
+
 ## 0.78.9
 
 - **Every game on cartwheel-engine 0.109.0** (program tables generated again, unchanged; Tint accepts every WebGPU
