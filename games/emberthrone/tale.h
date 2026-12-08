@@ -7,6 +7,7 @@
 #include "cartwheel/shell.h"
 
 void tale_init(void);                      /* init: the story, the voices, the director */
+void tale_figures_update(void);  /* the shown people's world matrices brought up to date (view.c's figures hook) */
 void tale_build(cw_node root);             /* once the world is built: the guide and the keepers */
 void tale_start(bool fresh);               /* a journey starts (fresh) or is loaded from S.sv */
 void tale_save(void);                      /* the story's state into S.sv.story */

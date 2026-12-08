@@ -27,6 +27,7 @@
 #include "cartwheel/scene_file.h"
 #include "../common/coplanar.h"
 #include "game.h"
+#include "tale.h"
 
 bool g_hide_hud;
 
@@ -75,7 +76,7 @@ static float clip_len(int kind, const char *c) {
   for (int k = 0; k < CLIPS[kind].n; k++) if (!strcmp(CLIPS[kind].name[k], c)) return CLIPS[kind].len[k];
   return 1;
 }
-static cw_node V_world, V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
+static cw_node V_world, V_figures[RG_COUNT], V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
 static t3_material *RING_MAT[8], *SHOCK_MAT[4];
 static t3_mesh *SHIELD_MESH, *STONE_MESH;
 static cw_res RES_KIND[K_KINDS], RES_WEAP[8], RES_FLASK;
@@ -422,7 +423,7 @@ static void rig_make(int i, int kind) {
   char nm[24];
   snprintf(nm, sizeof nm, "Rig%d", i);
   r->root = cw_node_new("Node3D", nm);
-  cw_node_add_child(V_world, r->root);
+  cw_node_add_child(V_figures[kind >= K_RAIDER && kind <= K_LANCER ? CW_CLAMP(S.a[i].region, 0, RG_COUNT - 1) : RG_MEADOW], r->root);
   r->model = cw_node_new("Node3D", "Model");
   cw_node_add_child(r->root, r->model);
   cw_node3d_set_object(r->model, inst);
@@ -588,11 +589,51 @@ static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
 }
 
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e);
+/* The figures (the actors' rigs, the guide and the keepers) hang off top nodes of their own, one per region
+ * ("Figures0" to "Figures7": a region's raiders under its own, the rest under the meadow's), whose world matrices the
+ * game keeps (cw_render3d_set_world_static, at most eight a tree): the engine's once-a-view update of the scene's world
+ * matrices walked every bone of every figure, about a hundred objects each and dozens of figures, most of them hidden
+ * (out of range, not yet met). After the nodes write their objects each frame (pre_render, after every node), each
+ * shown figure is brought up to date, its bones as the animation and the modifiers left them; a hidden one waits
+ * until it is shown again. Eight nodes, not one: a far figure samples its clips every 2nd, 4th or 8th tick on a phase
+ * its animation nodes' index gives (cw_anim_lod_divisor); eight nodes made ahead of the figures move every later
+ * index by eight, a multiple of each of those, so every figure keeps the phase it had (one node moved them by one:
+ * the far raiders posed a tick apart from before). */
+static void figures_hook(cw_tree *t, double alpha, void *u) {
+  (void)t, (void)alpha, (void)u;
+  /* ADV_PROBE_FIGURES_ENGINE=1 (a perf probe and a control): the engine's update walks the figures again, as before
+   * (read once, after the first frame: a cart host delivers the env request by then) */
+  static int engine = -1;
+  if (engine < 0 && cw_frame_index() > 0) {
+    engine = cw_test_env("ADV_PROBE_FIGURES_ENGINE") != NULL;
+    for (int g = 0; engine && g < RG_COUNT; g++) cw_render3d_set_world_static(V_figures[g], false);
+  }
+  if (engine > 0) return;
+  for (int i = 0; i < MAXA; i++) {
+    const rig *r = &RIG[i];
+    if (!r->made || !cw_node_valid(r->root)) continue;
+    t3_object *o = cw_node3d_object(r->root);
+    if (o && o->visible) t3_object_update_matrix_world(o, false);
+  }
+  tale_figures_update();
+}
+cw_node view_figures(void) { return V_figures[RG_MEADOW]; }
+static void figures_init(cw_node root) {
+  for (int g = 0; g < RG_COUNT; g++) {
+    char nm[16];
+    snprintf(nm, sizeof nm, "Figures%d", g);
+    V_figures[g] = cw_node_new("Node3D", nm);
+    cw_node_add_child(root, V_figures[g]);
+    cw_render3d_set_world_static(V_figures[g], true);
+  }
+  cw_tree_add_hook(cw_node_tree(V_figures[0]), 2, 1 << 19, figures_hook, NULL);
+}
 static int init_stage;
 bool view_init_step(cw_node root, int *done, int *total) {
   *total = 3 + K_KINDS;
   if (init_stage == 0) {
     V_world = cw_node_get(root, "World");
+    figures_init(root);
     world_build(cw_scene_app_tree());
     init_stage++;
   } else if (init_stage <= K_KINDS) { /* load each model up front (the first fight does not stall on it) */

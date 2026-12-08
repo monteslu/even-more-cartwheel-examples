@@ -271,6 +271,7 @@ extern bool g_foe_passive; /* the rules test: foes stand still */
 
 /* ── the view ──────────────────────────────────────────────────────── */
 bool view_init_step(cw_node root, int *done, int *total);
+cw_node view_figures(void); /* the meadow's figures node (the guide and the keepers hang off it): world matrices the game keeps (view.c) */
 void view_sync(float alpha);
 void view_camera(cw_node cam, float alpha, float aspect);
 void view_lod(cw_node cam, int height); /* each figure's level of detail from its size on the screen */

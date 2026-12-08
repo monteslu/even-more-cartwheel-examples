@@ -137,7 +137,7 @@ static bool build_step(void) {
   }
   G.camera = cw_node_get(root, "World/Camera");
   { cw_value v; G.cam_fov = cw_node_get_prop(G.camera, "fov", &v) && v.f > 1 ? (float)v.f : 60; }
-  tale_build(cw_node_get(root, "World"));
+  tale_build(view_figures());
   G.built = true;
   return true;
 }

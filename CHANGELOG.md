@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.78.12
+
+- **Every game on cartwheel-engine 0.117.2** (program tables generated again for the engine's changed lighting
+  programs, the same states in every table; Tint accepts every WebGPU program). Frame 1200 of every game is the same
+  to the bit as 0.78.11's release cart on GL and WebGPU, and Erosion's compared frames and title walks too (Skate's
+  but for 61 pixels of its generated textures, which a release build makes a little differently from the build the
+  check ran).
+- **Ember Throne does less on the main thread with the same picture**: the figures (the heroes, the foes, the guide
+  and the keepers) hang off eight top nodes of their own whose world matrices the game keeps, bringing up to date only
+  the figures shown, where the engine walked every bone of every figure each frame, most of them hidden. Frame 1200
+  and the wood and the meadow over a moving camera are the same to the bit as 0.78.11's on GL and WebGPU. CPU time a
+  frame on the faster test GPU at its peak clocks, 0.78.11's cart and this one interleaved in the same hold: WebGPU
+  start 11.89 to 10.99 ms, under 6.44 to 5.91, heights 6.33 to 5.90, thorn 6.17 to 5.83; GL thorn 5.33 to 5.05,
+  under 5.19 to 4.83, heights 5.11 to 4.85; GPU time p95 the same or a little lower (GL wood 3.94 to 3.92 ms, WebGPU
+  wood 3.78 to 3.77, under 2.56 to 2.53). On the slower test GPU at its peak clocks, GL p95 wood 11.70 to 11.54 ms,
+  start 10.23 to 10.07, meadow 10.20 to 10.13, spire 10.12 to 10.02.
+- **Erosion**: the same frames, and the same GPU time (the bot's lap of Ember Slot, two rounds at the faster test
+  GPU's peak clocks: p95 GL 3.36 to 3.36 ms, WebGPU 3.18 to 3.19).
+- **Tests**: this release's checks: the program survey of every game on GL and WebGPU (nothing missing), frame 1200
+  of every game against 0.78.11's release carts on GL and WebGPU (a GL against WebGPU control caught), Ember Throne's
+  wood and meadow over a moving camera against 0.78.11's cart on GL and WebGPU (its moving-camera control caught),
+  its gates (journey, controls, story, story skip, reactive, boss intro), the blade trail and the lock-on framing
+  (their controls caught), the motion check, the steady camera (its controls caught) and the grounding check (its
+  controls caught), cart smoke, cart version, cart art, prompts and the keys guard (their controls caught); Erosion
+  on GL and WebGPU: the flash sweep of the lap and the falls (their strobe controls caught), the steady camera (its
+  shake controls caught), the grounding check (its control caught), the newcomer's lap with no falls, every course's
+  features (each control caught), colour on a player's load of this build's cart and of 0.78.11's release cart (its
+  control caught), and sound on GL (its controls caught).
+
 ## 0.78.11
 
 - **Every game on cartwheel-engine 0.117.0** (program tables generated again for the engine's changed render and

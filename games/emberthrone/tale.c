@@ -261,6 +261,12 @@ void tale_init(void) {
   T.play_scenes = true;
 #endif
 }
+void tale_figures_update(void) {
+  for (int k = 0; k < T.nnpc; k++) {
+    t3_object *o = T.npc[k].node.id && cw_node_valid(T.npc[k].node) ? cw_node3d_object(T.npc[k].node) : NULL;
+    if (o && o->visible) t3_object_update_matrix_world(o, false);
+  }
+}
 void tale_build(cw_node root) {
   if (T.built) return;
   T.built = true;
