@@ -38,6 +38,11 @@ typedef struct rig {
   bool hair_on;      /* its springs (hair, beard: view.c SWING) running (near the camera) */
   int role;
   t3_object *inst;
+  /* the bones read every tick (the director's subjects, the weapon in hand), looked up once when the rig is made
+   * (rig_bones), and each hand's and the head's joints below the chest, top down (view_subject) */
+  t3_object *b_head, *b_chest, *b_hand_l, *b_hand_r, *b_maul, *b_flask;
+  t3_object *b_path[3][8];
+  int b_npath[3];
   const char *clip;
   int clip_tick;     /* the tick the current clip started */
   int last_state, last_atk, last_st_t;
@@ -399,6 +404,27 @@ static void hair_make(rig *r, int kind) {
   r->hair_on = true;
 }
 
+/* ADV_PROBE_BONES_OLD=1 (a perf probe and a control): the bones looked up by name and their whole subtrees walked each
+ * tick, as before (read once, after the first frame: a cart host delivers the env request by then) */
+static int bones_old = -1;
+bool view_bones_old(void) {
+  if (bones_old < 0 && cw_frame_index() > 0) bones_old = cw_test_env("ADV_PROBE_BONES_OLD") != NULL;
+  return bones_old > 0;
+}
+/* the bones a tick reads, once: a lookup by name searches the whole figure (a hundred objects and more) */
+static void rig_bones(rig *r) {
+  t3_object *in = r->inst;
+  r->b_head = t3_object_get_by_name(in, "Head"), r->b_chest = t3_object_get_by_name(in, "Chest");
+  r->b_hand_l = t3_object_get_by_name(in, "HandL"), r->b_hand_r = t3_object_get_by_name(in, "HandR");
+  r->b_maul = t3_object_get_by_name(in, "Maul"), r->b_flask = t3_object_get_by_name(in, "Flask");
+  t3_object *to[3] = { r->b_head, r->b_hand_l, r->b_hand_r };
+  for (int k = 0; k < 3; k++) { /* (none when it is not below the chest: then its whole chain is walked) */
+    int n = 0;
+    t3_object *o = to[k];
+    while (o && o != r->b_chest && n < 8) r->b_path[k][n++] = o, o = o->parent;
+    r->b_npath[k] = o && o == r->b_chest ? n : 0;
+  }
+}
 static void rig_make(int i, int kind) {
   rig *r = &RIG[i];
   memset(r, 0, sizeof *r);
@@ -523,6 +549,7 @@ static void rig_make(int i, int kind) {
     cw_mesh3d_set_procedural(r->shield, SHIELD_MESH);
   }
   cop_separate(inst, 0.002f, NULL); /* the model's rigid parts laid flush on each other 2 mm apart (games/common/coplanar.h) */
+  rig_bones(r);
   t3_release(inst);
   r->made = true, r->shadow = -1, r->fresh = true;
 }
@@ -1313,7 +1340,7 @@ static void trail_place(void) {
     const actor *a = &S.a[i];
     if (!r->trail.id) continue;
     bool on = trail_on[i];
-    t3_object *hand = on && r->inst ? t3_object_get_by_name(r->inst, "HandR") : NULL, *wp = NULL;
+    t3_object *hand = on && r->inst ? (view_bones_old() ? t3_object_get_by_name(r->inst, "HandR") : r->b_hand_r) : NULL, *wp = NULL;
     if (hand) for (int c = 0; c < hand->child_count; c++) if (hand->children[c]->visible) wp = hand->children[c];
     t3_vec3 bp = { 0 };
     if (wp) {
@@ -1551,8 +1578,9 @@ void view_fixed(void) {
     }
     /* the weapon in hand, the flask while drinking */
     if (i < MAXP && r->inst) {
-      t3_object *sw = NULL, *mu = t3_object_get_by_name(r->inst, "Maul"), *fl = t3_object_get_by_name(r->inst, "Flask");
-      t3_object *hand = t3_object_get_by_name(r->inst, "HandR");
+      bool old = view_bones_old();
+      t3_object *sw = NULL, *mu = old ? t3_object_get_by_name(r->inst, "Maul") : r->b_maul, *fl = old ? t3_object_get_by_name(r->inst, "Flask") : r->b_flask;
+      t3_object *hand = old ? t3_object_get_by_name(r->inst, "HandR") : r->b_hand_r;
       if (hand) for (int c = 0; c < hand->child_count; c++) if (hand->children[c] != mu) sw = hand->children[c];
       if (sw) sw->visible = a->weapon == 0;
       if (mu) mu->visible = a->weapon == 1;
@@ -1779,6 +1807,14 @@ static t3_vec3 bone_at(t3_object *inst, const char *name, t3_vec3 fallback) {
   t3_object_update_matrix_world(b, false);
   return t3_object_get_world_position(b);
 }
+/* a joint below the chest as drawn this tick, the chest brought up to date first: only its own chain (top down), each
+ * matrix the same that t3_object_get_world_position's walk from the root computes */
+static t3_vec3 bone_below(const rig *r, int k, t3_object *b, t3_vec3 fallback) {
+  if (!b) return fallback;
+  if (!r->b_npath[k]) return t3_object_get_world_position(b);
+  for (int j = r->b_npath[k] - 1; j >= 0; j--) t3_object_update_world_matrix(r->b_path[k][j], false, false);
+  return t3_mat4_get_position(&b->matrix_world);
+}
 bool view_subject(int i, t3_vec3 out[5], float *yaw) {
   if (i < 0 || i >= MAXA || !S.a[i].used) return false;
   const actor *a = &S.a[i];
@@ -1786,13 +1822,22 @@ bool view_subject(int i, t3_vec3 out[5], float *yaw) {
   t3_vec3 p = a->mv.position;
   t3_vec3 head = { p.x, p.y + h * 0.92f, p.z }, chest = { p.x, p.y + h * 0.72f, p.z };
   t3_object *inst = RIG[i].made ? RIG[i].inst : NULL;
-  out[0] = bone_at(inst, "Head", head);
+  /* each joint where this tick's pose puts it (a walk from the root: none of last frame's matrices) */
+  if (!inst || view_bones_old()) {
+    out[0] = bone_at(inst, "Head", head);
+    out[1] = bone_at(inst, "Chest", chest);
+    out[3] = bone_at(inst, "HandL", chest);
+    out[4] = bone_at(inst, "HandR", chest);
+  } else {
+    const rig *r = &RIG[i];
+    out[1] = r->b_chest ? t3_object_get_world_position(r->b_chest) : chest;
+    out[0] = bone_below(r, 0, r->b_head, head);
+    out[3] = bone_below(r, 1, r->b_hand_l, chest);
+    out[4] = bone_below(r, 2, r->b_hand_r, chest);
+  }
   out[0].y += 0.07f * GEN_SCALE[a->kind]; /* the eyes, over the head joint */
   out[0].x += cw_sin(a->yaw) * 0.08f * GEN_SCALE[a->kind], out[0].z += cw_cos(a->yaw) * 0.08f * GEN_SCALE[a->kind];
-  out[1] = bone_at(inst, "Chest", chest);
   out[2] = p;
-  out[3] = bone_at(inst, "HandL", chest);
-  out[4] = bone_at(inst, "HandR", chest);
   *yaw = a->yaw;
   return true;
 }

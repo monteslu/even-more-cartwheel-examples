@@ -40,7 +40,7 @@ static const char *const CAST_ID[C_N] = { "wanderer", "guide", "thorn", "tide", 
 #define SUBJ_P2 C_N
 #define SUBJ_FOES (C_N + 1)
 
-typedef struct npc { cw_node node; t3_object *obj; cw_face *face; float x, y, z, yaw; int cast; bool shown; } npc;
+typedef struct npc { cw_node node; t3_object *obj, *head; cw_face *face; float x, y, z, yaw; int cast; bool shown; } npc; /* head: its Head bone */
 #define MAXNPC 12
 
 static struct {
@@ -110,6 +110,7 @@ static void npc_add(cw_node root, const char *model, int cast, float x, float z,
   cw_node3d_set_object(n->node, o);
   t3_release(o);
   n->obj = o;
+  n->head = o ? t3_object_get_by_name(o, "Head") : NULL;
   cw_node anim = cw_node_new("AnimationPlayer", "Anim");
   cw_node_add_child(n->node, anim);
   for (int k = 0; k < g->gltf->animation_count; k++) {
@@ -370,8 +371,10 @@ static void subjects(void) {
     } else if (ni >= 0) {
       npc *n = &T.npc[ni];
       t3_vec3 head = { n->x, n->y + 1.62f, n->z };
-      t3_object *hb = n->obj ? t3_object_get_by_name(n->obj, "Head") : NULL;
-      if (hb) { t3_object_update_matrix_world(hb, false); head = t3_object_get_world_position(hb); head.y += 0.07f; }
+      bool old = view_bones_old();
+      t3_object *hb = old ? (n->obj ? t3_object_get_by_name(n->obj, "Head") : NULL) : n->head;
+      if (hb && old) t3_object_update_matrix_world(hb, false); /* (as before: its subtree too) */
+      if (hb) { head = t3_object_get_world_position(hb); head.y += 0.07f; }
       s = (cw_dir_subject){ .eye = { head.x + cw_sin(n->yaw) * 0.08f, head.y, head.z + cw_cos(n->yaw) * 0.08f }, .chest = { n->x, n->y + 1.3f, n->z },
                             .feet = { n->x, n->y, n->z }, .face = { cw_sin(n->yaw), 0, cw_cos(n->yaw) }, .radius = 0.25f, .head_radius = 0.14f, .visible = n->shown };
     } else { cw_director_set_subject(T.dir, c, NULL); continue; }

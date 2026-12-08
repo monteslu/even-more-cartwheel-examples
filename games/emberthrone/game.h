@@ -280,6 +280,7 @@ void view_reset(void);
 extern bool g_hide_hud;
 t3_object *view_inst(int actor);                          /* the actor's model now (NULL: no rig) */
 bool view_subject(int actor, t3_vec3 out[5], float *yaw); /* eyes, chest, feet, left and right hand (world) */
+bool view_bones_old(void); /* ADV_PROBE_BONES_OLD=1: the bones found by name and walked as before (a perf probe, view.c) */
 typedef struct view_stats { int rigs, drawn, feet; float foot_err, hair_lag, hair_clip; } view_stats; /* hair: the lead player's largest tip lag and deepest point in the body (mm) */
 view_stats view_get_stats(void);
 

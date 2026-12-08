@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.78.13
+
+- **Every game on cartwheel-engine 0.117.5** (program tables generated again, unchanged; Tint accepts every WebGPU
+  program). The engine's release carts now compute what its dev carts and native builds compute: the ThinLTO link of
+  a release cart had turned the loop vectorizer back on, which miscompiled some loops. Two games' pictures change
+  where that reached them, each now the same to the bit as a dev cart of the same commit: **Skate** (its generated
+  textures: 61 pixels at frame 1200, its texture hash now 534662009 as in a dev cart, where 0.78.12's release cart had
+  317137375) and **Jewels** (one pixel by 1/255 at frame 1200 on GL). Every other game's frame 1200 is the same to the
+  bit as 0.78.12's release cart on GL and WebGPU, and Erosion's compared frames and title walks too.
+- **Ember Throne does less on the main thread with the same picture**: the bones read every tick (each figure's head,
+  chest and hands for the director, the weapon in the hand, the keepers' heads) are found once when a figure is made
+  instead of searched for by name through the whole figure each tick, and each is brought up to date along its own
+  chain from the chest, not with every bone below it. The positions are the ones the old walk from the root gave:
+  frame 1200, the wood and the meadow over a moving camera, and the Thornwarden's scene through the director's shots
+  are the same to the bit as 0.78.12's code on GL and WebGPU. Main-thread time a frame on the faster test GPU at its
+  peak clocks, one cart with the old lookups switched back on against the new, interleaved: GL start 8.03 to
+  7.96 ms, WebGPU start 11.52 to 11.48 (the meadow's runs too disturbed by other work on the test machine to read).
+  GPU time p95 the same on both test GPUs at their peak clocks (faster GL wood 3.92 to 3.93 ms, WebGPU wood 3.72 to
+  3.72; slower GL wood 11.88 to 11.89, WebGPU wood 10.45 to 10.46).
+- **Erosion**: the same frames and the same GPU time (the bot's lap of Ember Slot, two rounds at peak clocks: p95 on
+  the faster test GPU GL 3.36 to 3.35 ms, WebGPU 3.18 to 3.17; on the slower GL 9.19 to 9.16, WebGPU 9.79 to 9.63).
+- **Tests**: this release's checks: the program survey of every game on GL and WebGPU (nothing missing), frame 1200
+  of every game against 0.78.12's release carts and against this commit's dev carts on GL and WebGPU (a GL against
+  WebGPU control caught), Ember Throne's wood and meadow over a moving camera against 0.78.12's cart on GL and WebGPU
+  (its moving-camera control caught), its gates (journey, controls, story, story skip, reactive, boss intro), the
+  blade trail on GL and WebGPU and the lock-on framing (their controls caught), the motion check, the steady camera
+  (its controls caught) and the grounding check (its controls caught), cart smoke, cart version, cart art, prompts
+  and the keys guard (their controls caught); Erosion on GL and WebGPU: the flash sweep of the lap and the falls
+  (their strobe controls caught), the steady camera (its shake controls caught), the grounding check (its control
+  caught), the newcomer's lap with no falls, every course's features, colour on a player's load of this build's cart
+  and of 0.78.12's release cart (its control caught), and sound on GL (its controls caught).
+
 ## 0.78.12
 
 - **Every game on cartwheel-engine 0.117.2** (program tables generated again for the engine's changed lighting
