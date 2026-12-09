@@ -93,12 +93,38 @@ static void build_world(void) {
   while (!build_world_step()) {}
 }
 
+/* The park's view takes seconds to build in the bigger parks (its coplanar pass): it builds a step at a time
+ * (view_park_step) under the engine's loading screen, so the window never stands still: in the warm-up's steps for the
+ * park behind the title, in a loading phase (cw_loading_begin) for a park put in play. The sim is on the new park at
+ * once; render() leaves the view alone until it is built. */
+static bool g_park_pending; /* the view of the park the sim is on is still to build */
+static bool g_warmed;       /* the warm-up is over: a park now loads in a loading phase of its own */
+static bool park_view_step(void) {
+  if (!g_park_pending) return true;
+  if (!view_park_step(&G.S.k)) return false;
+  g_park_pending = false;
+  return true;
+}
+static bool park_load_step(void *u) {
+  (void)u;
+  bool fin = park_view_step();
+  cw_loading_set(fin ? 2 : 1, 2, CW_LOAD_MESHES);
+  return fin;
+}
+
 /* the sim on park p (the run's, or the setup's preview) and the view of it */
 static void park_go(int p, int mode, int players) {
   for (int i = 0; i < MAXP; i++) G.S.skin[i] = (int)G.ui.skin[i];
   sim_init(&G.S, p, mode, players);
   memcpy(G.prev, G.S.s, sizeof G.prev);
-  if (G.view_park_id != p) view_park(&G.S.k), G.view_park_id = p;
+  if (G.view_park_id != p) {
+    G.view_park_id = p;
+    if (getenv("SKATE_BAKE")) view_park(&G.S.k); /* (native development: the bake, in render, builds each park at once) */
+    else {
+      if (!g_park_pending && g_warmed) cw_loading_begin(park_load_step, NULL);
+      g_park_pending = true;
+    }
+  }
   if (G.rag_park_id != p) rag_park(&G.S.k), G.rag_park_id = p;
 }
 
@@ -196,6 +222,8 @@ static bool warmup(void *u) {
   (void)u;
   if (!build_world_step()) return false;
   if (G.view_park_id < 0) park_go(PARK_SUNNY, MODE_FREE, 1); /* a park behind the title */
+  if (!park_view_step()) return false;
+  g_warmed = true;
   return true;
 }
 
@@ -452,12 +480,13 @@ static void render(void *u, double alpha) {
   if (G.built) {
     double t0 = wall();
     for (int i = 0; i < MAXP; i++) g_view_goofy[i] = G.ui.goofy[i];
+    bool view = !g_park_pending; /* (a park put in play this frame: its view builds from the next, under the loading screen) */
     if (G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS)) {
-      view_frame(&G.S, G.prev, sc == CW_SHELL_PLAY ? (float)alpha : 1.0f, G.players, sc == CW_SHELL_PLAY ? dt : 0);
+      if (view) view_frame(&G.S, G.prev, sc == CW_SHELL_PLAY ? (float)alpha : 1.0f, G.players, sc == CW_SHELL_PLAY ? dt : 0);
       audio_roll(&G.S, G.players, sc == CW_SHELL_PLAY && G.phase == PH_RUN);
     } else {
-      if (G.in_match) view_frame(&G.S, G.prev, 1.0f, 0, dt);
-      view_title_camera(&G.S.k, G.t);
+      if (G.in_match && view) view_frame(&G.S, G.prev, 1.0f, 0, dt);
+      if (view) view_title_camera(&G.S.k, G.t);
       audio_roll(&G.S, G.players, false);
     }
     G.t_view += (wall() - t0) * 1000;

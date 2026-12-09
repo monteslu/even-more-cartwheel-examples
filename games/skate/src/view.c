@@ -823,7 +823,9 @@ static int bake_settings(cw_lightmap_settings *s) {
   return 0;
 }
 
-void view_park(const park *k) {
+/* the park's view: its meshes, decals, scenery and lightmap (view_park_begin), the coplanar pass over them, its tokens
+ * and its sun (view_park_end) */
+static void view_park_begin(const park *k) {
   if (cw_node_valid(VW.park)) cw_node_free(VW.park);
   if (VW.lm) cw_lightmap_free(VW.lm), VW.lm = NULL;
   VW.park = cw_node_new("Node3D", "Park");
@@ -883,11 +885,12 @@ void view_park(const park *k) {
    * the park (1 mm in it, 2.4 cm a hundred metres out, what the depth buffer cannot tell apart there), and the layers are
    * 5 mm apart in the park and twice that tolerance further out. After the bake is applied: it is of the park as built,
    * and the few millimetres change nothing it holds. */
-  {
-    cop_set_view(0.1f, (t3_vec3){ (k->lo.x + k->hi.x) * 0.5f, 0, (k->lo.z + k->hi.z) * 0.5f }, 0);
-    int left = 0, moved = cop_separate(cw_node3d_object(VW.park), 0.005f, &left);
-    cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
-  }
+  cop_set_view(0.1f, (t3_vec3){ (k->lo.x + k->hi.x) * 0.5f, 0, (k->lo.z + k->hi.z) * 0.5f }, 0);
+}
+#define PARK_COP_EPS 0.005f
+static void view_park_end(const park *k, int moved, int left) {
+  const scenery_mood *md = scenery_mood_of(k->theme);
+  cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
   /* the tokens */
   t3_material *tm = t3_mesh_standard_material_new(0xffc020);
   tm->emissive = lin(1.0f, 0.62f, 0.1f);
@@ -914,6 +917,26 @@ void view_park(const park *k) {
   cw_node_set(VW.sun, "shadow_extent", cw_val_float(fminf(ex, 70)));
   memset(VW.token_seen, 0, sizeof VW.token_seen);
   for (int i = 0; i < MAXP; i++) VW.seat[i].cam_init = false;
+}
+void view_park(const park *k) {
+  view_park_begin(k);
+  int left = 0, moved = cop_separate(cw_node3d_object(VW.park), PARK_COP_EPS, &left);
+  view_park_end(k, moved, left);
+}
+/* the same a stage a call (true: built): the coplanar pass (seconds in the bigger parks) on a background worker while
+ * the loading screen draws; the calls between only ask whether it is done (nothing else touches the tree meanwhile) */
+static cop_task *park_cop;
+bool view_park_step(const park *k) {
+  if (!park_cop) {
+    view_park_begin(k);
+    park_cop = cop_separate_start(cw_node3d_object(VW.park), PARK_COP_EPS, true);
+    return false;
+  }
+  if (!cop_separate_done(park_cop)) return false;
+  int left = 0, moved = cop_separate_finish(park_cop, &left);
+  park_cop = NULL;
+  view_park_end(k, moved, left);
+  return true;
 }
 
 /* the park's bake (native development, SKATE_BAKE=<dir>): the sky's light on the park's own surfaces, its occlusion and

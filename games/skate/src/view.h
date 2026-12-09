@@ -51,6 +51,7 @@ typedef struct skview {
 /* ── view.c ────────────────────────────────────────────────────────────── */
 bool view_init_step(cw_node root, int *done, int *total); /* builds the scene a step at a time (loading screen) */
 void view_park(const park *k);                            /* the park's meshes, its tokens (frees the last park's) */
+bool view_park_step(const park *k); /* the same a stage a call, for a loading screen (true: built) */
 bool view_bake(const char *dir, int park_index);              /* native development: SKATE_BAKE */
 void view_rigs(const int skin[MAXP], int players);        /* each seat's rider and board */
 /* the frame: rigs, boards, flips, cameras, the token rings; views: how many split views */
