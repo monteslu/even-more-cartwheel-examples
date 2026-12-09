@@ -334,6 +334,155 @@ static const char *env_get(const char *name) { return getenv(name); }
 static const char *(*opt_source)(const char *) = env_get;
 void cop_set_options(const char *(*get)(const char *)) { opt_source = get ? get : env_get; }
 
+/* one face as the pair search reads it: its box, its tolerance and its normal side by side (the search reads these
+ * millions of times; the whole face is ten times the size), and the cell of its normal (NB to a side over -1..1) */
+typedef struct cbox { float lo[3], hi[3], tol, n[3]; int tri, nkey; } cbox;
+#define NB 32
+static int pair_cmp(const void *pa, const void *pb) {
+  const cpair *x = pa, *y = pb;
+  return x->a != y->a ? (x->a < y->a ? -1 : 1) : (x->b < y->b ? -1 : x->b > y->b);
+}
+typedef struct nb_e { int key, box; } nb_e;
+static int nb_cmp(const void *pa, const void *pb) {
+  const nb_e *x = pa, *y = pb;
+  return x->key != y->key ? (x->key < y->key ? -1 : 1) : (x->box < y->box ? -1 : x->box > y->box);
+}
+static int nb_cell(float v) { int i = (int)floorf((v + 1.0f) * (NB / 2.0f)); return i < 0 ? 0 : i > NB - 1 ? NB - 1 : i; }
+
+/* the pairs of one cell's faces as the plain search finds them (every face against every later one), the reference:
+ * COPLANAR_PAIRS_OLD=1 searches this way alone, COPLANAR_PAIRS_CHECK=1 both ways and stops on any difference */
+static int find_pairs_cells(const cset *s, const cell_e *E, int ne, const float *lo, float cell, cpair **out) {
+#define CI(x, k) ((int64_t)floorf(((x) - lo[k]) / cell))
+#define KEY(x, y, z) (((uint64_t)(x) << 42) | ((uint64_t)(y) << 21) | (uint64_t)(z))
+  int np = 0, pcap = 0;
+  cpair *P = NULL;
+  for (int s0 = 0; s0 < ne;) {
+    int e = s0 + 1;
+    while (e < ne && E[e].key == E[s0].key) e++;
+    for (int i = s0; i < e; i++)
+      for (int j = i + 1; j < e; j++) {
+        const ctri *a = &s->t[E[i].tri], *b = &s->t[E[j].tri];
+        bool apart = false;
+        float m[3];
+        for (int k = 0; k < 3; k++) {
+          if (a->hi[k] + a->tol + b->tol < b->lo[k] || b->hi[k] + a->tol + b->tol < a->lo[k]) apart = true;
+          m[k] = fmaxf(a->lo[k] - a->tol, b->lo[k] - b->tol);
+        }
+        if (apart) continue;
+        if (KEY(CI(m[0], 0) + 1, CI(m[1], 1) + 1, CI(m[2], 2) + 1) != E[s0].key) continue; /* (the pair once: in its first shared cell) */
+        float w = fights(a, b);
+        if (!(w > 0)) continue;
+        P = grow(P, &pcap, np + 1, sizeof *P);
+        P[np++] = (cpair){ E[i].tri, E[j].tri, w };
+      }
+    s0 = e;
+  }
+#undef CI
+#undef KEY
+  *out = P;
+  return np;
+}
+
+/* the same pairs in the same order, found faster. Two faces fight only when they face the same way or opposite ways
+ * (fights: their normals within SAME_FACING), and in a crowded cell (leaf cards, a kit's parts through each other)
+ * nearly every pair of boxes overlaps while few faces are parallel: so a crowded cell's faces are sorted by the cell
+ * of their normal (a grid over -1..1 with cells wider than two such normals can be apart), and a face is tested
+ * against the faces in the cells round its normal and round its opposite, not against the whole cell. Every
+ * candidate then passes the very tests of the plain search (the boxes apart, the pair's first shared cell, fights),
+ * and the cell's pairs are put in the plain search's order. */
+static int find_pairs_fast(const cset *s, const cell_e *E, int ne, const float *lo, float cell, cpair **out) {
+#define CI(x, k) ((int64_t)floorf(((x) - lo[k]) / cell))
+#define KEY(x, y, z) (((uint64_t)(x) << 42) | ((uint64_t)(y) << 21) | (uint64_t)(z))
+  int np = 0, pcap = 0, bcap = 0, ecap = 0;
+  cpair *P = NULL;
+  cbox *B = NULL;
+  nb_e *N = NULL;
+  for (int s0 = 0; s0 < ne;) {
+    int e = s0 + 1;
+    while (e < ne && E[e].key == E[s0].key) e++;
+    const int cnt = e - s0;
+    if (cnt < 2) { s0 = e; continue; }
+    const uint64_t key = E[s0].key;
+    B = grow(B, &bcap, cnt, sizeof *B);
+    bool unit = true; /* (every normal of unit length: what the normals' grid is sized for) */
+    for (int i = 0; i < cnt; i++) {
+      const ctri *q = &s->t[E[s0 + i].tri];
+      cbox *x = &B[i];
+      memcpy(x->lo, q->lo, sizeof x->lo), memcpy(x->hi, q->hi, sizeof x->hi), memcpy(x->n, q->n, sizeof x->n);
+      x->tol = q->tol, x->tri = E[s0 + i].tri;
+      const float l2 = dot3(q->n, q->n);
+      if (!(l2 > 0.9995f && l2 < 1.0005f)) unit = false;
+    }
+    const int first = np;
+/* (a before b in the cell's list, as the plain search takes them) */
+#define TEST(ia, ib)                                                                                                   \
+  do {                                                                                                                 \
+    const cbox *a = &B[ia], *b = &B[ib];                                                                               \
+    if (a->hi[0] + a->tol + b->tol < b->lo[0] || b->hi[0] + a->tol + b->tol < a->lo[0]) break; /* (the plain search's sums, to the bit) */ \
+    if (a->hi[1] + a->tol + b->tol < b->lo[1] || b->hi[1] + a->tol + b->tol < a->lo[1]) break;                         \
+    if (a->hi[2] + a->tol + b->tol < b->lo[2] || b->hi[2] + a->tol + b->tol < a->lo[2]) break;                         \
+    const float c = dot3(a->n, b->n);                                                                                  \
+    if (!(c > SAME_FACING || c < -SAME_FACING)) break; /* (fights would say no) */                                    \
+    float m[3];                                                                                                        \
+    for (int k = 0; k < 3; k++) m[k] = fmaxf(a->lo[k] - a->tol, b->lo[k] - b->tol);                                    \
+    if (KEY(CI(m[0], 0) + 1, CI(m[1], 1) + 1, CI(m[2], 2) + 1) != key) break;                                          \
+    float w = fights(&s->t[a->tri], &s->t[b->tri]);                                                                    \
+    if (!(w > 0)) break;                                                                                               \
+    P = grow(P, &pcap, np + 1, sizeof *P);                                                                             \
+    P[np++] = (cpair){ a->tri, b->tri, w };                                                                            \
+  } while (0)
+    if (cnt < 96 || !unit) {
+      for (int i = 0; i < cnt; i++)
+        for (int j = i + 1; j < cnt; j++) TEST(i, j);
+    } else {
+      /* two unit normals within SAME_FACING are less than 0.045 apart along every axis (as are one and the other's
+       * opposite): under one cell of the grid (2 / NB = 0.0625), so the other is in a cell next to this one's */
+      N = grow(N, &ecap, cnt, sizeof *N);
+      for (int i = 0; i < cnt; i++) {
+        B[i].nkey = (nb_cell(B[i].n[0]) * NB + nb_cell(B[i].n[1])) * NB + nb_cell(B[i].n[2]);
+        N[i] = (nb_e){ B[i].nkey, i };
+      }
+      qsort(N, (size_t)cnt, sizeof *N, nb_cmp);
+      for (int i = 0; i < cnt; i++) {
+        const cbox *x = &B[i];
+        for (int side = 0; side < 2; side++) {
+          const int c0 = nb_cell(side ? -x->n[0] : x->n[0]), c1 = nb_cell(side ? -x->n[1] : x->n[1]), c2 = nb_cell(side ? -x->n[2] : x->n[2]);
+          /* (a normal near no axis' zero has its opposite's cells far from its own; one that is not, were there such
+           * a unit normal, would be met twice) */
+          if (side && abs(c0 - nb_cell(x->n[0])) < 3 && abs(c1 - nb_cell(x->n[1])) < 3 && abs(c2 - nb_cell(x->n[2])) < 3) {
+            for (int j = i + 1; j < cnt; j++) { /* (never for a unit normal: the whole cell, once) */
+              const int d0 = abs(nb_cell(B[j].n[0]) - nb_cell(x->n[0])), d1 = abs(nb_cell(B[j].n[1]) - nb_cell(x->n[1])), d2 = abs(nb_cell(B[j].n[2]) - nb_cell(x->n[2]));
+              if (d0 <= 1 && d1 <= 1 && d2 <= 1) continue; /* (met on the first side) */
+              TEST(i, j);
+            }
+            continue;
+          }
+          for (int X = c0 > 0 ? c0 - 1 : 0; X <= (c0 < NB - 1 ? c0 + 1 : NB - 1); X++)
+            for (int Y = c1 > 0 ? c1 - 1 : 0; Y <= (c1 < NB - 1 ? c1 + 1 : NB - 1); Y++) {
+              const int k0 = (X * NB + Y) * NB + (c2 > 0 ? c2 - 1 : 0), k1 = (X * NB + Y) * NB + (c2 < NB - 1 ? c2 + 1 : NB - 1);
+              int a0 = 0, a1 = cnt; /* the first entry of key k0 or later */
+              while (a0 < a1) {
+                int mid = (a0 + a1) / 2;
+                if (N[mid].key < k0) a0 = mid + 1;
+                else a1 = mid;
+              }
+              for (int j = a0; j < cnt && N[j].key <= k1; j++)
+                if (N[j].box > i) TEST(i, N[j].box);
+            }
+        }
+      }
+      if (np - first > 1) qsort(P + first, (size_t)(np - first), sizeof *P, pair_cmp);
+    }
+#undef TEST
+    s0 = e;
+  }
+#undef CI
+#undef KEY
+  free(B), free(N);
+  *out = P;
+  return np;
+}
+
 static int find_pairs(const cset *s, cpair **out) {
   *out = NULL;
   if (s->n < 2) return 0;
@@ -382,28 +531,21 @@ static int find_pairs(const cset *s, cpair **out) {
         }
   }
   qsort(E, (size_t)ne, sizeof *E, cell_cmp);
-  int np = 0, pcap = 0;
+  int np;
   cpair *P = NULL;
-  for (int s0 = 0; s0 < ne;) {
-    int e = s0 + 1;
-    while (e < ne && E[e].key == E[s0].key) e++;
-    for (int i = s0; i < e; i++)
-      for (int j = i + 1; j < e; j++) {
-        const ctri *a = &s->t[E[i].tri], *b = &s->t[E[j].tri];
-        bool apart = false;
-        float m[3];
-        for (int k = 0; k < 3; k++) {
-          if (a->hi[k] + a->tol + b->tol < b->lo[k] || b->hi[k] + a->tol + b->tol < a->lo[k]) apart = true;
-          m[k] = fmaxf(a->lo[k] - a->tol, b->lo[k] - b->tol);
-        }
-        if (apart) continue;
-        if (KEY(CI(m[0], 0) + 1, CI(m[1], 1) + 1, CI(m[2], 2) + 1) != E[s0].key) continue; /* (the pair once: in its first shared cell) */
-        float w = fights(a, b);
-        if (!(w > 0)) continue;
-        P = grow(P, &pcap, np + 1, sizeof *P);
-        P[np++] = (cpair){ E[i].tri, E[j].tri, w };
-      }
-    s0 = e;
+  const char *o = opt_source("COPLANAR_PAIRS_OLD"), *chk = opt_source("COPLANAR_PAIRS_CHECK");
+  if (o && atoi(o)) np = find_pairs_cells(s, E, ne, lo, cell, &P); /* (development: the plain search, the reference) */
+  else {
+    np = find_pairs_fast(s, E, ne, lo, cell, &P);
+    if (chk && atoi(chk)) { /* (development: both ways, and the lists must be one) */
+      cpair *Q = NULL;
+      int nq = find_pairs_cells(s, E, ne, lo, cell, &Q);
+      bool same = nq == np;
+      for (int i = 0; i < np && same; i++) same = P[i].a == Q[i].a && P[i].b == Q[i].b && P[i].w == Q[i].w;
+      fprintf(stderr, "coplanar pairs check: %d faces, %d pairs, plain search %d: %s\n", s->n, np, nq, same ? "the same" : "DIFFERENT");
+      if (!same) abort();
+      free(Q);
+    }
   }
 #undef CI
 #undef KEY

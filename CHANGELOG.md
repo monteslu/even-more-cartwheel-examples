@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.78.15
+
+- **Every game on cartwheel-engine 0.117.10** (program tables generated again for its lighting programs; the six
+  tables with clustered-light states, Destructo's, Detexto's, Ember Throne's, Pinball's, Skate's and Towers', gain
+  the shadowless twin of each, which the engine draws with where no clustered light casts a shadow; Tint accepts every
+  WebGPU program). The engine finds a pixel's clustered lights with a mask and a shift, anti-aliases with texel loads,
+  uploads WebGPU's motion-vector atlas once a frame, draws WebGPU's sun disk in the open pass and draws alpha-tested
+  cards after the depth prepass with an equal depth test. The picture: frame 1200 of every game is the same to the
+  bit as 0.78.14's release carts on WebGPU, and on GL but for one Jewels pixel by 1/255 (this build's dev and
+  release carts agree on it) and the night sky behind Ember Throne's title, which on GL comes out one of two ways run
+  to run, 113 pixels apart by 1/255 each (0.005% of the frame): 0.78.14's cart gave both in two runs and so did this
+  one, so the sky is no change. Each dev cart's frame is otherwise the same to the bit as its release cart's on GL
+  and WebGPU. Ember Throne's moving camera over the wood and the meadow is the same to the bit as
+  0.78.14's cart on GL and WebGPU; Erosion's title walks are the same to the bit and its compared frames the same in
+  99.9% of their pixels, none over 16/255.
+- **Ember Throne loads in under half the time.** Laying apart the faces that share a plane (games/common/coplanar.c)
+  searched every pair of faces in each cell of its grid, and the regions' crowded cells made that search about four
+  fifths of the world's build: on a host short of processor time the load ran past the five minutes a program survey
+  waits for it (the survey's Very Low run was the one caught; the preset had no part in it: alone, the old cart loads
+  in 68 s at High, 69 s at Very Low and 68 s at Low). The search now sorts a crowded cell's faces by the way they face
+  and tests a face against those facing its way or the opposite way only. It finds the same pairs in the same order:
+  COPLANAR_PAIRS_CHECK=1 runs both searches on every set of faces and stops on a difference (Ember Throne's 118
+  searches natively and in the cart, every Towers map, Skate's parks and Pinball's tables), and COPLANAR_PAIRS_OLD=1
+  is the old search alone. To the first frames, 0.78.14's release cart against this one: in headless Chromium 86 to
+  100 s against 36 to 37 s on WebGPU and 89 to 98 s against 37 to 46 s on GL; on romdev (GL) 76 to 85 s against 30
+  to 44 s; the native build 41 to 42 s with the old search against 17 to 20 s. The other games that use the
+  separation (Destructo, Detexto, Towers, Skate, Pinball) get the same search.
+- **Ember Throne does less on the main thread with the same picture.** The figures' detail levels were picked for
+  every figure made, every frame, and each pick brings every bone of the figure up to date, about a hundred objects;
+  most figures are hidden (out of range). Only the shown figures are picked now, and a hidden one the tick it is
+  shown again, from the camera and the figure as the frame before would have read them: 389 picks over 240 frames in
+  the wood against 3600, 1363 against 8160 in the meadow, 960 against 6960 in the thornwood, 1054 against 1680 at
+  the spire, and the frames are the same to the bit as with every figure picked every frame on GL and WebGPU
+  (ADV_PROBE_LOD_ALL=1 the old way; debug field view.lod_picks). In the web player this was 0.3 ms of the wood's
+  frame and 0.6 ms where play starts, of 11 to 15 ms; the rest of the frame is the engine's own work.
+- **Ember Throne GPU time** (p95, 0.78.14's cart against this one, interleaved, one round each). On the faster test
+  GPU at its peak clocks, GL: wood 3.92 to 3.60 ms, start 3.30 to 3.17, meadow 3.33 to 3.18, spire 3.33 to 3.09, tide
+  2.78 to 2.67, thorn 2.34 to 2.27, king 2.51 to 2.41, under 2.61 to 2.52, heights 2.28 to 2.22; WebGPU: wood 3.73 to
+  3.36, start 3.21 to 3.11, meadow 3.19 to 3.08, spire 3.22 to 2.95, tide 2.67 to 2.62 (every area under 4.17). On
+  the slower test GPU at a fixed 2600 MHz, GL: wood 12.47 to 11.32, start 10.80 to 10.22, meadow 10.80 to 10.34,
+  spire 10.95 to 10.02, tide 9.16 to 8.67, thorn 7.94 to 7.78. A player's frame there (the web player in headless
+  Chromium, uncapped, the GPU at its own clocks, every processor thread free) is still bound by the main thread: GL
+  wood 12.8 to 12.5 ms mean (p95 16.5 to 17.1), start 12.6 to 12.2 (p95 16.0 to 14.6).
+- **Tests**: new: tests/emberthrone-load.mjs (the cart's load under a bound, both searches the same, and the old
+  search alone against 1.5 times this run's load, which it fails as it must: 74.7 s against 31.4 s) and
+  tests/emberthrone-lod.mjs (the shown-figure picks against every figure every frame: the same frames, fewer picks;
+  its two-frame control differs as it must). This release's checks: the program survey of every game's cart on GL
+  and WebGPU with nothing missing, every preset and every switch between presets, Ember Throne's Very Low run
+  included (Destructo's and Detexto's surveyed over 400 frames: a player's load of either is still on its loading
+  screen at 120); frame 1200 of every game against 0.78.14's release carts and against this commit's dev carts on GL
+  and WebGPU (a GL against WebGPU control caught); the coplanar scan of every Towers map, Ember Throne's world,
+  Skate's parks and Pinball's tables with both searches compared (its controls caught); Ember Throne's wood and
+  meadow over a moving camera against 0.78.14's cart on GL and WebGPU (its moving-camera control caught), its gates
+  (journey, controls, story, story skip, reactive, boss intro), the blade trail on GL and WebGPU and the lock-on
+  framing (their controls caught), the motion check, the steady camera (its controls caught) and the grounding check
+  (its four controls caught); cart smoke, cart art, prompts and the keys guard (their controls caught); Erosion on GL
+  and WebGPU: the flash sweep of the lap and the falls (their strobe controls caught), the steady camera (its shake
+  controls caught), the grounding check (its control caught), the newcomer's lap with no falls, every course's
+  features, colour on a player's load of this build's cart and of 0.78.14's release cart (its control caught), and
+  sound on GL (its controls caught).
+
 ## 0.78.14
 
 - **Every game on cartwheel-engine 0.117.8** (program tables generated again, unchanged; Tint accepts every WebGPU

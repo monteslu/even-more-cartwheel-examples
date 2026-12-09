@@ -317,6 +317,7 @@ static void init(void *u) {
   cw_debug_u32("game.hash", &G.hash);
   cw_debug_i32("world.hash", &G.world_hash);
   cw_debug_i32("view.rigs", &G.rigs);
+  { extern int view_lod_picks; cw_debug_i32("view.lod_picks", &view_lod_picks); } /* the figures' detail picks since the start (view_lod) */
   cw_debug_i32("view.feet", &G.feet);
   cw_debug_f32("view.hair_lag", &G.hair_lag);   /* the lead player's hair: its tips' largest lag behind the head (mm) */
   cw_debug_f32("view.hair_clip", &G.hair_clip); /* and its deepest point in the skull, jaw, neck or shoulders (mm; below 0: clear) */

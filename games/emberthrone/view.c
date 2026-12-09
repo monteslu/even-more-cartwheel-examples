@@ -1361,6 +1361,29 @@ static void trail_place(void) {
   }
 }
 
+/* The figures' detail levels (the engine's pick for each mesh by its size on screen, cw_gltf_instance_auto_lod) are
+ * picked once a frame after the scene is drawn (view_lod: the app draws over it), for the next frame's picture. The
+ * pick brings every bone of the figure up to date first, about a hundred objects, and most figures are hidden (out
+ * of range, not yet met): only the shown ones are picked each frame, and a hidden one the tick it is shown again,
+ * from the camera and the figure as the last frame's pick would have read them (nothing has written either since:
+ * the nodes write their objects after the tick), so it shows at the level it would have had.
+ * ADV_PROBE_LOD_ALL=1 (a perf probe and a control): every made figure every frame, as before. */
+static cw_node LOD_CAM;
+static int LOD_HEIGHT;
+int view_lod_picks; /* view.lod_picks: the figures picked since the start (tests/emberthrone-lod.mjs) */
+static bool lod_all(void) {
+  static int all = -1;
+  if (all < 0 && cw_frame_index() > 0) all = cw_test_env("ADV_PROBE_LOD_ALL") != NULL; /* (a cart host delivers the env request by then) */
+  return all != 0;
+}
+static void lod_shown(const rig *r) {
+  if (lod_all() || !r->inst || !LOD_CAM.id || !cw_node_valid(LOD_CAM) || !cw_node_valid(r->root)) return;
+  const t3_object *o = cw_node3d_object(r->root);
+  const t3_camera *c = cw_camera3d_t3(LOD_CAM);
+  if (!o || o->visible || !c) return; /* (shown already: the frame's pick has it) */
+  cw_gltf_instance_auto_lod(r->inst, c, (float)LOD_HEIGHT, 1.5f);
+  view_lod_picks++;
+}
 void view_fixed(void) {
   static bool mrec_cmd;
   if (!mrec_cmd) {
@@ -1388,11 +1411,13 @@ void view_fixed(void) {
       continue;
     }
     const int want = i == 0 && HAIR_WEAR >= 0 ? HAIR_WEAR : a->kind; /* (a test's figure: "hair wear") */
+    bool made_now = false;
     if (!r->made || r->kind != want || r->role != a->role || (a->kind >= K_RAIDER && a->kind <= K_LANCER && r->region != a->region)) {
       if (r->made && cw_node_valid(r->root)) cw_node_free(r->root);
       if (r->made && r->trail.id && cw_node_valid(r->trail)) cw_node_free(r->trail);
       rig_make(i, want);
       if (!r->made) continue;
+      made_now = true;
     }
     VST.rigs++;
     static int nochars = -1;
@@ -1402,6 +1427,7 @@ void view_fixed(void) {
     /* a lurker waiting in a pool: only its head and shoulders above the water, still (it cannot be locked or struck
      * until it rises: the rules say so; the player sees what waits there) */
     const float sunk = 1.35f * GEN_SCALE[a->kind];
+    if (near && !made_now) lod_shown(r); /* (before the node shows it: view_lod) */
     cw_node_set(r->root, "visible", cw_val_bool(near));
     { /* the cape only while it is seen, hung again after a jump (a respawn, a teleport) */
       t3_vec3 p = a->mv.position;
@@ -1674,8 +1700,17 @@ void view_camera(cw_node cam, float alpha, float aspect) {
 void view_lod(cw_node cam, int height) {
   const t3_camera *c = cw_camera3d_t3(cam);
   if (!c) return;
-  for (int i = 0; i < MAXA; i++)
-    if (RIG[i].made && RIG[i].inst) cw_gltf_instance_auto_lod(RIG[i].inst, c, (float)height, 1.5f);
+  LOD_CAM = cam, LOD_HEIGHT = height;
+  const bool all = lod_all();
+  for (int i = 0; i < MAXA; i++) {
+    if (!RIG[i].made || !RIG[i].inst) continue;
+    if (!all && cw_node_valid(RIG[i].root)) { /* a hidden figure draws nothing: its levels wait until it is shown (lod_shown) */
+      const t3_object *o = cw_node3d_object(RIG[i].root);
+      if (o && !o->visible) continue;
+    }
+    cw_gltf_instance_auto_lod(RIG[i].inst, c, (float)height, 1.5f);
+    view_lod_picks++;
+  }
 }
 bool view_screen(t3_vec3 w, float *u, float *v) {
   t3_vec3 f = CAM_F, up = { 0, 1, 0 };
