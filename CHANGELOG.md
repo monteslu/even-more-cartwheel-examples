@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.78.20
+
+- **Destructo and Detexto start without a long first frame**: the view's start (each block material with its painted
+  textures) is a warm-up step a frame instead of 0.3 to 0.47 s inside the init's frame. Worst loading frames through
+  romdev 253 to 209 ms and 259 to 175 ms (what is left is the engine's program compiles).
+- **Erosion's canyon build starts in four steps** (the assets, the textures, the sand noise, the rest) instead of one
+  of 0.7 s. Worst loading frame 713 to 238 ms.
+- Frame 1200 of all three the same to the bit as 0.78.16's release carts on GL and WebGPU.
+
 ## 0.78.19
 
 - **Skate never looks locked up while loading or changing parks.** The park's coplanar pass runs on a background worker
