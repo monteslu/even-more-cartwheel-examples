@@ -307,7 +307,8 @@ static t3_quat qaxis(float x, float y, float z, float a) { return t3_quat_from_a
 
 static void world_dim(t3_object *o, void *u); /* the world round the structure, dimmed (below) */
 
-void view_init(cw_node root) {
+static cw_node vi_world; /* (the blocks' node, between the steps) */
+static void view_init_head(cw_node root) {
   memset(&V, 0, sizeof V);
   V.root = root;
   V.built_level = -1;
@@ -317,7 +318,12 @@ void view_init(cw_node root) {
   V.post = cw_node_get(root, "Main/Post");
   cw_node world = cw_node_new("Node3D", "Blocks");
   cw_node_add_child(root, world);
-  for (int m = 0; m < M_COUNT; m++) {
+  vi_world = world;
+}
+/* a material's blocks (their textures painted: the bulk of the view's start) */
+static void view_init_mat(int m) {
+  cw_node world = vi_world;
+  {
     t3_material *mt;
     t3_geometry *geo;
     if (m == M_TARGET) {
@@ -329,7 +335,7 @@ void view_init(cw_node root) {
     }
     static const float rough[M_COUNT] = { 0.78f, 0.88f, 0.06f, 0.42f, 0 };
     static const float metal[M_COUNT] = { 0, 0, 0, 0.55f, 0 };
-    if (m == M_TARGET) { V.nvar[m] = 1, V.blk[m][0] = imesh(world, MATS[m].name, geo, mt, MAXBLK, true); continue; }
+    if (m == M_TARGET) { V.nvar[m] = 1, V.blk[m][0] = imesh(world, MATS[m].name, geo, mt, MAXBLK, true); return; }
     V.nvar[m] = m == M_STONE ? 4 : m == M_GLASS ? 1 : 2;
     for (int vi = 0; vi < V.nvar[m]; vi++) {
       t3_material *vm = std_mat(1, 1, 1, rough[m], metal[m]);
@@ -348,6 +354,10 @@ void view_init(cw_node root) {
       V.blk[m][vi] = imesh(world, MATS[m].name, t3_box_geometry_new(1, 1, 1, 1, 1, 1), vm, MAXBLK, m != M_GLASS);
     }
   }
+}
+/* the rest: the roofs, the curtain glass, the water, the trees, the targets' marks, the shot */
+static void view_init_rest(cw_node root) {
+  cw_node world = vi_world;
   {
     t3_material *rm = std_mat(1, 1, 1, 0.66f, 0); /* glazed tile and slate: the sky shows in them (they went black in flight) */
     t3_texture *tx = roof_texture();
@@ -411,6 +421,20 @@ void view_init(cw_node root) {
   t3_retain(V.shot_mat);
   V.shot = piece(root, "Shot", t3_sphere_geometry_new(1, 24, 16), V.shot_mat, true);
   cw_node3d_set_position(V.shot, (t3_vec3){ 0, -50, 0 });
+}
+void view_init(cw_node root) {
+  view_init_head(root);
+  for (int m = 0; m < M_COUNT; m++) view_init_mat(m);
+  view_init_rest(root);
+}
+/* the same a step a call (true: done): the start, each material, the rest */
+bool view_init_step(cw_node root) {
+  static int s;
+  int k = s++;
+  if (k == 0) view_init_head(root);
+  else if (k <= M_COUNT) view_init_mat(k - 1);
+  else view_init_rest(root), s = 0;
+  return k > M_COUNT;
 }
 
 static void build_launcher(const game *g) {

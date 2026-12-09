@@ -459,11 +459,15 @@ static bool warmup(void *u) {
   (void)u;
   if (G.built) return true;
   static bool scene;
-  if (!scene) {
-    scene = true;
+  if (!scene) { /* the view a step a call (each material's textures painted in its own) */
     cw_node root = cw_tree_root(cw_scene_app_tree());
     G.camera = cw_node_get(root, "Main/Camera");
-    view_init(root);
+    static int vs;
+    if (!view_init_step(root)) {
+      cw_loading_set(++vs, 20, CW_LOAD_TEXTURES);
+      return false;
+    }
+    scene = true;
     fx_init(root);
     ascii_init(cw_scene_app_tree());
     dither_init(cw_scene_app_tree());
