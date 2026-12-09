@@ -431,12 +431,16 @@ static bool warmup(void *u) {
   (void)u;
   if (G.built) return true;
   static bool scene;
-  if (!scene) {
-    scene = true;
+  if (!scene) { /* the view a step a call (each material's textures painted in its own) */
     cw_node root = cw_tree_root(cw_scene_app_tree());
     G.camera = cw_node_get(root, "Main/Camera");
-    view_init(root);
+    static int vs;
+    if (!view_init_step(root)) {
+      cw_loading_set(++vs, 20, CW_LOAD_TEXTURES);
+      return false;
+    }
     fx_init(root);
+    scene = true;
   }
   if (!G.have_game) { /* a structure behind the title: built on the job while the engine's loading screen shows its bar */
     G.players = 1;

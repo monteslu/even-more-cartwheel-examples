@@ -5,6 +5,7 @@
 #include "game.h"
 
 void view_init(cw_node root);
+bool view_init_step(cw_node root); /* the same a step a call (true: done) */
 void view_level(const game *g);                 /* (re)build the scenery for g's level */
 /* the same a step at a time: start at 0, call with each answer until -1 */
 int view_level_step(const game *g, int step);
