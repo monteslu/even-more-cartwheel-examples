@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.78.18
+
+- **Towers never looks locked up while loading or changing maps.** A map's view is built a stage a frame under the
+  loading screen; the terrain's cut, the props' coplanar passes and the map's coplanar pass run on background workers;
+  the lightmap and the coplanar pass happen inside the load instead of in the first frames of play (about 3 s there),
+  and a map chosen in play (the map pick, the next map) loads under the loading screen. Worst loading frame through
+  romdev 2.3 s to 0.35 s.
+- **Pinball loads without a frame of seconds.** Each table's playfield art is painted once (it was painted nine times)
+  on background workers, and each table's coplanar pass runs on one. Worst loading frame 1.8 s to 0.34 s, the load
+  6.4 s to 2.8 s.
+- coplanar: cop_separate_start / cop_separate_done / cop_separate_finish, the same pass on a background worker.
+- Frame 1200 of both games the same to the bit as 0.78.16's release carts on GL and WebGPU.
+
 ## 0.78.17
 
 - **Lanternfall never looks locked up while loading.** Its init painted every texture and made every sound in one call,
