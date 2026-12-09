@@ -45,6 +45,8 @@ static cw_terrain *W_terrain;
 static cw_world3d W_phys;
 static cw_node W_root, W_env, W_sun, W_sky, W_post;
 static cw_node W_region_node[RG_COUNT];
+static bool W_still; /* the regions' world matrices kept here (world_still) */
+static void cmd_still(int argc, const char **argv, cw_reply *r);
 static uint32_t W_hash;
 
 cw_world3d world_phys(void) { return W_phys; }
@@ -1671,6 +1673,7 @@ void world_build(cw_tree *tree) {
   foliage_maps();
   { static bool reg; if (!reg) cw_debug_command("moss", "moss: points deep in the meadow's moss and grass (tests/emberthrone-moss.mjs)", cmd_moss), reg = !reg; }
   { static bool reg; if (!reg) cw_debug_command("water", "water: the marsh water as last drawn (surfaces, flat normal maps)", cmd_water), reg = true; }
+  { static bool reg; if (!reg) cw_debug_command("still", "still | still keep <0|1> | still obj <i> <0|1> | still raw <i>: the regions' kept world matrices (tests/emberthrone-still.mjs)", cmd_still), reg = true; }
   { static bool reg; if (!reg) cw_debug_command("stones", "stones: how the scattered stones' bodies fit their rock (tests/emberthrone-stones.mjs)", cmd_stones), reg = true; }
   /* the merged buildings: one mesh per region and material */
   for (int r = 0; r < RG_COUNT; r++)
@@ -1802,6 +1805,74 @@ void world_build(cw_tree *tree) {
   if (getenv("ADV_PROBE_FORWARD")) cw_node_set(cw_node_get(W_root, "World/Lighting"), "mode", cw_val_enum("FORWARD"));
   cw_info("emberthrone: probe land %.2f terrain %.2f ground %.2f", land(160, 281, NULL, NULL), world_height(160, 281), world_ground(160, 281, 100));
   cw_info("emberthrone: world built: %d boxes, %d props, %d objects, %d foes, %d route points, hash %08x", nbox, nprop, g_nobj, g_nfoe, g_nroute, W_hash);
+}
+
+/* The eight region nodes hold what stands still: the merged buildings, the kit's pieces, the props, the tree tiles,
+ * the cliffs' rocks, the lamps and the flames, 2,663 objects. Their world matrices are kept here
+ * (cw_render3d_set_world_static: setting it brings each subtree up to date once), so the engine's once-a-view update of
+ * the scene's world matrices leaves them alone. What does move in a region moves through its node, and a node that
+ * moves brings its own matrices up to date: a gate lifted, a door swung, a chest's lid, a lever's arm
+ * (world_obj_state). The crowns sway and the far trees follow the land through their instance matrices, which no
+ * world matrix holds; paging and the detail levels only show and hide. Nothing in a region is moved through three.c
+ * directly after the world is built (the coplanar search's write of every node into its object, when a figure's model
+ * is laid apart, brings what it moves up to date: games/common/coplanar.c). ADV_PROBE_WORLD_ENGINE=1 (a perf probe
+ * and a control): the engine's update walks the regions again, as before. */
+void world_still(bool on) {
+  W_still = on;
+  for (int r = 0; r < RG_COUNT; r++)
+    if (W_region_node[r].id && cw_node_valid(W_region_node[r])) cw_render3d_set_world_static(W_region_node[r], on);
+}
+/* still | still keep <0|1> | still obj <i> <0|1> | still raw <i> (tests/emberthrone-still.mjs): the regions' objects, and how many kept a
+ * world matrix other than the one a whole update gives now (each brought up to date by the count: 0 while what moves
+ * moves through its node); keep: the regions kept by the game or walked by the engine from now on; obj: an object's state shown as done or not (a gate lifted, a door swung, a lid, a lever's
+ * arm); raw, the check's control: the first part of an object's model lifted 1.5 m through three.c with no update, as
+ * nothing in the game does */
+static int still_snap(const t3_object *o, t3_mat4 *out, int n, int cap) {
+  if (n < cap) out[n] = o->matrix_world;
+  n++;
+  for (int i = 0; i < o->child_count; i++) n = still_snap(o->children[i], out, n, cap);
+  return n;
+}
+static char still_said[256]; /* the first stale objects (name<its parent's name>) */
+static int still_diff(const t3_object *o, const t3_mat4 *was, int *n, int cap) {
+  int bad = *n < cap && memcmp(&was[*n], &o->matrix_world, sizeof(t3_mat4)) != 0;
+  if (bad && strlen(still_said) < 180) {
+    size_t l = strlen(still_said);
+    snprintf(still_said + l, sizeof still_said - l, "%s%s<%s>", l ? " " : "", o->name ? o->name : "?", o->parent && o->parent->name ? o->parent->name : "?");
+  }
+  (*n)++;
+  for (int i = 0; i < o->child_count; i++) bad += still_diff(o->children[i], was, n, cap);
+  return bad;
+}
+static void cmd_still(int argc, const char **argv, cw_reply *r) {
+  if (argc >= 3 && (!strcmp(argv[1], "obj") || !strcmp(argv[1], "raw"))) {
+    int i = atoi(argv[2]);
+    if (i < 0 || i >= g_nobj) { cw_reply_error(r, "still: no such object"); return; }
+    if (argv[1][0] == 'o') world_obj_state(i, argc > 3 && atoi(argv[3]));
+    else {
+      t3_object *o = cw_node3d_object(OBJ_NODE[i]);
+      if (!o || !o->child_count) { cw_reply_error(r, "still raw: the object has no part"); return; }
+      o->children[0]->position.y += 1.5f;
+    }
+    cw_reply_printf(r, "{\"obj\":%d,\"kind\":%d,\"region\":%d,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"yaw\":%.3f}", i, g_obj[i].kind, g_obj[i].region, g_obj[i].x, g_obj[i].y, g_obj[i].z, g_obj[i].yaw);
+    return;
+  }
+  if (argc >= 3 && !strcmp(argv[1], "keep")) world_still(atoi(argv[2]) != 0); /* (a profile's two arms in one run) */
+  int total = 0, stale = 0;
+  still_said[0] = 0;
+  for (int rg = 0; rg < RG_COUNT; rg++) {
+    t3_object *o = cw_node3d_object(W_region_node[rg]);
+    if (!o) continue;
+    int n = still_snap(o, NULL, 0, 0), k = 0;
+    t3_mat4 *was = malloc(sizeof *was * (size_t)n);
+    still_snap(o, was, 0, n);
+    if (o->parent) t3_object_update_world_matrix(o->parent, true, false);
+    t3_object_update_matrix_world(o, true);
+    stale += still_diff(o, was, &k, n);
+    free(was);
+    total += n;
+  }
+  cw_reply_printf(r, "{\"kept\":%d,\"regions\":%d,\"objects\":%d,\"stale\":%d,\"objs\":%d,\"which\":\"%s\"}", W_still ? 1 : 0, RG_COUNT, total, stale, g_nobj, still_said);
 }
 
 /* ── paging: the player's region and its neighbours are live ───────── */

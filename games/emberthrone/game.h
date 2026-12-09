@@ -82,6 +82,7 @@ typedef struct wprop { float x, y, z, r; const char *what; int region; } wprop;
 int world_props(const wprop **out);
 int world_ground_check(float *worst);
 int world_tree_check(float *worst);
+void world_still(bool on); /* the regions' world matrices kept by the game (on) or by the engine's update */
 void world_wind(float t);
 void world_flora_lod(float x, float z);
 struct cw_terrain *world_terrain(void);

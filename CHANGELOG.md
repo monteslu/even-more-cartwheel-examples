@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.78.16
+
+- **Every game on cartwheel-engine 0.120.0** (program tables generated again, unchanged byte for byte; each clustered-light
+  state still has its shadowless twin; Tint accepts every WebGPU program). The engine draws the terrain's layers from
+  BC7 blocks where the device samples BC7 in hardware, culls ahead and lets the game keep the world matrices of any
+  still subtree. The picture: frame 1200 of every game is the same to the bit as 0.78.15's release carts on WebGPU, and
+  on GL but for the night sky behind Ember Throne's title (113 to 120 pixels by 1/255) and one Jewels pixel by 1/255,
+  both of which come out either way run to run (the same cart twice differs there, 0.78.15's included); each dev
+  cart's frame is the same as its release cart's but for the same two. Erosion's compared frames and title walks are
+  the same to the bit.
+- **Ember Throne's ground in BC7.** Only Ember Throne draws a terrain. With CW_TEST_TERRAIN_BC=0 (the layers as RGBA8)
+  this build's cart is the same to the bit as 0.78.15's over a moving camera in all nine areas on GL and WebGPU, and at
+  frame 1200; the difference is the block compression alone. Against RGBA8 over the same moving camera (GL, six
+  frames an area): the wood PSNR 58.5 to 59.2 dB (7.4 to 8.7% of pixels touched, 0.4 to 0.5% by more than 2/255),
+  the start and the meadow 54.0 to 55.1 dB (1.3 to 1.8% over 2/255), the heights 56.3 to 64.8, under the mountain 52.9
+  to 53.7, the spire 47.5 to 50.2, the thornwood 45.0 to 59.1, the tide 44.6 to 47.2 and the throne room 45.5 to
+  47.6 dB (up to 10.8% of pixels over 2/255 and 0.16% over 10/255 where the paving fills the frame); a single pixel
+  differs by up to 203/255 on an edge. In the web player, where BC7 is drawn on GL and WebGPU, frame 900 where play
+  starts: 55.5 dB, 13.2% of pixels touched, 1.2% over 2/255, none over 36/255. At full size the cobbles and paths look
+  the same: the blocks shift a stone's shading by a step or two.
+- **Ember Throne keeps its still world's matrices.** The eight region nodes (the merged buildings, the kit's pieces,
+  the props, the tree tiles, the cliffs' rocks, the lamps and the flames: 2,663 objects) are kept world-static
+  (cw_render3d_set_world_static), so the engine's once-a-view update of the scene's world matrices leaves them alone;
+  a gate, a door, a chest's lid and a lever's arm move through their nodes, which bring themselves up to date. The
+  search for faces sharing a plane, which writes every node into its object when a figure's model is laid apart,
+  now brings what it moves up to date as the engine's node write does (a chest's lid opened in that tick kept an old
+  matrix: caught by the new check). tests/emberthrone-still.mjs: over a moving camera in all nine areas and with every
+  door, gate, chest, lever, cracked wall and pickup shown shut and open, the frames are the same to the bit as the
+  engine's whole update (ADV_PROBE_WORLD_ENGINE=1) on GL and WebGPU, and no kept matrix differs from what a whole
+  update gives; its controls (a part lifted through three.c with no update, two frames of one run) fail as they must.
+  In the wood the engine's world update fell from 0.27 to 0.04 ms a frame and three.c's matrix updates from 0.44 to
+  0.17 ms (the web player's main thread, sampled over 480 frames).
+- **Timing.** The bar is 8.33 ms p95 on the slower test GPU at full clocks and 4.17 ms on the faster at its peak.
+  The web player in headless Chromium on the slower GPU at a player's clocks (one run each, 0.78.15's cart against
+  this one, wall p95 / frame CPU p95 in ms, the GPU's median clock over the measured frames): GL wood 13.13 / 12.50 to
+  14.53 / 13.78 (2587, 2490 MHz), start 15.17 / 14.67 to 13.48 / 12.58 (2557, 2488), meadow 13.38 / 12.91 to 12.37 /
+  11.95 (2558, 2484), spire 9.88 / 9.42 to 9.98 / 9.42 (2519, 2487), tide 11.71 / 11.15 to 10.06 / 9.63 (2517, 2580),
+  thornwood 8.14 / 7.70 to 8.28 / 7.61 (2393, 2401), throne room 8.31 / 7.70 to 8.00 / 7.30 (2408, 2343), under the
+  mountain 8.69 / 8.29 to 8.08 / 7.44 (2502, 2446), heights 8.25 / 7.80 to 8.02 / 7.59 (2474, 2447); WebGPU wood 14.27
+  / 12.65 to 11.09 / 9.77 (GPU 9.31 to 8.30; 2439, 2446), start 14.33 / 13.57 to 12.15 / 11.33 (2600, 2578), meadow
+  14.12 / 13.13 to 11.95 / 11.20 (2600, 2552), spire 11.10 / 10.02 to 8.78 / 7.73 (2517, 2454), tide 10.89 / 10.12 to
+  10.11 / 9.38 (2563, 2548), thornwood 9.25 / 8.53 to 8.13 / 7.43 (2560, 2444), throne room 8.97 / 8.20 to 7.79 / 6.93
+  (2482, 2453), under the mountain 9.12 / 8.17 to 8.12 / 7.03 (2508, 2421), heights 8.87 / 8.29 to 7.81 / 7.12 (2557,
+  2433); Erosion GL 23.62 / 4.28 to 19.41 / 4.92, WebGPU 11.29 / 5.48 to 11.39 / 4.85 (2600 MHz). The thornwood, the
+  throne room, under the mountain and the heights meet the bar on both APIs (GL thornwood within 0.05 ms); the wood,
+  the start, the meadow, the tide, the spire and Erosion do not: the frame there is the main thread's. GPU time on
+  the slower GPU at a fixed 2600 MHz (p95), GL: wood 10.54 to 10.43, start 9.35 to 9.25, meadow 9.37 to 9.30, spire
+  9.38 to 9.65, tide 8.44 to 8.25, thornwood 7.27 to 7.26, throne room 7.63 to 7.50, under 7.58 to 7.51, heights 6.83
+  to 6.72; WebGPU: wood 9.51 to 9.57, start 9.35 to 9.17, meadow 9.05 to 9.21, spire 8.75 to 8.90, tide 8.09 to 8.11,
+  thornwood 7.77 to 7.73, throne room 7.83 to 7.84, under 7.98 to 8.11, heights 6.86 to 6.85; Erosion GL 9.13 to 9.22,
+  WebGPU 9.56 to 9.50. On the faster GPU at its peak (2270 to 2300 MHz), GL: wood 3.61 to 3.58, start 3.18 to 3.10,
+  meadow 3.18 to 3.12, spire 3.10 to 3.04, tide 2.69 to 2.62, thornwood 2.27 to 2.20, throne room 2.43 to 2.35, under
+  2.53 to 2.48, heights 2.23 to 2.20; WebGPU: wood 3.36 to 3.35, start 3.11 to 3.10, meadow 3.08 to 3.07, spire 2.96
+  to 2.94, tide 2.63 to 2.62, thornwood 2.26 to 2.26, throne room 2.39 to 2.38, under 2.44 to 2.44, heights 2.10 to
+  2.10; Erosion GL 3.31 to 3.30, WebGPU 3.17 to 3.17 (every row under 4.17).
+- **Tests**: new: tests/emberthrone-still.mjs. This release's checks: the program survey of every game's cart on GL
+  and WebGPU with nothing missing (Destructo's and Detexto's over 400 frames); frame 1200 of every game against
+  0.78.15's release carts and against this commit's dev carts on GL and WebGPU (a GL against WebGPU control caught),
+  and Ember Throne's and Beat Sync's with the RGBA8 layers; the coplanar scan of every Towers map, Ember Throne's
+  world, Skate's parks and Pinball's tables with both searches compared (its controls caught); Ember Throne over a
+  moving camera in all nine areas against 0.78.15's cart (each area's moving-camera control caught), the still world
+  check, its gates (journey, controls, story, story skip, reactive, boss intro), the blade trail on GL and WebGPU and
+  the lock-on framing (their controls caught), the motion check, the steady camera (its controls caught), the
+  grounding check (its four controls caught), the load check and the detail-level check on GL and WebGPU (their
+  controls caught); the hair check measures the same as 0.78.15's cart (the wayfarer, the warden and the Ember King
+  pass; the lancer's coat and the Tidecaller's robe miss their bars as they did); cart smoke, cart art, prompts and
+  the keys guard (their controls caught); Erosion on GL and WebGPU: the flash sweep of the lap and the falls (their
+  strobe controls caught), the steady camera (its shake controls caught), the grounding check (its control caught),
+  the newcomer's lap with no falls, every course's features, colour on a player's load of this build's cart and of
+  0.78.15's release cart (its control caught), and sound on GL (its controls caught).
+
 ## 0.78.15
 
 - **Every game on cartwheel-engine 0.117.10** (program tables generated again for its lighting programs; the six

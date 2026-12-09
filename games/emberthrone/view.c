@@ -618,7 +618,7 @@ static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e);
 /* The figures (the actors' rigs, the guide and the keepers) hang off top nodes of their own, one per region
  * ("Figures0" to "Figures7": a region's raiders under its own, the rest under the meadow's), whose world matrices the
- * game keeps (cw_render3d_set_world_static, at most eight a tree): the engine's once-a-view update of the scene's world
+ * game keeps (cw_render3d_set_world_static): the engine's once-a-view update of the scene's world
  * matrices walked every bone of every figure, about a hundred objects each and dozens of figures, most of them hidden
  * (out of range, not yet met). After the nodes write their objects each frame (pre_render, after every node), each
  * shown figure is brought up to date, its bones as the animation and the modifiers left them; a hidden one waits
@@ -635,6 +635,9 @@ static void figures_hook(cw_tree *t, double alpha, void *u) {
     engine = cw_test_env("ADV_PROBE_FIGURES_ENGINE") != NULL;
     for (int g = 0; engine && g < RG_COUNT; g++) cw_render3d_set_world_static(V_figures[g], false);
   }
+  /* the world's still parts likewise (world_still), from the first frame after the world is built and drawn once */
+  static int world_engine = -1;
+  if (world_engine < 0 && cw_frame_index() > 0) world_engine = cw_test_env("ADV_PROBE_WORLD_ENGINE") != NULL, world_still(!world_engine);
   if (engine > 0) return;
   for (int i = 0; i < MAXA; i++) {
     const rig *r = &RIG[i];

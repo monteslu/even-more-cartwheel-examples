@@ -120,9 +120,16 @@ static bool on_visit(cw_node n, void *u) {
   /* the node's transform and visibility into its object now, as the next frame's pre_render will (a game places its
    * nodes as it builds; three.c sees that only when a frame is drawn) */
   cw_value v;
+  t3_vec3 was_p = o->position, was_s = o->scale;
+  t3_quat was_q = o->quaternion;
   o->position = cw_node3d_position(n);
   t3_object_set_quaternion(o, cw_node3d_quaternion(n));
   if (cw_node_get_prop(n, "scale", &v)) o->scale = (t3_vec3){ v.v[0], v.v[1], v.v[2] };
+  /* and its world matrices with it when it moved, as the engine's node write does: that write finds the object where
+   * the node is and leaves it be, and a node inside a world the game keeps (cw_render3d_set_world_static) is brought
+   * up to date by nothing else (a chest's lid opened in the tick a figure's model was laid apart, view.c) */
+  if (memcmp(&was_p, &o->position, sizeof was_p) || memcmp(&was_s, &o->scale, sizeof was_s) || memcmp(&was_q, &o->quaternion, sizeof was_q))
+    t3_object_update_matrix_world(o, false);
   if (cw_node_get_prop(n, "visible", &v)) o->visible = v.b;
   char path[256];
   if (cw_node_path(n, root, path, sizeof path) <= 0) return true;
