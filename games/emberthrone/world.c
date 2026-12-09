@@ -21,7 +21,9 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/physics_nodes.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/resource.h"
 #include "cartwheel/terrain.h"
@@ -1577,14 +1579,17 @@ static bool density_map_write(const char *node, const char *path, const uint8_t 
   if (!ok) cw_error("emberthrone: %s does not read the density map at %s", node, path);
   return ok;
 }
-static void stones_density_map(void) {
-  enum { R = WORLD_N / 2 };
-  static bool done;
-  if (done) return;
-  done = true;
-  static uint8_t raw[R * (R + 1)], canyon[R * (R + 1)];
-  int kept = 0, kept_canyon = 0;
-  for (int j = 0; j < R; j++) {
+/* the stones' density map's rows (cw_parallel_for: each row reads the analytic land only and writes its own texels and
+ * counts, the same bits on any thread) */
+enum { STONES_R = WORLD_N / 2 };
+static uint8_t STONES_RAW[STONES_R * (STONES_R + 1)], STONES_CANYON[STONES_R * (STONES_R + 1)];
+static int STONES_KEPT[STONES_R][2];
+static void stones_rows(int j0, int j1, int worker, void *ctx) {
+  (void)worker, (void)ctx;
+  enum { R = STONES_R };
+  uint8_t *raw = STONES_RAW, *canyon = STONES_CANYON;
+  for (int j = j0; j < j1; j++) {
+    int kept = 0, kept_canyon = 0;
     raw[j * (R + 1)] = canyon[j * (R + 1)] = 0; /* the row's filter: none */
     for (int i = 0; i < R; i++) {
       float cx = (float)i * 2 + 1, cz = (float)j * 2 + 1, H[6][6], step = 0;
@@ -1598,7 +1603,18 @@ static void stones_density_map(void) {
       raw[j * (R + 1) + 1 + i] = v, kept += v != 0;
       canyon[j * (R + 1) + 1 + i] = rg == RG_CANYON ? v : 0, kept_canyon += rg == RG_CANYON && v;
     }
+    STONES_KEPT[j][0] = kept, STONES_KEPT[j][1] = kept_canyon;
   }
+}
+static void stones_density_map(void) {
+  enum { R = STONES_R };
+  static bool done;
+  if (done) return;
+  done = true;
+  uint8_t *raw = STONES_RAW, *canyon = STONES_CANYON;
+  cw_parallel_for(R, 4, stones_rows, NULL);
+  int kept = 0, kept_canyon = 0;
+  for (int j = 0; j < R; j++) kept += STONES_KEPT[j][0], kept_canyon += STONES_KEPT[j][1];
   /* ADV_PROBE_NOSTONESMAP (tests/emberthrone-stones.mjs's control): the Stones layer's map never written */
   bool a = !getenv("ADV_PROBE_NOSTONESMAP") && density_map_write("World/Terrain/Stones", STONES_MAP_PATH, raw, R), b = density_map_write("World/Terrain/CanyonStones", CANYON_STONES_MAP_PATH, canyon, R);
   STONES_MAP_CURRENT = a && b;
@@ -1606,7 +1622,8 @@ static void stones_density_map(void) {
 }
 static void build_flora(void);
 static void build_sky(cw_node world);
-static void build_cliffs(void);
+static bool place_cliffs_step(void);
+static void build_cliffs_batch(void);
 static void cliffs_drop(void);
 static void cliffs_drop_kind(bool rocks, bool ledges);
 static void build_ranges(cw_node world);
@@ -1637,16 +1654,20 @@ static cw_node grass_with_mesh(cw_node g, const char *mesh) {
   return n;
 }
 
-void world_build(cw_tree *tree) {
+/* The world is built in stages, one a call (world_build_step), so the loading screen draws between them: built in one
+ * call it held a frame for half a minute on a slow machine with the bar at 0%, a picture no different from a locked up
+ * game. Each stage is a profiler scope (world.*). */
+static void wb_setup(cw_tree *tree) {
   W_tree = tree;
   W_root = cw_tree_root(tree);
   W_env = cw_node_get(W_root, "World/Env"), W_sun = cw_node_get(W_root, "World/Sun"), W_sky = cw_node_get(W_root, "World/Sky");
   W_post = cw_node_get(W_root, "World/Post");
-  stones_density_map();
-  W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain"));
-  W_phys = cw_physics3d_world(tree);
+  { CW_PROFILE_SCOPE("world.stones_map"); stones_density_map(); }
+  { CW_PROFILE_SCOPE("world.terrain_of"); W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain")); }
+  { CW_PROFILE_SCOPE("world.physics"); W_phys = cw_physics3d_world(tree); }
   W_hash = 2166136261u;
-  if (!W_terrain) { cw_error("emberthrone: no terrain"); return; }
+}
+static void wb_regions(void) {
   paint_and_shape();
   cw_node world = cw_node_get(W_root, "World");
   for (int r = 0; r < RG_COUNT; r++) {
@@ -1656,27 +1677,41 @@ void world_build(cw_tree *tree) {
     cw_node_add_child(world, W_region_node[r]);
   }
   g_nobj = g_nfoe = g_nroute = nbox = nprop = nshrine = nfixed = nkb = 0;
-  build_meadow();
-  build_canyon();
-  build_marsh();
-  build_keep();
-  build_heights();
-  build_under();
-  build_spire();
-  build_wood();
-  build_route();
-  build_flora();
-  build_kit();
-  build_ranges(world);
-  build_sky(world);
-  scatter_bodies();
-  foliage_maps();
-  { static bool reg; if (!reg) cw_debug_command("moss", "moss: points deep in the meadow's moss and grass (tests/emberthrone-moss.mjs)", cmd_moss), reg = !reg; }
-  { static bool reg; if (!reg) cw_debug_command("water", "water: the marsh water as last drawn (surfaces, flat normal maps)", cmd_water), reg = true; }
-  { static bool reg; if (!reg) cw_debug_command("still", "still | still keep <0|1> | still obj <i> <0|1> | still raw <i>: the regions' kept world matrices (tests/emberthrone-still.mjs)", cmd_still), reg = true; }
-  { static bool reg; if (!reg) cw_debug_command("stones", "stones: how the scattered stones' bodies fit their rock (tests/emberthrone-stones.mjs)", cmd_stones), reg = true; }
-  /* the merged buildings: one mesh per region and material */
-  for (int r = 0; r < RG_COUNT; r++)
+}
+/* the parts, in the order they were always built (each adds to the shared counts and the merged buffers) */
+enum { WB_PARTS = 15 };
+static void wb_part(int i) {
+  static const char *const NAME[WB_PARTS] = { "world.meadow", "world.canyon", "world.marsh", "world.keep", "world.heights", "world.under", "world.spire",
+                                               "world.wood", "world.route", "world.flora", "world.kit", "world.ranges", "world.sky", "world.scatter", "world.foliage" };
+  CW_PROFILE_SCOPE(NAME[i]);
+  cw_node world = cw_node_get(W_root, "World");
+  switch (i) {
+  case 0: build_meadow(); break;
+  case 1: build_canyon(); break;
+  case 2: build_marsh(); break;
+  case 3: build_keep(); break;
+  case 4: build_heights(); break;
+  case 5: build_under(); break;
+  case 6: build_spire(); break;
+  case 7: build_wood(); break;
+  case 8: build_route(); break;
+  case 9: build_flora(); break;
+  case 10: build_kit(); break;
+  case 11: build_ranges(world); break;
+  case 12: build_sky(world); break;
+  case 13: scatter_bodies(); break;
+  case 14:
+    foliage_maps();
+    { static bool reg; if (!reg) cw_debug_command("moss", "moss: points deep in the meadow's moss and grass (tests/emberthrone-moss.mjs)", cmd_moss), reg = !reg; }
+    { static bool reg; if (!reg) cw_debug_command("water", "water: the marsh water as last drawn (surfaces, flat normal maps)", cmd_water), reg = true; }
+    { static bool reg; if (!reg) cw_debug_command("still", "still | still keep <0|1> | still obj <i> <0|1> | still raw <i>: the regions' kept world matrices (tests/emberthrone-still.mjs)", cmd_still), reg = true; }
+    { static bool reg; if (!reg) cw_debug_command("stones", "stones: how the scattered stones' bodies fit their rock (tests/emberthrone-stones.mjs)", cmd_stones), reg = true; }
+    break;
+  }
+}
+/* the merged buildings: one mesh per region and material */
+static void wb_merge(int r) {
+  {
     for (int m = 0; m < MT_COUNT; m++) {
       mbuf *b = &MB[r][m];
       if (!b->ni) continue;
@@ -1697,23 +1732,95 @@ void world_build(cw_tree *tree) {
       free(b->p), free(b->n), free(b->uv), free(b->c), free(b->ix);
       memset(b, 0, sizeof *b);
     }
-  for (int i = 0; i < g_nobj; i++) world_obj_state(i, false);
-  /* faces laid flush on others (a trim on a wall, a step on a floor, a chest's lid on its body, the props' own parts)
-   * layered 1 cm apart, past what the depth buffer tells apart from across a region: no surface fights another for the
-   * depth test (games/common/coplanar.h) */
-  {
-    int moved = 0, left = 0;
-    double ms = 0;
-    for (int r = 0; r < RG_COUNT; r++) {
-      int l = 0;
-      moved += cop_separate(cw_node3d_object(W_region_node[r]), 0.01f, &l);
-      left += l, ms += cop_last_ms;
-    }
-    cw_info("emberthrone: %d vertices moved off shared planes in %.0f ms, %d pairs left", moved, ms, left);
+  }
+}
+/* faces laid flush on others (a trim on a wall, a step on a floor, a chest's lid on its body, the props' own parts)
+ * layered 1 cm apart, past what the depth buffer tells apart from across a region: no surface fights another for the
+ * depth test (games/common/coplanar.h). It is the world's longest part (seconds a region, half a minute in all on a
+ * slow machine), so it runs on a worker (cw_job_background), the regions one after another as before (the same
+ * result), while the main thread goes on drawing the loading screen; nothing else touches the world until it is done. */
+static int wb_moved;
+static double wb_cop_ms;
+static t3_object *wb_cop_root[RG_COUNT];
+static volatile int wb_cop_done; /* regions separated so far (the bar) */
+static cw_job *wb_cop_job;
+static void wb_coplanar_job(void *ctx) {
+  (void)ctx;
+  for (int r = 0; r < RG_COUNT; r++) {
+    wb_moved += cop_separate(wb_cop_root[r], 0.01f, NULL); /* (no count of the pairs left: a whole scan again, seconds a region, for a log line) */
+    wb_cop_ms += cop_last_ms;
+    __atomic_store_n(&wb_cop_done, r + 1, __ATOMIC_RELEASE);
+  }
+}
+/* true once every region is separated; *regions: how many are */
+static bool wb_coplanar(bool wait, int *regions) {
+  if (!wb_cop_job) {
+    for (int r = 0; r < RG_COUNT; r++) wb_cop_root[r] = cw_node3d_object(W_region_node[r]);
+    wb_cop_job = cw_job_background(wb_coplanar_job, NULL);
+  }
+  if (!wait && !cw_job_done(wb_cop_job)) {
+    *regions = __atomic_load_n(&wb_cop_done, __ATOMIC_ACQUIRE);
+    return false;
+  }
+  cw_job_wait(wb_cop_job); /* (done: returns at once; waited for: runs it here) */
+  wb_cop_job = NULL;
+  *regions = RG_COUNT;
+  cw_info("emberthrone: %d vertices moved off shared planes in %.0f ms", wb_moved, wb_cop_ms);
+  return true;
+}
+static void wb_finish(void);
+/* stages: setup, the regions (the land painted and shaped), the parts, a merge and a coplanar pass a region, the cliffs, the rest */
+enum { WB_MERGE = 2 + WB_PARTS, WB_COP = WB_MERGE + RG_COUNT, WB_CLIFFS = WB_COP + RG_COUNT, WB_FINISH = WB_CLIFFS + 1, WB_STAGES = WB_FINISH + 1 };
+static int WB_stage;
+static bool wb_wait; /* world_build: every stage in this call, the coplanar job waited for */
+bool world_build_step(cw_tree *tree, int *done, int *total) {
+  int s = WB_stage;
+  if (s >= WB_COP && s < WB_CLIFFS) { /* the coplanar regions, on the worker: the bar follows them */
+    int regions = 0;
+    bool fin = wb_coplanar(wb_wait, &regions);
+    WB_stage = fin ? WB_CLIFFS : WB_COP + regions;
+    *done = WB_stage, *total = WB_STAGES;
+    return false;
+  }
+  if (s == 0) {
+    CW_PROFILE_SCOPE("world.setup");
+    wb_setup(tree);
+    if (!W_terrain) { cw_error("emberthrone: no terrain"); *done = *total = WB_STAGES; return true; }
+  } else if (s == 1) {
+    CW_PROFILE_SCOPE("world.regions");
+    wb_regions();
+  } else if (s < WB_MERGE) {
+    CW_PROFILE_SCOPE("world.part");
+    wb_part(s - 2);
+  } else if (s < WB_COP) {
+    CW_PROFILE_SCOPE("world.merge");
+    wb_merge(s - WB_MERGE);
+    if (s == WB_COP - 1) for (int i = 0; i < g_nobj; i++) world_obj_state(i, false);
   }
   /* the cliffs' rocks and ledge plants after: thousands of the kit's rocks at random sizes, leans and turns share no plane
    * (and the separation's pairing of every instance against the next would take minutes) */
-  build_cliffs();
+  else if (s == WB_CLIFFS) { /* the rocks placed some rows a call, then batched */
+    CW_PROFILE_SCOPE("world.cliffs");
+    if (!place_cliffs_step()) {
+      *done = WB_stage, *total = WB_STAGES;
+      return false;
+    }
+    build_cliffs_batch();
+  } else {
+    CW_PROFILE_SCOPE("world.finish");
+    wb_finish();
+  }
+  WB_stage = s + 1;
+  *done = WB_stage, *total = WB_STAGES;
+  return WB_stage >= WB_STAGES;
+}
+void world_build(cw_tree *tree) {
+  int d, t;
+  wb_wait = true;
+  while (!world_build_step(tree, &d, &t)) {}
+  wb_wait = false;
+}
+static void wb_finish(void) {
   g_world_paged = (1 << RG_COUNT) - 1;
   /* perf probes (development, native): what each part of the picture costs */
   if (getenv("ADV_PROBE_NOGRASS")) cw_node_free(cw_node_get(W_root, "World/Terrain/Grass")), cw_node_free(cw_node_get(W_root, "World/Terrain/Turf"));
@@ -2440,65 +2547,83 @@ static void rock_tint(cliff *c, int ix, int iz) {
   float b = 0.84f + 0.28f * hash01(ix, iz, 1221), w = (hash01(ix, iz, 1222) - 0.5f) * 0.08f;
   for (int i = 0; i < 3; i++) c->col[i] = CLIFF_TINT[c->rg][i] * b * (1 + (i == 0 ? w : i == 2 ? -w : 0));
 }
-static void place_cliffs(void) {
-  ncl = nlg = 0;
+/* The cliffs' rocks, placed in rows of the world a call (place_cliffs_step) so the loading screen draws between them:
+ * the faces' rows, then the talus's, in the order they were always placed (each appends to the rocks and plants), the
+ * row's coordinate carried from call to call as it was summed before. */
+enum { PC_ROWS = 24 }; /* rows a call (a few ms a row on a fast machine) */
+static struct { int phase; float gz; int n_steep, n_clear, n_seat, n_walk, nface; } PC;
+static bool place_cliffs_step(void) {
   const char *fb = getenv("ADV_FLOAT_BUG");
   /* the faces: a rock every 2.7 m or so over ground steeper than 35 degrees */
   const float FSTEP = 2.7f;
-  int n_steep = 0, n_clear = 0, n_seat = 0, n_walk = 0;
-  for (float gz = 6; gz < WORLD_N - 6; gz += FSTEP)
-    for (float gx = 6; gx < WORLD_N - 6; gx += FSTEP) {
-      int ix = (int)(gx * 3), iz = (int)(gz * 3);
-      float x = gx + (hash01(ix, iz, 1301) - 0.5f) * FSTEP * 0.9f, z = gz + (hash01(ix, iz, 1302) - 0.5f) * FSTEP * 0.9f;
-      if (ncl >= MAXCLIFF - 2 || tslope(x, z) < 0.65f || hash01(ix, iz, 1303) > 0.9f) continue;
-      n_steep++;
-      int rg = world_region_at(x, z);
-      float s = hash01(ix, iz, 1304) < 0.12f ? 5 + 2.5f * hash01(ix, iz, 1305) : 2.2f + 2.6f * hash01(ix, iz, 1305);
-      float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1306)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1307)), sy = s * (0.8f + 0.4f * hash01(ix, iz, 1308));
-      float r = fmaxf(0.8f * sx, 0.75f * sz);
-      if (!route_clear(x, z, 1.0f) || !face_clear(x, z, r)) { n_clear++; continue; }
-      cliff c;
-      if (!rock_make(&c, rg, (int)(hash01(ix, iz, 1309) * 3) % 3, x, z, hash01(ix, iz, 1310) * CW_TAU, 0.8f + 0.2f * hash01(ix, iz, 1311), sx, sy, sz, 0.6f)) { n_seat++; continue; }
-      if (rock_over_walkable(&c)) { n_walk++; continue; }
-      c.kind = 1;
-      rock_tint(&c, ix, iz);
-      CL[ncl++] = c;
-      /* a plant on a ledge: the rock's top facing up enough to hold soil */
-      float up[3], top[3];
-      qrot(c.q, (float[3]){ 0, 1, 0 }, up);
-      if (up[1] > 0.72f && hash01(ix, iz, 1312) < 0.4f && nlg < MAXLEDGE) {
-        rock_pt(&c, 0, CLIFF_TOP[c.piece % 3] * 0.88f, 0, top);
-        int kind = LEDGE_PLANT[rg][hash01(ix, iz, 1313) < 0.6f ? 0 : 1];
-        LG[nlg++] = (ledge){ top[0], top[1], top[2], hash01(ix, iz, 1314) * CW_TAU, LP_SCALE[kind] * (0.7f + 0.6f * hash01(ix, iz, 1315)), kind, rg, ncl - 1 };
+  if (PC.phase == 0) ncl = nlg = 0, PC.gz = 6, PC.n_steep = PC.n_clear = PC.n_seat = PC.n_walk = 0, PC.phase = 1;
+  if (PC.phase == 1) {
+    for (int rows = 0; PC.gz < WORLD_N - 6 && rows < PC_ROWS; PC.gz += FSTEP, rows++) {
+      const float gz = PC.gz;
+      for (float gx = 6; gx < WORLD_N - 6; gx += FSTEP) {
+        int ix = (int)(gx * 3), iz = (int)(gz * 3);
+        float x = gx + (hash01(ix, iz, 1301) - 0.5f) * FSTEP * 0.9f, z = gz + (hash01(ix, iz, 1302) - 0.5f) * FSTEP * 0.9f;
+        if (ncl >= MAXCLIFF - 2 || tslope(x, z) < 0.65f || hash01(ix, iz, 1303) > 0.9f) continue;
+        PC.n_steep++;
+        int rg = world_region_at(x, z);
+        float s = hash01(ix, iz, 1304) < 0.12f ? 5 + 2.5f * hash01(ix, iz, 1305) : 2.2f + 2.6f * hash01(ix, iz, 1305);
+        float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1306)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1307)), sy = s * (0.8f + 0.4f * hash01(ix, iz, 1308));
+        float r = fmaxf(0.8f * sx, 0.75f * sz);
+        if (!route_clear(x, z, 1.0f) || !face_clear(x, z, r)) { PC.n_clear++; continue; }
+        cliff c;
+        if (!rock_make(&c, rg, (int)(hash01(ix, iz, 1309) * 3) % 3, x, z, hash01(ix, iz, 1310) * CW_TAU, 0.8f + 0.2f * hash01(ix, iz, 1311), sx, sy, sz, 0.6f)) { PC.n_seat++; continue; }
+        if (rock_over_walkable(&c)) { PC.n_walk++; continue; }
+        c.kind = 1;
+        rock_tint(&c, ix, iz);
+        CL[ncl++] = c;
+        /* a plant on a ledge: the rock's top facing up enough to hold soil */
+        float up[3], top[3];
+        qrot(c.q, (float[3]){ 0, 1, 0 }, up);
+        if (up[1] > 0.72f && hash01(ix, iz, 1312) < 0.4f && nlg < MAXLEDGE) {
+          rock_pt(&c, 0, CLIFF_TOP[c.piece % 3] * 0.88f, 0, top);
+          int kind = LEDGE_PLANT[rg][hash01(ix, iz, 1313) < 0.6f ? 0 : 1];
+          LG[nlg++] = (ledge){ top[0], top[1], top[2], hash01(ix, iz, 1314) * CW_TAU, LP_SCALE[kind] * (0.7f + 0.6f * hash01(ix, iz, 1315)), kind, rg, ncl - 1 };
+        }
       }
     }
-  int nface = ncl;
-  cw_info("emberthrone: face candidates %d: %d not clear, %d too deep to seat, %d over walkable ground", n_steep, n_clear, n_seat, n_walk);
+    if (PC.gz < WORLD_N - 6) return false;
+    PC.nface = ncl;
+    cw_info("emberthrone: face candidates %d: %d not clear, %d too deep to seat, %d over walkable ground", PC.n_steep, PC.n_clear, PC.n_seat, PC.n_walk);
+    PC.gz = 8, PC.phase = 2;
+    return false;
+  }
   /* the talus: where the land rises steeper than 45 degrees within a few metres uphill, rocks along the foot */
   const float STEP = 3.2f;
-  for (float gz = 8; gz < WORLD_N - 8; gz += STEP)
-    for (float gx = 8; gx < WORLD_N - 8; gx += STEP) {
-      int ix = (int)gx, iz = (int)gz;
-      float x = gx + (hash01(ix, iz, 1201) - 0.5f) * STEP * 0.8f, z = gz + (hash01(ix, iz, 1202) - 0.5f) * STEP * 0.8f;
-      if (ncl >= MAXCLIFF - 2) continue;
-      int rg = world_region_at(x, z);
-      float s0 = land_slope(x, z);
-      if (s0 < 0.25f || s0 > 0.75f) continue;
-      float gx2 = land(x + 1, z, NULL, NULL) - land(x - 1, z, NULL, NULL), gz2 = land(x, z + 1, NULL, NULL) - land(x, z - 1, NULL, NULL), gl = sqrtf(gx2 * gx2 + gz2 * gz2) + 1e-6f;
-      float up = 0;
-      for (int k = 2; k <= 6; k += 2) up = fmaxf(up, land_slope(x + gx2 / gl * (float)k, z + gz2 / gl * (float)k));
-      if (up < 1.0f || hash01(ix, iz, 1212) > 0.75f) continue;
-      int piece = (int)(hash01(ix, iz, 1203) * 3) % 3;
-      float s = 1.6f + 3.2f * hash01(ix, iz, 1204);
-      float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1205)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1206)), sy = s * (0.7f + 0.5f * hash01(ix, iz, 1207));
-      float r = fmaxf(CLIFF_HALF[piece][0] * sx, CLIFF_HALF[piece][1] * sz);
-      if (!route_clear(x, z, r + 3) || !clear_of_things(x, z)) continue;
-      cliff c;
-      if (!rock_make(&c, rg, piece, x, z, hash01(ix, iz, 1208) * CW_TAU, 0.15f, sx, sy, sz, 0.6f)) continue;
-      if (c.y > world_height(x, z) - 0.3f * sy) c.y = world_height(x, z) - 0.3f * sy; /* (sunk a third at least: shed, not set down) */
-      rock_tint(&c, ix, iz);
-      CL[ncl++] = c;
+  if (PC.phase == 2) {
+    for (int rows = 0; PC.gz < WORLD_N - 8 && rows < PC_ROWS; PC.gz += STEP, rows++) {
+      const float gz = PC.gz;
+      for (float gx = 8; gx < WORLD_N - 8; gx += STEP) {
+        int ix = (int)gx, iz = (int)gz;
+        float x = gx + (hash01(ix, iz, 1201) - 0.5f) * STEP * 0.8f, z = gz + (hash01(ix, iz, 1202) - 0.5f) * STEP * 0.8f;
+        if (ncl >= MAXCLIFF - 2) continue;
+        int rg = world_region_at(x, z);
+        float s0 = land_slope(x, z);
+        if (s0 < 0.25f || s0 > 0.75f) continue;
+        float gx2 = land(x + 1, z, NULL, NULL) - land(x - 1, z, NULL, NULL), gz2 = land(x, z + 1, NULL, NULL) - land(x, z - 1, NULL, NULL), gl = sqrtf(gx2 * gx2 + gz2 * gz2) + 1e-6f;
+        float up = 0;
+        for (int k = 2; k <= 6; k += 2) up = fmaxf(up, land_slope(x + gx2 / gl * (float)k, z + gz2 / gl * (float)k));
+        if (up < 1.0f || hash01(ix, iz, 1212) > 0.75f) continue;
+        int piece = (int)(hash01(ix, iz, 1203) * 3) % 3;
+        float s = 1.6f + 3.2f * hash01(ix, iz, 1204);
+        float sx = s * (0.9f + 0.5f * hash01(ix, iz, 1205)), sz = s * (0.9f + 0.5f * hash01(ix, iz, 1206)), sy = s * (0.7f + 0.5f * hash01(ix, iz, 1207));
+        float r = fmaxf(CLIFF_HALF[piece][0] * sx, CLIFF_HALF[piece][1] * sz);
+        if (!route_clear(x, z, r + 3) || !clear_of_things(x, z)) continue;
+        cliff c;
+        if (!rock_make(&c, rg, piece, x, z, hash01(ix, iz, 1208) * CW_TAU, 0.15f, sx, sy, sz, 0.6f)) continue;
+        if (c.y > world_height(x, z) - 0.3f * sy) c.y = world_height(x, z) - 0.3f * sy; /* (sunk a third at least: shed, not set down) */
+        rock_tint(&c, ix, iz);
+        CL[ncl++] = c;
+      }
     }
+    if (PC.gz < WORLD_N - 8) return false;
+    PC.phase = 3;
+  }
+  int nface = PC.nface;
   /* the grounding check's controls: one rock lifted half a metre clear (cliff), one seated by the height lookup at its
    * middle only, as the first cliffs were (cliff-lookup: it floats where a coarser level draws the land lower) */
   if (fb && !strcmp(fb, "cliff") && ncl) CL[0].y += rock_base_gap(&CL[0], CL[0].far ? 3 : 2) + 0.55f;
@@ -2512,6 +2637,8 @@ static void place_cliffs(void) {
   int nfar = 0;
   for (int i = 0; i < ncl; i++) nfar += CL[i].far;
   cw_info("emberthrone: %d face rocks, %d talus (%d of all seated for the far levels), %d ledge plants", nface, ncl - nface, nfar, nlg);
+  PC.phase = 0; /* (a later call places them again from the start: world_cliff_check's rebuilds) */
+  return true;
 }
 int world_cliff_count(void) { return ncl; }
 static void cliffs_drop(void) { for (int c = 0; c < ncb; c++) cw_node_free(CB[c].node), CB[c].node = (cw_node){ 0 }; ncb = 0; }
@@ -2533,8 +2660,9 @@ static int ledge_key(const void *a, const void *b) {
   int kq = (q->rg * LP_COUNT + q->kind) * 256 + (int)(q->z / 64) * 16 + (int)(q->x / 64);
   return kp - kq;
 }
-static void build_cliffs(void) {
-  place_cliffs();
+/* the placed rocks and plants sorted and batched into instanced meshes */
+static void build_cliffs_batch(void) {
+  CW_PROFILE_SCOPE("world.cliffs.batch");
   /* the plants keep their rock by position (the sort below moves both) */
   static float ROCK_OF[MAXLEDGE][3];
   for (int i = 0; i < nlg; i++) ROCK_OF[i][0] = CL[LG[i].rock].x, ROCK_OF[i][1] = CL[LG[i].rock].y, ROCK_OF[i][2] = CL[LG[i].rock].z;
@@ -2664,10 +2792,15 @@ static void build_ranges(cw_node world) {
 #define REEDS_MAP_PATH "world/foliage_reeds.png"
 #define MARSH_WATER 8.3f /* the marsh water's surface (assets/scenes/main.cwscene) */
 static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true, [RG_MARSH] = true, [RG_SPIRE] = true, [RG_WOOD] = true };
-static void foliage_maps(void) {
+/* the foliage's density maps' rows (cw_parallel_for: each texel reads the land, the builders' boxes, objects, props and
+ * route, all built by now and left alone, and writes its own texels: the same bits on any thread) */
+typedef struct foliage_rows_ctx { uint8_t *edge, *field, *reeds; } foliage_rows_ctx;
+static void foliage_rows(int j0, int j1, int worker, void *vctx) {
+  (void)worker;
   enum { R = WORLD_N };
-  uint8_t *edge = calloc((size_t)R * (R + 1), 1), *field = calloc((size_t)R * (R + 1), 1), *reeds = calloc((size_t)R * (R + 1), 1);
-  for (int j = 0; j < R; j++)
+  const foliage_rows_ctx *c = vctx;
+  uint8_t *edge = c->edge, *field = c->field, *reeds = c->reeds;
+  for (int j = j0; j < j1; j++)
     for (int i = 0; i < R; i++) {
       float x = (float)i + 0.5f, z = (float)j + 0.5f;
       int rg = -1;
@@ -2702,6 +2835,12 @@ static void foliage_maps(void) {
       float f = cw_clampf((dp - 4) / 6, 0, 1) * (0.35f + 0.65f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */
       edge[j * (R + 1) + 1 + i] = (uint8_t)(e * 255), field[j * (R + 1) + 1 + i] = (uint8_t)(f * 255);
     }
+}
+static void foliage_maps(void) {
+  enum { R = WORLD_N };
+  uint8_t *edge = calloc((size_t)R * (R + 1), 1), *field = calloc((size_t)R * (R + 1), 1), *reeds = calloc((size_t)R * (R + 1), 1);
+  foliage_rows_ctx ctx = { edge, field, reeds };
+  cw_parallel_for(R, 4, foliage_rows, &ctx);
   density_map_write("World/Terrain/PathGrass", EDGE_MAP_PATH, edge, R);
   density_map_write("World/Terrain/Bushes", FIELD_MAP_PATH, field, R);
   density_map_write("World/Terrain/Reeds", REEDS_MAP_PATH, reeds, R);

@@ -123,7 +123,7 @@ static bool build_step(void) {
     cw_loading_set(done, total + 1, CW_LOAD_MESHES);
     return false;
   }
-  fx_init(root);
+  { CW_PROFILE_SCOPE("et.fx_init"); fx_init(root); }
   if (getenv("ADV_GROUND_CHECK")) {
     float worst;
     int bad = world_ground_check(&worst);
@@ -137,7 +137,7 @@ static bool build_step(void) {
   }
   G.camera = cw_node_get(root, "World/Camera");
   { cw_value v; G.cam_fov = cw_node_get_prop(G.camera, "fov", &v) && v.f > 1 ? (float)v.f : 60; }
-  tale_build(view_figures());
+  { CW_PROFILE_SCOPE("et.tale_build"); tale_build(view_figures()); }
   G.built = true;
   return true;
 }
@@ -234,7 +234,7 @@ static void players_changed(int players, void *u) {
 static bool warmup(void *u) {
   (void)u;
   if (!build_step()) return false;
-  if (!G.in_match) sim_init(1, NULL); /* a world behind the title, and every program it draws compiled */
+  if (!G.in_match) { CW_PROFILE_SCOPE("et.sim_init"); sim_init(1, NULL); } /* a world behind the title, and every program it draws compiled */
   return true;
 }
 
@@ -270,13 +270,13 @@ static void init(void *u) {
                                   .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .players_changed = players_changed,
                                   .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item,
                                   .settings_items = (tale_settings(SETTINGS), SETTINGS), .settings_item_count = 2 });
-  tale_init();
+  { CW_PROFILE_SCOPE("et.tale_init"); tale_init(); }
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   cw_quality_full_resolution(true); /* no preset draws below the output size */
   if (getenv("ADV_QUALITY")) cw_quality_set((cw_quality)CW_CLAMP(atoi(getenv("ADV_QUALITY")), 0, CW_QUALITY_COUNT - 1), true);
   snd_move = tone(0.05f, 660, 660, 0.25f, 2), snd_select = tone(0.12f, 520, 1040, 0.3f, 3), snd_back = tone(0.12f, 520, 260, 0.3f, 3);
-  snd_music = make_music();
+  { CW_PROFILE_SCOPE("et.music"); snd_music = make_music(); }
   cop_init(); /* the coplanar debug command: faces that fight for the depth test (games/common/coplanar.h) */
   cw_debug_i32("game.state", &G.state);
   cw_debug_i32("game.tick", &G.tick);

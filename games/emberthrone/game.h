@@ -65,6 +65,7 @@ extern int g_nroute;
 typedef struct shrine_pos { float x, y, z, yaw; int region; } shrine_pos;
 
 void world_build(cw_tree *tree);            /* everything, once */
+bool world_build_step(cw_tree *tree, int *done, int *total); /* a stage of it a call (the loading screen draws between): true when built */
 float world_height(float x, float z);        /* the terrain's surface (a ray against the terrain only) */
 float world_ground(float x, float z, float from_y); /* the highest walkable surface below from_y (terrain, stairs, floors) */
 int world_region_at(float x, float z);

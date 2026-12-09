@@ -20,6 +20,7 @@
 #include "cartwheel/foliage.h"
 #include "cartwheel/ik.h"
 #include "cartwheel/ragdoll.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/resource.h"
 #include "cartwheel/retarget.h"
@@ -660,19 +661,29 @@ static void figures_init(cw_node root) {
 }
 static int init_stage;
 bool view_init_step(cw_node root, int *done, int *total) {
-  *total = 3 + K_KINDS;
+  /* the world's stages first (world_build_step: a stage a call, the bar moving with them), then the rest */
+  static int wdone, wtotal;
+  static bool figures;
   if (init_stage == 0) {
-    V_world = cw_node_get(root, "World");
-    figures_init(root);
-    world_build(cw_scene_app_tree());
-    init_stage++;
-  } else if (init_stage <= K_KINDS) { /* load each model up front (the first fight does not stall on it) */
+    if (!figures) {
+      V_world = cw_node_get(root, "World");
+      figures_init(root);
+      figures = true;
+    }
+    if (world_build_step(cw_scene_app_tree(), &wdone, &wtotal)) init_stage++;
+    *done = wdone, *total = wtotal + 2 + K_KINDS;
+    return false;
+  }
+  *total = wtotal + 2 + K_KINDS;
+  if (init_stage <= K_KINDS) { /* load each model up front (the first fight does not stall on it) */
     int k = init_stage - 1;
     char p[48];
     snprintf(p, sizeof p, "models/%s.glb", KIND[k].model);
+    CW_PROFILE_SCOPE("et.kind_model");
     if (!RES_KIND[k].id) RES_KIND[k] = cw_res_load(p, CW_RES_GLTF);
     init_stage++;
   } else if (init_stage == K_KINDS + 1) {
+    CW_PROFILE_SCOPE("et.rings");
     for (int i = 0; i < 8; i++) {
       char nm[16];
       snprintf(nm, sizeof nm, "Ring%d", i);
@@ -727,7 +738,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
     *done = *total;
     return true;
   }
-  *done = init_stage;
+  *done = wtotal + init_stage;
   return false;
 }
 
