@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.78.23
+
+- **Every game on cartwheel-engine 0.122.0** (program tables generated again, unchanged byte for byte; each clustered-light
+  state still has its shadowless twin; Tint accepts every WebGPU program; the program survey at the default preset
+  finds nothing missing on GL or WebGPU). The engine's nodes write their objects only when a value changed, a bone's
+  skeleton row is worked out only when that bone moved, and terrain followers update after the terrain's patches.
+  The search for faces sharing a plane, which writes nodes into their objects itself, now tells the engine so
+  (cw_node3d_object_touched). The picture: frame 1200 of every game is the same to the bit as 0.78.16's release carts
+  on GL and WebGPU, but for two things that come out either way run to run on GL: the night sky behind Ember
+  Throne's title (41 pixels by 1/255) and, in one run of three, a dark speck of four pixels in Skate's sky; the
+  same with the engine's old ways switched back on (every node written every frame, the old skeleton rule and the
+  old follower order) on both APIs; Ember Throne over a moving camera in all nine areas the
+  same to the bit as 0.78.16's cart on GL and WebGPU (each area's control caught); Erosion's compared frames and
+  title walks the same to the bit.
+- **Timing.** The bar is 8.33 ms p95 on the slower test GPU at full clocks and 4.17 ms on the faster at its peak. The
+  web player in headless Chromium on the slower GPU (0.78.16's cart against this one, wall p95 / frame CPU p95 in ms,
+  the GPU's median clock over the measured frames): GL wood 10.25 / 9.76 to 11.04 / 7.65 (2432, 2405 MHz), start
+  12.01 / 11.64 to 9.66 / 8.70 (2513, 2376), meadow 12.58 / 12.13 to 9.93 / 8.89 (2542, 2430), tide 10.17 / 9.74 to
+  8.25 / 7.62 (2489, 2401); WebGPU wood 9.96 / 8.97 to 10.45 / 7.82 (GPU 8.21 to 8.27; 2446, 2378), start 11.87 /
+  11.19 to 11.13 / 9.89 (2576, 2481), meadow 11.64 / 10.81 to 11.26 / 10.07 (2576, 2470), tide 10.25 / 9.55 to 9.46 /
+  8.67 (2539, 2458); Erosion GL 19.25 / 4.88 to 11.34 / 5.22, WebGPU 11.56 / 5.76 to 11.39 / 4.63 (2568 to 2600 MHz).
+  The frame's CPU time is down in every Ember Throne area (wood GL 9.76 to 7.65 ms); the wood is now held by the GPU.
+  GPU time on the faster GPU at its peak (2260 to 2290 MHz, p95), GL: wood 3.58 to 3.56, start 3.11 to 3.11, meadow
+  3.11 to 3.12, spire 3.03 to 3.03, tide 2.61 to 2.62; WebGPU: wood 3.34 to 3.35, start 3.10 to 3.10, meadow 3.06 to
+  3.06, spire 2.94 to 2.94, tide 2.62 to 2.61; Erosion GL 3.30 to 3.31, WebGPU 3.18 to 3.18 (every row under 4.17).
+- **Tests**: the program survey at the default preset on GL and WebGPU (Destructo's and Detexto's over 400 frames),
+  and the full survey of Jewels, Lanternfall, Pinball, Skate, Towers and Erosion; frame 1200 of every game against
+  0.78.16's release carts and with the engine's reference modes on GL and WebGPU (a GL against WebGPU control caught);
+  Ember Throne's moving camera; Erosion's compared frames, title walks, flash sweep (its strobe controls caught),
+  steady camera, run, features, colour (its control caught) and sound; the coplanar scan with both searches (its
+  controls caught); cart smoke, cart art, cart version, prompts and the keys guard (their controls caught).
+
 ## 0.78.22
 
 - The cart smoke test runs a game still on its loading screen again with four times the frames (up to 24,000), since a

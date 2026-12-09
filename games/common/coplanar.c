@@ -140,6 +140,9 @@ static bool on_visit(cw_node n, void *u) {
   if (memcmp(&was_p, &o->position, sizeof was_p) || memcmp(&was_s, &o->scale, sizeof was_s) || memcmp(&was_q, &o->quaternion, sizeof was_q))
     t3_object_update_matrix_world(o, false);
   if (cw_node_get_prop(n, "visible", &v)) o->visible = v.b;
+  /* the engine writes a node into its object only when the node changed (cartwheel-engine 0.121.0): this write is
+   * not the node's, so the node writes its object again before the next frame, as it would have */
+  cw_node3d_object_touched(n);
   char path[256];
   if (cw_node_path(n, root, path, sizeof path) <= 0) return true;
   /* the first two names of the path, and the node's own when it is deeper (digits dropped: "Insert12" is "Insert") */
