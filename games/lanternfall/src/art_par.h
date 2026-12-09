@@ -153,18 +153,27 @@ static void par_pixel(int k, float fx, float fy, float *a, float *l) {
   }
 }
 
-static void make_par_one(int k, uint8_t *px) {
-  for (int y = 0; y < 512; y++)
+/* a family's rows (cw_parallel_for: each pixel is a pure function of its place and the family, written once: the same
+ * bits on any thread) */
+typedef struct par_rows_ctx { int k; uint8_t *px; } par_rows_ctx;
+static void par_rows(int y0, int y1, int worker, void *vctx) {
+  (void)worker;
+  const par_rows_ctx *c = vctx;
+  for (int y = y0; y < y1; y++)
     for (int x = 0; x < 1024; x++) {
       float a = 0, l = 0; /* four samples a pixel: smooth edges */
       for (int q = 0; q < 4; q++) {
         float sa, sl;
-        par_pixel(k, ((float)x + 0.25f + 0.5f * (float)(q & 1)) / 1024, ((float)y + 0.25f + 0.5f * (float)(q >> 1)) / 512, &sa, &sl);
+        par_pixel(c->k, ((float)x + 0.25f + 0.5f * (float)(q & 1)) / 1024, ((float)y + 0.25f + 0.5f * (float)(q >> 1)) / 512, &sa, &sl);
         a += sa * 0.25f, l += sl * sa;
       }
-      uint8_t *o = px + 4 * (y * 1024 + x);
+      uint8_t *o = c->px + 4 * (y * 1024 + x);
       o[0] = o[1] = o[2] = u8(a > 0 ? l / (a * 4) : 0.8f), o[3] = u8(a);
     }
+}
+static void make_par_one(int k, uint8_t *px) {
+  par_rows_ctx ctx = { k, px };
+  cw_parallel_for(512, 4, par_rows, &ctx);
   if (A.par[k].id) cw_texture_destroy(A.par[k]);
   A.par[k] = cw_texture_from_pixels(1024, 512, px, &(cw_texture_desc){ .repeat = true });
   const char *dump = getenv("LANTERNFALL_PAR_DUMP"); /* (the grounding gate, natively: each family's pixels, raw RGBA rows) */
@@ -175,9 +184,8 @@ static void make_par_one(int k, uint8_t *px) {
     if (f) fwrite(px, 1, 1024 * 512 * 4, f), fclose(f);
   }
 }
-static void make_parallax(uint8_t *px) {
+static void make_parallax_begin(void) {
   if (getenv("LANTERNFALL_PAR_LIFT")) par_lift_rows = atoi(getenv("LANTERNFALL_PAR_LIFT"));
-  for (int k = 0; k < NPAR; k++) make_par_one(k, px);
 }
 /* the trees painted again with one trunk stopped `rows` texture rows above the ground (the gate's control; 0 restores) */
 void art_par_lift(int rows) {

@@ -2096,6 +2096,13 @@ void creature_hero(const player *p, int i, int region, float t) {
   cr_light(lw.x, lw.y, 8, (cw_color){ 1, 0.85f, 0.6f, 1 }, 0.55f, true);
 }
 
+int creatures_init_steps(void) { return 2 + MAXP; }
+/* a part a call: the enemies, the wardens, each hero */
+void creatures_init_step(int i) {
+  if (i == 0) paint_enemies();
+  else if (i == 1) paint_wardens();
+  else paint_hero(i - 2);
+}
 void creatures_init(void) {
   struct timespec a, b;
   clock_gettime(CLOCK_MONOTONIC, &a);

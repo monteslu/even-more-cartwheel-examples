@@ -20,6 +20,8 @@
 #include "creatures.h"
 #include "scenery.h"
 #include "view.h"
+
+#include "cartwheel/profile.h"
 #include "cartwheel/debug.h"
 
 cw_camera2d g_cam;
@@ -88,12 +90,30 @@ static void burst(float x, float y, int n, float speed, float life, float size, 
 /* flashes the effects draw: screen pulses for a warden's tell, a pickup's light */
 static float last_hp_t[MAXP];
 
+/* the painting a part a call (view_init_step), so the loading screen draws between the parts: done in one call it held
+ * the first frame for twenty seconds on a slow machine, the bar at 0%, no different from a game locked up */
+int view_init_steps(void) { return art_init_steps() + creatures_init_steps() + scenery_init_steps() + 1; }
+void view_init_step(int i) {
+  int a = art_init_steps(), c = creatures_init_steps(), s = scenery_init_steps();
+  if (i < a) {
+    CW_PROFILE_SCOPE("lf.art");
+    art_init_step(i);
+  } else if (i < a + c) {
+    static const char *const NAME[] = { "lf.enemies", "lf.wardens", "lf.hero" };
+    CW_PROFILE_SCOPE(NAME[i - a < 2 ? i - a : 2]);
+    creatures_init_step(i - a);
+  } else if (i < a + c + s) {
+    static const char *const NAME[] = { "lf.scenery.decals", "lf.scenery.props", "lf.scenery.supports", "lf.scenery.landmarks", "lf.scenery.tablets", "lf.scenery.map" };
+    int k = i - a - c, n = s - 5;
+    CW_PROFILE_SCOPE(NAME[k < n ? 0 : 1 + k - n]);
+    scenery_init_step(k);
+  } else {
+    if (getenv("LANTERNFALL_NO_GI")) g_gi = false; /* (the perf breakdown) */
+    np = 0;
+  }
+}
 void view_init(void) {
-  art_init();
-  creatures_init();
-  scenery_init();
-  if (getenv("LANTERNFALL_NO_GI")) g_gi = false; /* (the perf breakdown) */
-  np = 0;
+  for (int i = 0; i < view_init_steps(); i++) view_init_step(i);
 }
 
 /* the canvas a window pass draws on: cw_r2d_canvas_size answers for the current or last pass, so before the first one

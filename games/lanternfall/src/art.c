@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "art.h"
+#include "cartwheel/jobs.h"
 #include "world.h"
 
 art A;
@@ -395,11 +396,18 @@ static void make_misc(void) {
       o[0] = o[1] = o[2] = u8(l), o[3] = u8(a);
     }
   A.molten = cw_texture_from_pixels(64, 40, px, &(cw_texture_desc){ .repeat = true });
-  make_parallax(px);
+  make_parallax_begin(); /* (the parallax families follow, one a step: art_init_step) */
 }
 
+/* a part a call (each material's edges and wall, each region's rock, the small textures, each parallax family), so the
+ * loading screen draws between them */
+int art_init_steps(void) { return NMAT + NREGIONS + 1 + NPAR; }
+void art_init_step(int i) {
+  if (i < NMAT) make_lip(i), make_ledge(i), make_wall(i);
+  else if (i < NMAT + NREGIONS) make_rock(i - NMAT);
+  else if (i == NMAT + NREGIONS) make_misc();
+  else make_par_one(i - NMAT - NREGIONS - 1, par_px);
+}
 void art_init(void) {
-  for (int m = 0; m < NMAT; m++) make_lip(m), make_ledge(m), make_wall(m);
-  for (int r = 0; r < NREGIONS; r++) make_rock(r);
-  make_misc();
+  for (int i = 0; i < art_init_steps(); i++) art_init_step(i);
 }

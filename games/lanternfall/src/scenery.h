@@ -8,6 +8,8 @@
 #include "cartwheel/render2d.h"
 
 void scenery_init(void);
+int scenery_init_steps(void);  /* scenery_init in parts, one a call: how many */
+void scenery_init_step(int i); /* part i, in order */
 /* one feature of the region's material centred at (x, y) (world tiles), chosen and turned by the hash h, tinted by the
  * rock's body colour, at most `room` tiles across (the rock round it) */
 void scenery_decal(int material, float x, float y, uint32_t h, cw_color body, float room);

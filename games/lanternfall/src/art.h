@@ -27,6 +27,8 @@ typedef struct art {
 extern art A;
 
 void art_init(void);
+int art_init_steps(void);  /* art_init in parts, one a call: how many */
+void art_init_step(int i); /* part i (0 .. art_init_steps() - 1, in order) */
 int region_material(int region);
 
 /* the parallax families' ground (art_par.h): everything painted standing in a family stands on a band of ground in

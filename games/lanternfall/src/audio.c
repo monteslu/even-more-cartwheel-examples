@@ -140,7 +140,14 @@ static cw_sound make_music(const mood *m) {
   return s;
 }
 
-void audio_init(void) {
+/* a part a call (the sounds, then each mood's music, in the order they were always made), so the loading screen draws
+ * between them */
+int audio_init_steps(void) { return 1 + MOOD_COUNT; }
+void audio_init_step(int i) {
+  if (i > 0) {
+    music[i - 1] = make_music(&MOODS[i - 1]);
+    return;
+  }
   S[SFX_JUMP] = synth(0.12f, 300, 620, 0.1f, 0.22f, 5, 0);
   S[SFX_DJUMP] = synth(0.18f, 500, 1100, 0.15f, 0.22f, 4, 0);
   S[SFX_LAND] = synth(0.1f, 120, 70, 0.6f, 0.3f, 8, 0);
@@ -170,8 +177,10 @@ void audio_init(void) {
   S[SFX_SELECT] = synth(0.14f, 520, 1040, 0, 0.25f, 3, 0);
   S[SFX_BACK] = synth(0.14f, 520, 260, 0, 0.25f, 3, 0);
   S[SFX_MAP] = synth(0.25f, 300, 450, 0.3f, 0.2f, 3, 0);
-  for (int m = 0; m < MOOD_COUNT; m++) music[m] = make_music(&MOODS[m]);
   (void)rnd_state;
+}
+void audio_init(void) {
+  for (int i = 0; i < audio_init_steps(); i++) audio_init_step(i);
 }
 
 void sfx(int id, float gain) { cw_audio_play(S[id], &(cw_play_desc){ .bus = cw_shell_sfx_bus(), .volume = gain }); }

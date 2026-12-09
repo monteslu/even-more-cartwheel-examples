@@ -12,6 +12,8 @@ enum {
 enum { MOOD_GATE, MOOD_ROOTS, MOOD_CAVES, MOOD_DEEP, MOOD_HIGH, MOOD_BLOOM, MOOD_HEART, MOOD_BOSS, MOOD_COUNT };
 
 void audio_init(void);
+int audio_init_steps(void);  /* audio_init in parts, one a call: how many */
+void audio_init_step(int i); /* part i, in order */
 void sfx(int id, float gain);
 void sfx_pitch(int id, float gain, float pitch);
 void music_play(int mood); /* -1 stops */

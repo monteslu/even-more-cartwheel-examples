@@ -20,6 +20,8 @@ enum { L_SKY, L_DROP, L_WALL, L_TILES, L_ACTORS, L_FX, L_WATER, L_FRAME, L_FRONT
 typedef struct view_stats { int sprites, lights, particles, enemies; float submit_ms, end_ms; } view_stats;
 
 void view_init(void);
+int view_init_steps(void);  /* view_init in parts, one a call (the loading screen draws between): how many */
+void view_init_step(int i); /* part i, in order */
 /* camera follows the players inside the room; snap: no easing (a teleport) */
 void view_camera(const sim *s, float dt, bool snap);
 void view_draw(const sim *s, float t);

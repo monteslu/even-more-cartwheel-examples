@@ -207,7 +207,9 @@ static void paint_supports(void);
 static void paint_landmarks(void);
 static void paint_tablets(void);
 static void paint_map(void);
-void scenery_init(void) {
+/* a part a call: each material's features, then the props, supports, landmarks, tablets and the map */
+int scenery_init_steps(void) { return NMAT + 5; }
+void scenery_init_step(int i) {
   static const int SET[NMAT][NDEC] = {
     [MAT_STONE] = { K_BOULDER, K_CRACKS, K_STRATA, K_FOSSIL, K_PEBBLES, K_MOSS },
     [MAT_EARTH] = { K_ROOTS, K_PEBBLES, K_BOULDER, K_ROOTS, K_MOSS, K_CRACKS },
@@ -216,13 +218,16 @@ void scenery_init(void) {
     [MAT_CORAL] = { K_SHELLS, K_FOSSIL, K_PEBBLES, K_BOULDER, K_SHELLS, K_MOSS },
     [MAT_CLOUD] = { K_CLOUD, K_CLOUD, K_PEBBLES, K_STRATA, K_CRACKS, K_BOULDER },
   };
-  for (int m = 0; m < NMAT; m++)
-    for (int v = 0; v < NDEC; v++) DEC[m][v] = paint(SET[m][v], v);
-  paint_props();
-  paint_supports();
-  paint_landmarks();
-  paint_tablets();
-  paint_map();
+  if (i < NMAT)
+    for (int v = 0; v < NDEC; v++) DEC[i][v] = paint(SET[i][v], v);
+  else if (i == NMAT) paint_props();
+  else if (i == NMAT + 1) paint_supports();
+  else if (i == NMAT + 2) paint_landmarks();
+  else if (i == NMAT + 3) paint_tablets();
+  else paint_map();
+}
+void scenery_init(void) {
+  for (int i = 0; i < scenery_init_steps(); i++) scenery_init_step(i);
 }
 
 void scenery_decal(int material, float x, float y, uint32_t h, cw_color body, float room) {

@@ -23,6 +23,7 @@
 #include "cartwheel/input.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/project.h"
 #include "cartwheel/render2d.h"
 #include "cartwheel/prompt.h"
@@ -214,13 +215,6 @@ static void init(void *u) {
   cw_prompt_set_font(font);
   hud_init(font);
   cw_quality_full_resolution(true);
-  if (!world_load(&W, "world.bin")) cw_error("lanternfall: world.bin is missing or from another build");
-  route_bytes = cw_asset_load("route.bin", &route_len);
-  moves_init();
-  audio_init();
-  view_init();
-  G.loaded = true;
-  sim_init(&S, &W, 1);
   cw_debug_i32("game.tick", &G.tick);
   cw_debug_i32("game.room", &G.room);
   cw_debug_i32("game.region", &G.region);
@@ -250,8 +244,38 @@ static void init(void *u) {
 #define LANTERNFALL_AUTO_PLAYERS 1
 #endif
   cw_debug_command("room", "room <n>: every player to the floor of room n (key art on a cart host, where LANTERNFALL_ROOM is read too late)", cmd_room);
-  cw_shell_start(LANTERNFALL_AUTO_PLAYERS);
 #endif
+}
+
+/* The loading, a part a frame under the loading screen (cw_app_desc.warmup): the world, the moves and the sounds, then
+ * the painting (view_init_step), then the simulation. All of it in init held the first frame for twenty seconds on a
+ * slow machine with the bar at 0%, a picture no different from a game locked up. */
+static bool warmup(void *u) {
+  (void)u;
+  static int step;
+  const int sound = audio_init_steps(), paint = view_init_steps(), total = 2 + sound + paint;
+  if (step == 0) {
+    CW_PROFILE_SCOPE("lf.world");
+    if (!world_load(&W, "world.bin")) cw_error("lanternfall: world.bin is missing or from another build");
+    route_bytes = cw_asset_load("route.bin", &route_len);
+    moves_init();
+  } else if (step < 1 + sound) {
+    CW_PROFILE_SCOPE("lf.audio");
+    audio_init_step(step - 1);
+  } else if (step < 1 + sound + paint) view_init_step(step - 1 - sound);
+  else {
+    CW_PROFILE_SCOPE("lf.sim");
+    G.loaded = true;
+    sim_init(&S, &W, 1);
+#ifdef LANTERNFALL_AUTOPILOT
+    cw_shell_start(LANTERNFALL_AUTO_PLAYERS);
+#endif
+    cw_loading_set(total, total, CW_LOAD_ASSETS);
+    return true;
+  }
+  step++;
+  cw_loading_set(step, total, step < 1 + sound ? CW_LOAD_ASSETS : CW_LOAD_TEXTURES);
+  return false;
 }
 
 /* ── input ── */
@@ -472,7 +496,7 @@ static void render(void *u, double alpha) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .title = "Lanternfall", .width = 1280, .height = 720, .debug = true, .init = init, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .title = "Lanternfall", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
   cw_project_apply_app(&app);
   app.save = cw_shell_save_region();
   app.save_size = cw_shell_save_region_size();
