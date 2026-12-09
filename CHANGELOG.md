@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.78.17
+
+- **Lanternfall never looks locked up while loading.** Its init painted every texture and made every sound in one call,
+  which held the first frame for 12 to 22 seconds under "Loading 0%" (the loading screen is drawn only between
+  frames). That work is now a warm-up of parts, one a frame under the loading screen: the world, the sounds, each
+  mood's music, each material's edges and walls, each region's rock, the small textures, each parallax family (painted
+  on the job pool), each creature set and each scenery part, in the order they were always made. Worst loading frame
+  through romdev 11.9 s to 0.33 s; frame 1200 the same to the bit on GL and WebGPU.
+- **Ember Throne never looks locked up while loading.** Its world build ran in one call, which held one frame for 33
+  to 50 seconds under "Loading 0%". It is now a series of stages, one a frame under the loading screen: the setup,
+  the land, each builder, each region's merge, the cliffs' rocks some rows a frame, the rest. The coplanar pass (the
+  longest part) runs on a worker while the screen keeps drawing, the regions in the same order as before, and the
+  stones' and foliage's density maps are made on the job pool. Worst loading frame through romdev 33.5 s to 0.86 s
+  (the slowest left are program compiles in the engine's shader phase and the glTF models, one a frame); frame 1200
+  the same to the bit on GL and WebGPU, and a player's load builds the same world as a test's (the same moved vertices
+  and nodes).
+- The coplanar pass times itself by the wall clock (it read 0 ms in a cart, where the frame's clock stands still), and
+  carries profiler scopes (cop.separate, cop.separate_model).
+
 ## 0.78.16
 
 - **Every game on cartwheel-engine 0.120.0** (program tables generated again, unchanged byte for byte; each clustered-light
