@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "cartwheel/core.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene.h"
@@ -129,6 +130,57 @@ bool view_prepare(int t) {
   game_new(&tmp, t, 1, 1);
   view_build(&tmp);
   return true;
+}
+
+/* ── the playfields' art, painted ahead ──
+ * Each table's art (art.c) is a third of a second of CPU, and a table's build paints three: its own playfield and its
+ * two neighbours' in the room. The warm-up paints each table's once, on the job pool's background workers while the
+ * loading screen draws (art.c touches nothing but its own table and buffer), and a build takes a copy of the one
+ * painted from the same table data (compared byte for byte; anything else is painted there, as before). */
+typedef struct art_slot {
+  table T;
+  uint8_t *px;
+  int w, h;
+  cw_job *job;
+} art_slot;
+static art_slot ART[NTABLES];
+static void art_job(void *u) {
+  art_slot *a = u;
+  a->px = art_paint(&a->T, &a->w, &a->h);
+}
+void view_art_start(void) {
+  for (int t = 0; t < NTABLES; t++) {
+    if (ART[t].job || ART[t].px) continue;
+    memset(&ART[t].T, 0, sizeof ART[t].T);
+    table_build(&ART[t].T, t);
+    ART[t].job = cw_job_background(art_job, &ART[t]);
+  }
+}
+int view_art_ready(void) {
+  int n = 0;
+  for (int t = 0; t < NTABLES; t++) n += !ART[t].job || cw_job_done(ART[t].job);
+  return n;
+}
+void view_art_free(void) {
+  for (int t = 0; t < NTABLES; t++) {
+    if (ART[t].job) cw_job_wait(ART[t].job), ART[t].job = NULL;
+    free(ART[t].px), ART[t].px = NULL;
+  }
+}
+static uint8_t *art_for(const table *T, int id, int *w, int *h) {
+  art_slot *a = id >= 0 && id < NTABLES ? &ART[id] : NULL;
+  if (a && (a->job || a->px) && !memcmp(&a->T, T, sizeof *T)) {
+    if (a->job) cw_job_wait(a->job), a->job = NULL;
+    if (a->px) {
+      size_t n = (size_t)a->w * (size_t)a->h * 4;
+      uint8_t *px = malloc(n);
+      if (!px) abort();
+      memcpy(px, a->px, n);
+      *w = a->w, *h = a->h;
+      return px;
+    }
+  }
+  return art_paint(T, w, h);
 }
 
 /* ── the inserts' shapes (flat, local x along the shape's pointing, unit size) ── */
@@ -417,12 +469,12 @@ static void build_room(const game *g) {
   int k = 0;
   for (int other = 0; other < NTABLES; other++) {
     if (other == g->table_id) continue;
-    table *nt = malloc(sizeof *nt);
+    table *nt = calloc(1, sizeof *nt); /* (zeroed: art_for compares it byte for byte) */
     table_build(nt, other);
     float x0 = k ? 0.9f : -0.9f, dz = -0.15f;
     cabinet_body(room, x0, dz, nt->th.wood, nt->th.col[2]);
     int w, h;
-    uint8_t *px = art_paint(nt, &w, &h);
+    uint8_t *px = art_for(nt, other, &w, &h);
     cw_node pf = room_piece(room, "NeighbourPlayfield", card_geo(0.26f, 0.545f, false), card_mat(px, w, h, 0.32f), false);
     cw_node3d_set_position(pf, (t3_vec3){ x0, 0.002f, dz });
     cw_node bb = room_piece(room, "NeighbourBackbox", card_geo(0.28f, 0.175f, true), card_mat(backbox_paint(nt), BB_W, BB_H, 0.55f), false);
@@ -474,9 +526,8 @@ static void room_sync(void) {
   }
 }
 
-void view_build(const game *g) {
-  table_view *keep = vp;
-  vp = &VS[g->table_id];
+/* a table's build: its parts (build_parts), the coplanar pass over them, the rest (build_end); vp the table's view */
+static void build_parts(const game *g) {
   const table *T = &g->T;
   if (cw_node_valid(V.table)) cw_node_free(V.table);
   memset(V.part, 0, sizeof V.part), memset(V.part_mat, 0, sizeof V.part_mat);
@@ -488,7 +539,7 @@ void view_build(const game *g) {
   /* the playfield */
   {
     int w, h;
-    uint8_t *px = art_paint(T, &w, &h);
+    uint8_t *px = art_for(T, g->table_id, &w, &h);
     t3_texture *tex = t3_texture_new(w, h, px);
     free(px);
     tex->color_space = T3_SRGB_COLOR_SPACE;
@@ -801,13 +852,13 @@ void view_build(const game *g) {
     cw_node dn = piece(V.table, "CanopyBoard", gb_geometry(&d), dm, false);
     cw_node_set(dn, "layers", cw_val_int(4));
   }
-  /* faces laid flush on others (the inserts in the playfield, the ramps' feet on it, the walls' shared faces, the
-   * cabinet's boxes) layered half a millimetre apart, a hundred times what the depth buffer resolves a metre from the
-   * eye: no surface fights another for the depth test (games/common/coplanar.h) */
-  {
-    int left = 0, moved = cop_separate(cw_node3d_object(V.table), 0.0005f, &left);
-    cw_info("pinball: %d vertices moved off shared planes in %.0f ms, %d pairs left", moved, cop_last_ms, left);
-  }
+}
+/* faces laid flush on others (the inserts in the playfield, the ramps' feet on it, the walls' shared faces, the cabinet's
+ * boxes) layered half a millimetre apart, a hundred times what the depth buffer resolves a metre from the eye: no surface
+ * fights another for the depth test (games/common/coplanar.h) */
+#define COP_EPS 0.0005f
+static void build_end(const game *g, int moved, int left) {
+  cw_info("pinball: %d vertices moved off shared planes in %.0f ms, %d pairs left", moved, cop_last_ms, left);
   /* the balls (a ball out of play is hidden, not parked: the spares would share every face) */
   for (int i = 0; i < PB_MAXB; i++) {
     t3_material *m = std_mat(0.97f, 0.97f, 0.98f, 0.04f, 1);
@@ -818,7 +869,35 @@ void view_build(const game *g) {
   }
   V.built = g->table_id;
   cw_node_set(V.table, "visible", cw_val_bool(shown == g->table_id)); /* view_sync shows it */
+}
+
+void view_build(const game *g) {
+  table_view *keep = vp;
+  vp = &VS[g->table_id];
+  build_parts(g);
+  int left = 0, moved = cop_separate(cw_node3d_object(V.table), COP_EPS, &left);
+  build_end(g, moved, left);
   vp = keep;
+}
+
+/* the same build a stage a call (the warm-up): the parts, then the coplanar pass on a background worker while the
+ * loading screen draws (nothing touches the tree meanwhile: the calls only ask whether it is done), then the rest */
+static cop_task *build_cop;
+bool view_build_step(const game *g) {
+  table_view *keep = vp;
+  vp = &VS[g->table_id];
+  bool done = false;
+  if (!build_cop) {
+    build_parts(g);
+    build_cop = cop_separate_start(cw_node3d_object(V.table), COP_EPS, true);
+  } else if (cop_separate_done(build_cop)) {
+    int left = 0, moved = cop_separate_finish(build_cop, &left);
+    build_cop = NULL;
+    build_end(g, moved, left);
+    done = true;
+  }
+  vp = keep;
+  return done;
 }
 
 /* ── every frame ─────────────────────────────────────────────────────── */

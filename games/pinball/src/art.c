@@ -36,7 +36,7 @@ static col3 C(const float *c) { return (col3){ c[0], c[1], c[2] }; }
 static col3 mixc(col3 a, col3 b, float t) { return (col3){ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t }; }
 static col3 scl(col3 a, float k) { return (col3){ a.r * k, a.g * k, a.b * k }; }
 
-static col3 *buf;
+static _Thread_local col3 *buf; /* (one a thread: the warm-up paints the tables on the job pool's workers, view.c) */
 static void put(int x, int y, col3 c, float a) {
   if (x < 0 || y < 0 || x >= AW || y >= AH || a <= 0) return;
   col3 *p = &buf[y * AW + x];

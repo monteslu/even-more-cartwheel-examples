@@ -169,22 +169,38 @@ static void pause_item(int index, void *u) {
 static bool warmup(void *u) {
   (void)u;
   if (G.built) return true;
-  /* every table's view, one a call (the loading bar moves between them): the table select then switches between
-   * views already built instead of building one (a build takes seconds, and froze the screen on every change) */
-  static int step;
+  /* every table's view (the table select then switches between views already built instead of building one: a build
+   * takes seconds, and froze the screen on every change), in steps of a few tens of milliseconds or waits on the job
+   * pool's background workers, the loading bar moving between them: the playfields' art painted, then each table's
+   * parts, its coplanar pass and the rest */
+  static int step, table, stage;
+  enum { STAGES = 2 };
+  const int total = 1 + NTABLES + NTABLES * STAGES;
   if (step == 0) {
     cw_node root = cw_tree_root(cw_scene_app_tree());
     G.camera = cw_node_get(root, "Main/Camera");
     view_init(root);
     if (!G.in_match) game_new(&G.g, 0, 1, 1); /* a table to draw behind the title (an autopilot is already playing) */
-    view_build(&G.g);
+    view_art_start();
+    step = 1;
+  } else if (step == 1) {
+    int ready = view_art_ready();
+    cw_loading_set(1 + ready, total, CW_LOAD_MESHES);
+    if (ready < NTABLES) return false;
+    step = 2;
+    return false;
   } else {
-    int t = step - 1 < G.g.table_id ? step - 1 : step; /* the others, in order */
-    view_prepare(t);
+    static game tmp; /* the other tables: a fresh game on each, the view built from its table data alone (view_prepare) */
+    int t = table == 0 ? G.g.table_id : table - 1 < G.g.table_id ? table - 1 : table; /* the one behind the title first, then the others in order */
+    if (table > 0 && stage == 0) game_new(&tmp, t, 1, 1);
+    const game *g = table == 0 ? &G.g : &tmp;
+    bool built = view_build_step(g); /* (the first call builds the parts and starts the pass; the next wait for it) */
+    stage = built ? 0 : 1;
+    if (built) table++;
   }
-  step++;
-  cw_loading_set(step, NTABLES, CW_LOAD_MESHES);
-  if (step < NTABLES) return false;
+  cw_loading_set(1 + NTABLES + table * STAGES + stage, total, CW_LOAD_MESHES);
+  if (table < NTABLES) return false;
+  view_art_free();
   G.built = true;
   return true;
 }
