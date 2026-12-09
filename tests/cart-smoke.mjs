@@ -23,10 +23,12 @@ const FRAMES = +opt('--frames', 60);
 // a game whose cart draws every world once under a loading screen first runs at least this many frames, so the shot
 // is of the game, not the loading bar (beatsync: its style prewarm, about 90 frames; emberthrone: its shader warm-up under
 // the loading bar, which on lavapipe reaches past 60 frames since its table grew to 696 programs in 0.71.0, and past 150 on
-// a slow CI runner with 815 programs in 0.74.0; erosion: the ball's reflections baked, one a frame, about 80 frames after
+// a slow CI runner with 815 programs in 0.74.0; beatsync since 0.78.19 builds its worlds in its warm-up and shows its own
+// loading card longer, past 300 frames on a fast host; erosion: the ball's reflections baked, one a frame, about 80 frames after
 // the warm-up; pinball, skate, towers: their coplanar passes on a worker under the loading screen since 0.78.18, seconds
 // of loading frames that cost a few ms each, so many more frames before the game shows)
-const LOADING = { beatsync: 150, emberthrone: 260, erosion: 200, pinball: 1000, skate: 1000, towers: 1500 };
+const LOADING = { beatsync: 600, emberthrone: 260, erosion: 200, pinball: 1000, skate: 1000, towers: 1500 };
+const MAX_FRAMES = 24000;
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));
 const OUT = resolve(opt('--out', join(ROOT, 'out/cart-smoke')));
 const PLAYER = (process.env.WASMCART || 'npx --yes wasmcart@0.36.2').split(' ');
@@ -64,26 +66,36 @@ for (const game of games.length ? games : ALL) {
   const auto = join(CARTS, `${game}_auto.wasc`);
   const cart = existsSync(auto) ? auto : join(CARTS, `${game}.wasc`), shot = join(OUT, `${game}.png`);
   if (!existsSync(cart)) { console.error(`${game}: no ${cart}`); failed++; continue; }
-  const t0 = Date.now();
-  const frames = Math.max(FRAMES, LOADING[game] || 0);
-  const r = spawnSync(PLAYER[0], [...PLAYER.slice(1), 'play', cart, '--frames', String(frames), '--shot', shot],
-    { encoding: 'utf8', timeout: +(process.env.CW_RUN_TIMEOUT_MS || 900000), maxBuffer: 64 << 20 });
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  const problems = [];
-  if (r.error || r.status !== 0) problems.push(r.error ? r.error.message : `exited ${r.status ?? r.signal}`);
-  const ran = /ran (\d+) frames\s+(\d+)x(\d+)/.exec(r.stdout || '');
-  if (!ran || +ran[1] !== frames) problems.push(`did not report ${frames} frames`);
-  if (!/render pipeline \(WebGPU\)/.test(out)) problems.push('did not start its WebGPU pipeline');
-  if (/no program and are not drawn|\[error\]/.test(out)) problems.push('logged an error');
-  let pic = null;
-  if (existsSync(shot)) {
-    pic = colours(shot);
-    if (ran && (pic.w !== +ran[2] || pic.h !== +ran[3])) problems.push(`picture ${pic.w}x${pic.h}, the cart ran at ${ran[2]}x${ran[3]}`);
-    // a picture, or a dithered 1-bit picture (two colours, each a real share of the frame: Detexto's default look)
-    const oneBit = pic.ink + pic.paper >= 0.9 && pic.paper >= 0.05;
-    if (pic.n < 1000 && !oneBit) problems.push(`picture has only ${pic.n} colours (blank or nearly)`);
-  } else problems.push('wrote no picture');
+  // a game still on a loading screen at the end of its run (only the two problems a loading screen gives: no game
+  // pipeline yet, a blank picture) runs again with four times the frames, up to MAX_FRAMES: loading frames cost a few ms
+  // each and a background job (a coplanar pass on a worker) takes the same seconds whatever the frame count, so a fixed
+  // count passes on a fast runner and not on a slow one. A game that never gets past it still fails.
+  let frames = Math.max(FRAMES, LOADING[game] || 0), problems, pic, secs, out, ran;
+  for (;;) {
+    const t0 = Date.now();
+    const r = spawnSync(PLAYER[0], [...PLAYER.slice(1), 'play', cart, '--frames', String(frames), '--shot', shot],
+      { encoding: 'utf8', timeout: +(process.env.CW_RUN_TIMEOUT_MS || 900000), maxBuffer: 64 << 20 });
+    secs = ((Date.now() - t0) / 1000).toFixed(1);
+    out = `${r.stdout || ''}${r.stderr || ''}`;
+    problems = [];
+    if (r.error || r.status !== 0) problems.push(r.error ? r.error.message : `exited ${r.status ?? r.signal}`);
+    ran = /ran (\d+) frames\s+(\d+)x(\d+)/.exec(r.stdout || '');
+    if (!ran || +ran[1] !== frames) problems.push(`did not report ${frames} frames`);
+    if (!/render pipeline \(WebGPU\)/.test(out)) problems.push('did not start its WebGPU pipeline');
+    if (/no program and are not drawn|\[error\]/.test(out)) problems.push('logged an error');
+    pic = null;
+    if (existsSync(shot)) {
+      pic = colours(shot);
+      if (ran && (pic.w !== +ran[2] || pic.h !== +ran[3])) problems.push(`picture ${pic.w}x${pic.h}, the cart ran at ${ran[2]}x${ran[3]}`);
+      // a picture, or a dithered 1-bit picture (two colours, each a real share of the frame: Detexto's default look)
+      const oneBit = pic.ink + pic.paper >= 0.9 && pic.paper >= 0.05;
+      if (pic.n < 1000 && !oneBit) problems.push(`picture has only ${pic.n} colours (blank or nearly)`);
+    } else problems.push('wrote no picture');
+    const loading = problems.length && problems.every((m) => m === 'did not start its WebGPU pipeline' || /^picture has only \d+ colours/.test(m));
+    if (!loading || frames * 4 > MAX_FRAMES) break;
+    console.log(`${game}: still loading after ${frames} frames (${secs} s): again with ${frames * 4}`);
+    frames *= 4;
+  }
   if (problems.length) {
     failed++;
     console.error(`${game}: FAIL (${secs} s)\n  ${problems.join('\n  ')}\n${out.split('\n').filter((l) => !/\[debug\]/.test(l)).slice(-15).join('\n')}`);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.78.22
+
+- The cart smoke test runs a game still on its loading screen again with four times the frames (up to 24,000), since a
+  background job under the loading screen takes the same seconds however few milliseconds each loading frame costs;
+  Beatsync's floor goes to 600 frames. 0.78.18 to 0.78.21's release runs stopped at that check (Pinball, Skate and
+  Towers were still loading at 1,000 to 1,500 frames on the CI runner), so this is the release that carries their carts.
+
 ## 0.78.21
 
 - The cart smoke test runs Pinball, Skate and Towers long enough to get past their loading screens (their coplanar
