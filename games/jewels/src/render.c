@@ -36,6 +36,8 @@ static struct {
   unsigned caustic_tex, dummy_tex, studio_tex;
   float *caustic; /* the bake, RGBA float, 6 kinds side by side */
   int bake_kind, bake_row, studio_row;
+  int soft_step;  /* the soften after the last kind, a band of rows a step (0: not begun) */
+  float *soft_tmp;
   float *studio; /* the stones' studio map (shaders.c), baked in rows */
 } R;
 
@@ -719,25 +721,35 @@ static void bake_exit(const float pos[3], const float dir[3], const float w[3], 
   for (int i = 0; i < 3; i++) px[i] += w[i] * b->sp[i] * b->s;
 }
 
+#define BAKE_G 220   /* photons a row and rows a kind (the grid over each stone) */
+#define BAKE_ROWS (BAKE_G / 20) /* rows a step */
+#define SOFT_BAND 16
+#define SOFT_STEPS (2 * (CAUSTIC_N / SOFT_BAND))
+static void soften_step(void);
+int jw_render_bake_steps(void) { return 6 * ((BAKE_G + BAKE_ROWS - 1) / BAKE_ROWS) + SOFT_STEPS + (JW_STUDIO_N + 2 + 31) / 32; }
 bool jw_render_bake_step(void) {
   if (!R.caustic) {
     R.caustic = calloc((size_t)CAUSTIC_N * 6 * CAUSTIC_N * 4, sizeof(float));
     R.bake_kind = 0, R.bake_row = 0;
   }
+  if (R.bake_kind >= 6 && R.soft_step < SOFT_STEPS) {
+    soften_step();
+    return false; /* (the studio next) */
+  }
   if (R.bake_kind >= 6) {
-    /* then the studio the stones see, 64 rows a step */
+    /* then the studio the stones see, 32 rows a step */
     const int H = JW_STUDIO_N + 2;
     if (!R.studio) R.studio = malloc((size_t)JW_STUDIO_N * H * 4 * sizeof(float));
     if (R.studio_row >= H) return true;
-    jw_studio_rows(R.studio, R.studio_row, 64);
-    R.studio_row += 64;
+    jw_studio_rows(R.studio, R.studio_row, 32);
+    R.studio_row += 32;
     return R.studio_row >= H;
   }
   const jw_cut *c = &jw_cuts[R.bake_kind];
   float *img = R.caustic + (size_t)R.bake_kind * CAUSTIC_N * 4;
   bake_ctx b = { img, -c->zmin * 0.82f, 0, { -jw_key_dir[0], -jw_key_dir[1], -jw_key_dir[2] } };
   /* photons on a grid over the stone, seen from the key light: each carries the light of its patch of the tray */
-  const int G = 220;
+  const int G = BAKE_G;
   float span = c->radius * 1.05f;
   /* a patch of the beam: its area on the tray, over a texel's */
   float beam = (2 * span / G) * (2 * span / G) / jw_key_dir[2];
@@ -748,7 +760,7 @@ bool jw_render_bake_step(void) {
   float l = sqrtf(T1[0] * T1[0] + T1[1] * T1[1] + T1[2] * T1[2]);
   for (int i = 0; i < 3; i++) T1[i] /= l;
   T2[0] = L[1] * T1[2] - L[2] * T1[1], T2[1] = L[2] * T1[0] - L[0] * T1[2], T2[2] = L[0] * T1[1] - L[1] * T1[0];
-  int rows = G / 20;
+  int rows = BAKE_ROWS;
   for (int r = R.bake_row; r < R.bake_row + rows && r < G; r++)
     for (int q = 0; q < G; q++) {
       float a = (2 * ((float)q + 0.5f) / G - 1) * span, bb = (2 * ((float)r + 0.5f) / G - 1) * span;
@@ -774,13 +786,18 @@ bool jw_render_bake_step(void) {
     R.bake_row = 0;
     R.bake_kind++;
   }
-  if (R.bake_kind < 6) return false;
-  /* soften: the key is a softbox, not a point (the light lightly, keeping its rays; the shadow more) */
+  return false;
+}
+/* soften: the key is a softbox, not a point (the light lightly, keeping its rays; the shadow more). Two passes, each a
+ * band of SOFT_BAND rows a step (a pass reads its copy of the bake made at its start: the same as the whole pass at once) */
+static void soften_step(void) {
   int W = CAUSTIC_N * 6, H = CAUSTIC_N;
-  float *tmp = malloc((size_t)W * H * 4 * sizeof(float));
-  for (int pass = 0; pass < 2; pass++) {
-    memcpy(tmp, R.caustic, (size_t)W * H * 4 * sizeof(float));
-    for (int y = 0; y < H; y++)
+  if (!R.soft_tmp) R.soft_tmp = malloc((size_t)W * H * 4 * sizeof(float));
+  float *tmp = R.soft_tmp;
+  int pass = R.soft_step / (H / SOFT_BAND), y0 = R.soft_step % (H / SOFT_BAND) * SOFT_BAND;
+  {
+    if (y0 == 0) memcpy(tmp, R.caustic, (size_t)W * H * 4 * sizeof(float));
+    for (int y = y0; y < y0 + SOFT_BAND; y++)
       for (int x = 0; x < W; x++)
         for (int ch = pass ? 3 : 0; ch < 4; ch++) {
           int rad = pass ? 2 : 1;
@@ -795,12 +812,11 @@ bool jw_render_bake_step(void) {
           R.caustic[(y * W + x) * 4 + ch] = s / n;
         }
   }
-  free(tmp);
-  return false; /* the studio next */
+  if (++R.soft_step == SOFT_STEPS) free(R.soft_tmp), R.soft_tmp = NULL;
 }
 
 static void upload_caustics(void) {
-  if (R.caustic_tex || !R.caustic || R.bake_kind < 6) return;
+  if (R.caustic_tex || !R.caustic || R.bake_kind < 6 || R.soft_step < SOFT_STEPS) return;
   int W = CAUSTIC_N * 6, H = CAUSTIC_N;
   uint16_t *half = malloc((size_t)W * H * 4 * sizeof(uint16_t));
   for (int i = 0; i < W * H * 4; i++) {

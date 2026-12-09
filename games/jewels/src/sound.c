@@ -43,133 +43,149 @@ static int bell(float hz, float secs, float bright, float gain, bool add) {
   return n;
 }
 
-void jw_sound_init(void) {
-  pcm = calloc(RATE * 8, sizeof(float));
+/* in nine steps of a few tens of milliseconds (the warm-up makes them one a frame): the same sounds in the same order */
+bool jw_sound_init_step(void) {
+  static int part;
   int n;
-  /* the cursor: a small wooden tick */
-  n = (int)(0.05f * RATE);
-  {
-    float lp = 0;
+  if (part == 0) {
+    pcm = calloc(RATE * 8, sizeof(float));
+    /* the cursor: a small wooden tick */
+    n = (int)(0.05f * RATE);
+    {
+      float lp = 0;
+      for (int i = 0; i < n; i++) {
+        float t = (float)i / RATE;
+        lp += (nz() - lp) * 0.35f;
+        pcm[i] = (lp * 0.6f + 0.6f * sinf(PI2 * 820 * t)) * expf(-t * 140) * 0.35f;
+      }
+    }
+    snd[S_TICK] = make(n);
+    n = bell(1567.98f, 0.5f, 0.7f, 0.16f, false), snd[S_PICK] = make(n);
+    n = bell(1174.66f, 0.35f, 0.4f, 0.12f, false), snd[S_PUT] = make(n);
+  } else if (part == 1) {
+    /* the swap: a soft slide across velvet */
+    n = (int)(0.22f * RATE);
+    {
+      float lp = 0, lp2 = 0;
+      for (int i = 0; i < n; i++) {
+        float t = (float)i / (float)n;
+        lp += (nz() - lp) * (0.05f + 0.15f * t), lp2 += (lp - lp2) * 0.3f;
+        pcm[i] = lp2 * sinf(3.14159f * t) * 0.9f;
+      }
+    }
+    snd[S_SWAP] = make(n);
+  } else if (part == 2) {
+    /* the spring back: a muted knock */
+    n = (int)(0.12f * RATE);
     for (int i = 0; i < n; i++) {
       float t = (float)i / RATE;
-      lp += (nz() - lp) * 0.35f;
-      pcm[i] = (lp * 0.6f + 0.6f * sinf(PI2 * 820 * t)) * expf(-t * 140) * 0.35f;
+      pcm[i] = sinf(PI2 * 190 * t * (1 + 0.5f * expf(-t * 40))) * expf(-t * 38) * 0.4f;
     }
-  }
-  snd[S_TICK] = make(n);
-  n = bell(1567.98f, 0.5f, 0.7f, 0.16f, false), snd[S_PICK] = make(n);
-  n = bell(1174.66f, 0.35f, 0.4f, 0.12f, false), snd[S_PUT] = make(n);
-  /* the swap: a soft slide across velvet */
-  n = (int)(0.22f * RATE);
-  {
-    float lp = 0, lp2 = 0;
-    for (int i = 0; i < n; i++) {
-      float t = (float)i / (float)n;
-      lp += (nz() - lp) * (0.05f + 0.15f * t), lp2 += (lp - lp2) * 0.3f;
-      pcm[i] = lp2 * sinf(3.14159f * t) * 0.9f;
+    snd[S_KNOCK] = make(n);
+    /* the landing: a velvet thud */
+    n = (int)(0.16f * RATE);
+    {
+      float lp = 0;
+      for (int i = 0; i < n; i++) {
+        float t = (float)i / RATE;
+        lp += (nz() - lp) * 0.06f;
+        pcm[i] = (sinf(PI2 * 95 * t) * 0.7f + lp * 1.5f) * expf(-t * 30) * 0.3f;
+      }
     }
-  }
-  snd[S_SWAP] = make(n);
-  /* the spring back: a muted knock */
-  n = (int)(0.12f * RATE);
-  for (int i = 0; i < n; i++) {
-    float t = (float)i / RATE;
-    pcm[i] = sinf(PI2 * 190 * t * (1 + 0.5f * expf(-t * 40))) * expf(-t * 38) * 0.4f;
-  }
-  snd[S_KNOCK] = make(n);
-  /* the landing: a velvet thud */
-  n = (int)(0.16f * RATE);
-  {
-    float lp = 0;
-    for (int i = 0; i < n; i++) {
-      float t = (float)i / RATE;
-      lp += (nz() - lp) * 0.06f;
-      pcm[i] = (sinf(PI2 * 95 * t) * 0.7f + lp * 1.5f) * expf(-t * 30) * 0.3f;
+    snd[S_LAND] = make(n);
+  } else if (part == 3) {
+    /* the clears: a chime a step of a cascade, up a pentatonic scale from C5 */
+    static const float penta[N_CHIMES] = { 523.25f, 587.33f, 659.25f, 783.99f, 880.0f, 1046.5f, 1174.66f, 1318.51f, 1567.98f, 1760.0f };
+    for (int k = 0; k < N_CHIMES; k++) {
+      n = bell(penta[k], 1.4f, 0.8f, 0.14f, false);
+      bell(penta[k] * 1.5f, 1.4f, 0.4f, 0.05f, true); /* a fifth over it, quietly */
+      chime[k] = make(n);
     }
-  }
-  snd[S_LAND] = make(n);
-  /* the clears: a chime a step of a cascade, up a pentatonic scale from C5 */
-  static const float penta[N_CHIMES] = { 523.25f, 587.33f, 659.25f, 783.99f, 880.0f, 1046.5f, 1174.66f, 1318.51f, 1567.98f, 1760.0f };
-  for (int k = 0; k < N_CHIMES; k++) {
-    n = bell(penta[k], 1.4f, 0.8f, 0.14f, false);
-    bell(penta[k] * 1.5f, 1.4f, 0.4f, 0.05f, true); /* a fifth over it, quietly */
-    chime[k] = make(n);
-  }
-  /* the stone breaking: a glassy spray of tiny high partials */
-  n = (int)(0.5f * RATE);
-  memset(pcm, 0, sizeof(float) * (size_t)n);
-  for (int k = 0; k < 24; k++) {
-    float hz = 2500 + 5500 * (nz() * 0.5f + 0.5f), at = (nz() * 0.5f + 0.5f) * 0.12f;
-    int s = (int)(at * RATE);
-    for (int i = s; i < n; i++) {
-      float t = (float)(i - s) / RATE;
-      pcm[i] += sinf(PI2 * hz * t) * expf(-t * 30) * 0.035f;
-    }
-  }
-  shatter = make(n);
-  /* the hint: two soft tones */
-  n = bell(1318.51f, 0.9f, 0.5f, 0.10f, false);
-  {
-    int off = (int)(0.12f * RATE);
-    double ph = 0;
-    for (int i = off; i < n; i++) {
-      float t = (float)(i - off) / RATE;
-      ph += PI2 * 1567.98 / RATE;
-      pcm[i] += (float)sin(ph) * expf(-t * 3) * 0.09f;
-    }
-  }
-  snd[S_HINT] = make(n);
-  /* a harp's glissando (reshuffle: down; the finale: up, longer) */
-  for (int which = 0; which < 2; which++) {
-    int notes = which ? 14 : 9;
-    float each = which ? 0.07f : 0.05f;
-    n = (int)((each * (float)notes + 1.6f) * RATE);
+  } else if (part == 4) {
+    /* the stone breaking: a glassy spray of tiny high partials */
+    n = (int)(0.5f * RATE);
     memset(pcm, 0, sizeof(float) * (size_t)n);
-    for (int k = 0; k < notes; k++) {
-      int d = which ? k : notes - 1 - k;
-      static const int sc[5] = { 0, 2, 4, 7, 9 };
-      float hz = 261.63f * powf(2.0f, (float)(sc[d % 5] + 12 * (d / 5)) / 12.0f) * (which ? 2 : 2);
-      int s = (int)((float)k * each * RATE);
-      double ph = 0;
+    for (int k = 0; k < 24; k++) {
+      float hz = 2500 + 5500 * (nz() * 0.5f + 0.5f), at = (nz() * 0.5f + 0.5f) * 0.12f;
+      int s = (int)(at * RATE);
       for (int i = s; i < n; i++) {
         float t = (float)(i - s) / RATE;
-        ph += PI2 * hz / RATE;
-        float v = (float)(sin(ph) + 0.3 * sin(2 * ph) + 0.1 * sin(3 * ph));
-        pcm[i] += v * expf(-t * 3.2f) * 0.08f * (i - s < 40 ? (float)(i - s) / 40 : 1);
+        pcm[i] += sinf(PI2 * hz * t) * expf(-t * 30) * 0.035f;
       }
     }
-    snd[which ? S_FINALE : S_SHUFFLE] = make(n);
-  }
-  n = bell(880, 0.12f, 0.3f, 0.12f, false), snd[S_MENU] = make(n);
-  n = bell(1318.51f, 0.4f, 0.5f, 0.14f, false), snd[S_SELECT] = make(n);
-  n = bell(659.25f, 0.3f, 0.4f, 0.12f, false), snd[S_BACK] = make(n);
-  /* the music's instruments, each at one pitch: a pad (C4), a celesta (C5), a bass (C2) */
-  n = (int)(7.4f * RATE);
-  {
-    double ph[4] = { 0 };
-    static const float det[4] = { 1.0f, 1.004f, 0.997f, 2.001f };
-    float lp = 0;
+    shatter = make(n);
+  } else if (part == 5) {
+    /* the hint: two soft tones */
+    n = bell(1318.51f, 0.9f, 0.5f, 0.10f, false);
+    {
+      int off = (int)(0.12f * RATE);
+      double ph = 0;
+      for (int i = off; i < n; i++) {
+        float t = (float)(i - off) / RATE;
+        ph += PI2 * 1567.98 / RATE;
+        pcm[i] += (float)sin(ph) * expf(-t * 3) * 0.09f;
+      }
+    }
+    snd[S_HINT] = make(n);
+  } else if (part == 6) {
+    /* a harp's glissando (reshuffle: down; the finale: up, longer) */
+    for (int which = 0; which < 2; which++) {
+      int notes = which ? 14 : 9;
+      float each = which ? 0.07f : 0.05f;
+      n = (int)((each * (float)notes + 1.6f) * RATE);
+      memset(pcm, 0, sizeof(float) * (size_t)n);
+      for (int k = 0; k < notes; k++) {
+        int d = which ? k : notes - 1 - k;
+        static const int sc[5] = { 0, 2, 4, 7, 9 };
+        float hz = 261.63f * powf(2.0f, (float)(sc[d % 5] + 12 * (d / 5)) / 12.0f) * (which ? 2 : 2);
+        int s = (int)((float)k * each * RATE);
+        double ph = 0;
+        for (int i = s; i < n; i++) {
+          float t = (float)(i - s) / RATE;
+          ph += PI2 * hz / RATE;
+          float v = (float)(sin(ph) + 0.3 * sin(2 * ph) + 0.1 * sin(3 * ph));
+          pcm[i] += v * expf(-t * 3.2f) * 0.08f * (i - s < 40 ? (float)(i - s) / 40 : 1);
+        }
+      }
+      snd[which ? S_FINALE : S_SHUFFLE] = make(n);
+    }
+  } else if (part == 7) {
+    n = bell(880, 0.12f, 0.3f, 0.12f, false), snd[S_MENU] = make(n);
+    n = bell(1318.51f, 0.4f, 0.5f, 0.14f, false), snd[S_SELECT] = make(n);
+    n = bell(659.25f, 0.3f, 0.4f, 0.12f, false), snd[S_BACK] = make(n);
+  } else if (part == 8) {
+    /* the music's instruments, each at one pitch: a pad (C4), a celesta (C5), a bass (C2) */
+    n = (int)(7.4f * RATE);
+    {
+      double ph[4] = { 0 };
+      static const float det[4] = { 1.0f, 1.004f, 0.997f, 2.001f };
+      float lp = 0;
+      for (int i = 0; i < n; i++) {
+        float t = (float)i / (float)n, s = 0;
+        for (int k = 0; k < 4; k++) {
+          ph[k] += 261.63 * det[k] / RATE;
+          s += (float)(2 * (ph[k] - floor(ph[k])) - 1) * (k == 3 ? 0.3f : 1);
+        }
+        float env = fminf(1, t * 3.5f) * fminf(1, (1 - t) * 2.5f);
+        lp += (s - lp) * 0.035f;
+        pcm[i] = lp * env * 0.09f;
+      }
+    }
+    pad_note = make(n);
+    n = bell(523.25f, 2.0f, 0.35f, 0.12f, false), celesta = make(n);
+    n = (int)(2.0f * RATE);
     for (int i = 0; i < n; i++) {
-      float t = (float)i / (float)n, s = 0;
-      for (int k = 0; k < 4; k++) {
-        ph[k] += 261.63 * det[k] / RATE;
-        s += (float)(2 * (ph[k] - floor(ph[k])) - 1) * (k == 3 ? 0.3f : 1);
-      }
-      float env = fminf(1, t * 3.5f) * fminf(1, (1 - t) * 2.5f);
-      lp += (s - lp) * 0.035f;
-      pcm[i] = lp * env * 0.09f;
+      float t = (float)i / RATE;
+      pcm[i] = (sinf(PI2 * 65.41f * t) + 0.25f * sinf(PI2 * 130.81f * t)) * expf(-t * 1.6f) * fminf(1, t * 60) * 0.3f;
     }
+    bass = make(n);
+    free(pcm);
+    pcm = NULL;
   }
-  pad_note = make(n);
-  n = bell(523.25f, 2.0f, 0.35f, 0.12f, false), celesta = make(n);
-  n = (int)(2.0f * RATE);
-  for (int i = 0; i < n; i++) {
-    float t = (float)i / RATE;
-    pcm[i] = (sinf(PI2 * 65.41f * t) + 0.25f * sinf(PI2 * 130.81f * t)) * expf(-t * 1.6f) * fminf(1, t * 60) * 0.3f;
-  }
-  bass = make(n);
-  free(pcm);
-  pcm = NULL;
+  return ++part >= 9;
+}
+void jw_sound_init(void) {
+  while (!jw_sound_init_step()) {}
 }
 
 static void play(cw_sound s, float vol, float pitch) {

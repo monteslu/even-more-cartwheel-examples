@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cartwheel/audio.h"
 #include "cartwheel/core.h"
@@ -529,25 +530,42 @@ static void render(void *u, double alpha) {
 
 /* ── start up ────────────────────────────────────────────────────────── */
 
+static double wall_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+/* every step a few tens of milliseconds, the loading screen drawn between them: the sounds (made in nine), the cuts and
+ * the renderer, the glyphs (each font's range in four parts, in order), then the bake's steps (as many as fit in about
+ * 30 ms a frame; each step the same work in the same order however many share a frame) */
 static bool warmup(void *u) {
   (void)u;
-  if (!G.built) {
+  static int step, bake_steps;
+  enum { S_SOUND, S_BUILD = S_SOUND + 9, S_GLYPHS, S_BAKE = S_GLYPHS + 8 };
+  const int total = S_BAKE + jw_render_bake_steps();
+  if (step < S_BUILD) {
+    jw_sound_init_step();
+  } else if (step == S_BUILD) {
     jw_cuts_build();
     jw_render_init(frame_fn, NULL);
+  } else if (step < S_BAKE) {
     /* every glyph the panel and the gains can show, under the loading screen: the first cascade drew its counter's
      * letters for the first time (about 35 ms of CPU in that frame on WebGPU) */
-    cw_font_preload_range(serif, 32, 126);
-    cw_font_preload_range(sans, 32, 126);
-    G.built = true;
-    if (!G.in_match) jw_game_new(&G.g, 0x5eed1234u); /* a board to show behind the title */
-    return false;
+    int k = step - S_GLYPHS;
+    int first = 32 + 24 * (k % 4);
+    cw_font_preload_range(k < 4 ? serif : sans, (uint32_t)first, k % 4 == 3 ? 126u : (uint32_t)first + 23);
+    if (k == 7) {
+      G.built = true;
+      if (!G.in_match) jw_game_new(&G.g, 0x5eed1234u); /* a board to show behind the title */
+    }
+  } else if (!G.baked) {
+    double t0 = wall_ms();
+    do G.baked = jw_render_bake_step(), bake_steps++;
+    while (!G.baked && wall_ms() - t0 < 30);
   }
-  if (!G.baked) {
-    for (int i = 0; i < 4 && !G.baked; i++) G.baked = jw_render_bake_step();
-    { static int steps; cw_loading_set(++steps, 22, CW_LOAD_TEXTURES); }
-    return G.baked;
-  }
-  return true;
+  if (step < S_BAKE) step++;
+  cw_loading_set(step + bake_steps, total, CW_LOAD_TEXTURES);
+  return G.baked;
 }
 
 static void init(void *u) {
@@ -564,7 +582,7 @@ static void init(void *u) {
                                   .font = serif, .accent = (cw_color){ 0.98f, 0.82f, 0.45f, 1 } });
   cw_quality_full_resolution(true);
   if (getenv("JEWELS_QUALITY")) cw_quality_set((cw_quality)CW_CLAMP(atoi(getenv("JEWELS_QUALITY")), 0, CW_QUALITY_COUNT - 1), true);
-  jw_sound_init();
+  /* (the sounds are made in the warm-up) */
   jw_fx_init(&G.fx);
   cw_post_settings *ps = cw_pipeline_settings(cw_pipeline_of(cw_scene_app_tree()));
   ps->hdr = true;

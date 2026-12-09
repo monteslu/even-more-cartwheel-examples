@@ -91,6 +91,7 @@ void jw_render_init(jw_frame_fn fn, void *user);
 const jw_render_stats *jw_render_get_stats(void);
 /* the caustic and shadow each stone throws on the velvet: baked on the CPU in steps (call until it returns true) */
 bool jw_render_bake_step(void);
+int jw_render_bake_steps(void); /* how many steps the bake takes */
 /* the world camera, for the effects: canvas position of a world point */
 void jw_world_to_canvas(float x, float y, float z, float *px, float *py);
 
