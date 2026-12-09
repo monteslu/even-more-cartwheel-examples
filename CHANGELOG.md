@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.78.14
+
+- **Every game on cartwheel-engine 0.117.8** (program tables generated again, unchanged; Tint accepts every WebGPU
+  program). The engine's GL path makes about two fifths fewer WebGL calls a frame and the web player keeps at most
+  three GL frames in flight; its occlusion queries now answer the same on GL and WebGPU (no game here turns them on).
+  Frame 1200 of every game is the same to the bit as 0.78.13's release carts on GL and WebGPU but for one Jewels pixel
+  by 1/255 on GL, now the same as its dev cart; Erosion's compared frames and title walks are the same too. Ember
+  Throne's moving camera over the wood is the same to the bit on both APIs and over the meadow on WebGPU; on GL two of
+  the meadow's six shots differ on grass edges under the anti-aliasing (0.015% of the pixels at most, up to 26/255),
+  the same picture (two runs of this build give the same frames to the bit).
+- **Ember Throne GPU time** (p95, v0.78.13's cart against this one, interleaved): on the faster test GPU at its peak
+  clocks every area as before (GL wood 3.92 to 3.90 ms, WebGPU wood 3.72 to 3.72, every area under 4.17); on the
+  slower test GPU at a fixed 2600 MHz GL wood 11.79 to 11.68, start 10.30 to 10.22, meadow 10.32 to 10.24, spire 10.03
+  to 10.29, tide 8.53 to 8.56, WebGPU wood 10.45 to 10.61, start 9.54 to 9.50, meadow 9.59 to 9.58, spire 9.24 to 9.44,
+  tide 8.12 to 8.11 (one round each: within its noise). A player's frame there (the web player in headless Chromium,
+  uncapped, the GPU at its own clocks, 2350 to 2600 MHz) is bound by the processor it shares with the GPU: wood 11.5 to
+  11.6 ms on GL and 18.5 to 18.6 on WebGPU, spire 9.9 to 9.7 and 15.0 to 14.4. **Erosion** the same (faster test GPU
+  GL 3.35 to 3.35 ms, WebGPU 3.18 to 3.18; slower GL 8.93 to 8.97, WebGPU 9.67 to 9.82).
+- **Tests**: this release's checks: the program survey of every game on GL and WebGPU (nothing missing), frame 1200
+  of every game against 0.78.13's release carts and against this commit's dev carts on GL and WebGPU (a GL against
+  WebGPU control caught), Ember Throne's wood and meadow over a moving camera against 0.78.13's cart on GL and WebGPU
+  (its moving-camera control caught), its gates (controls, story, story skip, reactive, boss intro), the blade trail on
+  GL and WebGPU and the lock-on framing, the motion check, the steady camera (its controls caught) and the grounding
+  check (its controls caught), cart smoke, cart art, prompts and the keys guard (their controls caught); Erosion on GL
+  and WebGPU: the flash sweep of the lap and the falls (their strobe controls caught), the steady camera (its shake
+  controls caught), the grounding check (its control caught), the newcomer's lap with no falls, every course's
+  features, colour on a player's load of this build's cart and of 0.78.13's release cart (its control caught), and
+  sound on GL (its controls caught).
+
 ## 0.78.13
 
 - **Every game on cartwheel-engine 0.117.5** (program tables generated again, unchanged; Tint accepts every WebGPU
