@@ -121,6 +121,7 @@ static void shell_screen(cw_shell_screen from, cw_shell_screen to, void *u) {
 
 /* ── the match ──────────────────────────────────────────────────────── */
 
+static int g_world_steps; /* the world's steps on the loading bar (the map's follow them in the warm-up) */
 static bool build_world_step(void) {
   if (G.built) return true;
   static bool view_done;
@@ -128,6 +129,7 @@ static bool build_world_step(void) {
   if (!view_done) {
     int done, total;
     view_done = view_init_step(root, &done, &total);
+    g_world_steps = total + 1;
     cw_loading_set(done, total + 1, CW_LOAD_MESHES);
     return false;
   }
@@ -170,6 +172,38 @@ static const char *dev_env(const char *name) {
 #endif
 }
 
+/* The map's view: built, its lightmap applied and its faces laid apart in seconds of work, cut into steps of a few tens
+ * of milliseconds and waits on background workers (view_map_step) under the engine's loading screen: the warm-up's
+ * steps for the map behind the title, a loading phase (cw_loading_begin) for a map put in play, so the window never
+ * stands still. map_go puts the sim on the map at once (the tick it is called in sees it) and takes a copy of the map
+ * for the view; render() leaves the view alone until it is built. */
+static const char *bake_out(void) { /* (native development: TOWERS_BAKE bakes the map instead, in render as before) */
+  const char *b = getenv("TOWERS_BAKE");
+  return b && *b ? b : NULL;
+}
+static tdmap g_view_map;   /* the map the view is to show */
+static bool g_view_pending; /* its view is still to build */
+static bool g_warmed;       /* the warm-up is over: a map now loads in a loading phase of its own */
+static bool map_view_step(int *done, int *total) {
+  if (!g_view_pending) { *done = *total = 1; return true; }
+  if (!view_map_step(&g_view_map, !bake_out(), done, total)) return false;
+  g_view_pending = false;
+  return true;
+}
+static bool map_load_step(void *u) {
+  (void)u;
+  int done, total;
+  bool fin = map_view_step(&done, &total);
+  cw_loading_set(done, total, CW_LOAD_MESHES);
+  return fin;
+}
+static void map_view_request(void) {
+  g_view_map = G.S.m;
+  if (view_map_current(&g_view_map, !bake_out())) { g_view_pending = false; return; }
+  if (!g_view_pending && g_warmed) cw_loading_begin(map_load_step, NULL);
+  g_view_pending = true;
+}
+
 static int g_wave_cmd; /* the `players` request's starting wave (TOWERS_WAVE read in a frame, for hosts whose environment arrives late) */
 static bool map_go(int n) {
   int count = map_count();
@@ -203,9 +237,9 @@ static bool map_go(int n) {
         }
     }
   }
-  view_map(&G.S);
+  map_view_request();
   for (int p = 0; p < MAXP; p++) G.kills0[p] = G.S.p[p].kills, G.dmg0[p] = G.S.p[p].dmg, G.wave_kills[p] = 0, G.wave_dmg[p] = 0;
-  G.lm_frames = 0;
+  G.lm_frames = bake_out() ? 0 : -1; /* (render's lightmap: only a native bake's, TOWERS_BAKE; map_view_step does the shipped one) */
   G.banner_t = 200, G.banner_kind = 0;
   save_data *sd = cw_shell_game_save();
   if (n > sd->best_map) sd->best_map = n, G.best_map = n, cw_shell_save_commit();
@@ -253,11 +287,19 @@ static void players_changed(int players, void *u) {
 static bool warmup(void *u) {
   (void)u;
   if (!build_world_step()) return false;
-  if (!G.in_match) { /* a map behind the title, and the draws the match makes compiled */
+  static bool title_map;
+  if (!title_map && !G.in_match) { /* a map behind the title, and the draws the match makes compiled */
     sim_init(&G.S, 1, 4242);
     map_go(CW_MAX(1, G.best_map));
     G.S.no_spawn = true;
   }
+  title_map = true;
+  int done, total;
+  if (!map_view_step(&done, &total)) {
+    cw_loading_set(g_world_steps + done, g_world_steps + total, CW_LOAD_MESHES);
+    return false;
+  }
+  g_warmed = true;
   return true;
 }
 
@@ -1268,27 +1310,29 @@ static void render(void *u, double alpha) {
     int w, h;
     cw_window_size(&w, &h);
     view_camera(&G.S, G.camera, (float)w / (float)h);
-    if (G.lm_frames >= 0 && ++G.lm_frames > 1) {
-      const char *bake = getenv("TOWERS_BAKE");
-      view_lightmap(cw_scene_app_tree(), bake && *bake ? bake : NULL);
-      G.lm_frames = -1;
-    }
-    double t0 = wall();
-    bool show[MAXP];
-    for (int i = 0; i < MAXP; i++) show[i] = G.in_match && G.phase == PH_PLAY && G.S.state == ST_PLAY;
+    if (!g_view_pending) { /* (a map put in play this frame: its view builds from the next, under the loading screen) */
+      if (G.lm_frames >= 0 && ++G.lm_frames > 1) {
+        const char *bake = getenv("TOWERS_BAKE");
+        view_lightmap(cw_scene_app_tree(), bake && *bake ? bake : NULL);
+        G.lm_frames = -1;
+      }
+      double t0 = wall();
+      bool show[MAXP];
+      for (int i = 0; i < MAXP; i++) show[i] = G.in_match && G.phase == PH_PLAY && G.S.state == ST_PLAY;
 #ifdef TOWERS_AUTOPILOT
-    if (dev_env("TOWERS_NO_CURSORS")) for (int i = 0; i < MAXP; i++) show[i] = false;
+      if (dev_env("TOWERS_NO_CURSORS")) for (int i = 0; i < MAXP; i++) show[i] = false;
 #endif
-    if (G.in_match && G.phase == PH_PLAY) cursor_detail();
-    { CW_PROFILE_SCOPE("towers.view_sync"); view_sync(&G.S, t, show); }
-    G.t_view += (wall() - t0) * 1000;
-    t0 = wall();
-    { CW_PROFILE_SCOPE("towers.fx"); fx_events(&G.S); if (sc == CW_SHELL_PLAY || !G.in_match) for (int k = 0; k < ticks; k++) fx_tick(&G.S, t); }
-    G.t_fx += (wall() - t0) * 1000;
-    view_stats vs = view_get_stats();
-    G.drawn = vs.creeps_drawn;
-    for (int i = 0; i < MAXP; i++)
-      if (G.S.p[i].active && G.S.p[i].slot >= 0) view_screen((t3_vec3){ mp_wx(&G.S.m, G.S.m.slot[G.S.p[i].slot].x), 1, mp_wz(&G.S.m, G.S.m.slot[G.S.p[i].slot].y) }, &G.pu[i], &G.pv[i]);
+      if (G.in_match && G.phase == PH_PLAY) cursor_detail();
+      { CW_PROFILE_SCOPE("towers.view_sync"); view_sync(&G.S, t, show); }
+      G.t_view += (wall() - t0) * 1000;
+      t0 = wall();
+      { CW_PROFILE_SCOPE("towers.fx"); fx_events(&G.S); if (sc == CW_SHELL_PLAY || !G.in_match) for (int k = 0; k < ticks; k++) fx_tick(&G.S, t); }
+      G.t_fx += (wall() - t0) * 1000;
+      view_stats vs = view_get_stats();
+      G.drawn = vs.creeps_drawn;
+      for (int i = 0; i < MAXP; i++)
+        if (G.S.p[i].active && G.S.p[i].slot >= 0) view_screen((t3_vec3){ mp_wx(&G.S.m, G.S.m.slot[G.S.p[i].slot].x), 1, mp_wz(&G.S.m, G.S.m.slot[G.S.p[i].slot].y) }, &G.pu[i], &G.pv[i]);
+    }
   }
   bool show_hud = true;
 #ifdef TOWERS_AUTOPILOT

@@ -173,6 +173,10 @@ bool view_init_step(cw_node root, int *done, int *total);
 void view_free(void);
 void view_map(const sim *s);                /* build the map the sim is on (call after sim_map_start) */
 bool view_lightmap(cw_tree *t, const char *bake_out); /* a frame after view_map: load (or bake, native) its lightmap */
+/* view_map of map m (a copy taken when the sim was put on it) and, with light, its shipped lightmap and coplanar pass,
+ * a stage a call under a loading screen (true: done); view_map_current: nothing to do for m */
+bool view_map_step(const tdmap *m, bool light, int *done, int *total);
+bool view_map_current(const tdmap *m, bool light);
 void view_sync(const sim *s, float time, const bool show_cursor[MAXP]);
 void view_camera(const sim *s, cw_node camera, float aspect);
 bool view_screen(t3_vec3 p, float *u, float *v); /* a world point on screen (0..1, y down) */

@@ -51,6 +51,11 @@ float mapbuild_pool_deep(const tdmap *m, float x, float z);
 /* Build the map under parent. The lightmap is not touched: call mapbuild_lightmap after the tree has run a frame
  * (the light scene places its sun). */
 bool mapbuild_build(cw_node parent, const tdmap *m, mb_built *out);
+/* The same build a stage a call (true: built), for a loading screen that keeps drawing: each call a few tens of
+ * milliseconds, or a look at work running on a background worker meanwhile (nothing else may change the scene tree
+ * until it is built). *done of *total stages (either may be NULL). */
+bool mapbuild_step(cw_node parent, const tdmap *m, mb_built *out, int *done, int *total);
+int mapbuild_stages(void); /* (its *total) */
 /* Bake the map and write bake_path (.cwlm) and its .hash beside it when bake_path is set (native), else load the
  * map's shipped bake; then apply it (the ground draws BAKED). text: the map's .cwtd text (for the hash). false when
  * neither worked. */

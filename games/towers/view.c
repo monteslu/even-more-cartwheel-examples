@@ -17,6 +17,7 @@
 #include "cartwheel/math.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/rim_light.h"
+#include "cartwheel/scene_file.h"
 #include "cartwheel/splats.h"
 #include "cartwheel/vfs.h"
 #include "../common/coplanar.h"
@@ -476,11 +477,12 @@ void view_free(void) {
 
 /* ── the map ────────────────────────────────────────────────────────── */
 
-void view_map(const sim *s) {
-  if (s->m.num == V.map_built) return;
+/* the map's view: begun (the last one freed, the new one's text read), built (mapbuild), ended (what the view keeps of
+ * it); view_map does it in one call, view_map_step a stage a call with the lightmap and the coplanar pass after it */
+static void view_map_begin(const tdmap *m) {
   if (V.have_map) mapbuild_free(&V.b);
   V.have_map = false, V.lit = false;
-  V.m = s->m;
+  V.m = *m;
   V.theme = CW_CLAMP(V.m.theme, 0, MP_THEMES - 1);
   free(V.text), V.text = NULL;
   {
@@ -490,7 +492,8 @@ void view_map(const sim *s) {
     char *b = cw_vfs_exists(path) ? (char *)cw_vfs_read(path, &len) : NULL;
     if (b) V.text = malloc(len + 1), memcpy(V.text, b, len), V.text[len] = 0, free(b);
   }
-  if (!mapbuild_build(V.root, &V.m, &V.b)) return;
+}
+static void view_map_end(void) {
   V.nglint_c = 0; /* the points on the pools a glint may show at: off their shallows */
   for (int k = 0; k < V.m.nfeat; k++) {
     const mp_feat *f = &V.m.feat[k];
@@ -523,21 +526,72 @@ void view_map(const sim *s) {
     }
   }
   V.have_map = true;
-  V.map_built = s->m.num;
+  V.map_built = V.m.num;
   cw_info("towers: map %d (%s, %d x %d tiles) built", V.m.num, MP_THEME_ID[V.theme], V.m.w, V.m.h);
 }
 
+void view_map(const sim *s) {
+  if (s->m.num == V.map_built) return;
+  view_map_begin(&s->m);
+  if (!mapbuild_build(V.root, &V.m, &V.b)) return;
+  view_map_end();
+}
+
+/* faces the map lays flush on others (a prop's foot on the ground, the rock's own folds) 5 mm proud: no surface fights
+ * another for the depth test (games/common/coplanar.h). After the bake is applied: the bake is of the map as built, and
+ * 5 mm changes nothing it holds. */
+#define MAP_COP_EPS 0.005f
+static void cop_log(int moved, int left) { cw_info("towers: map %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", V.m.num, moved, cop_last_ms, left); }
 bool view_lightmap(cw_tree *t, const char *bake_out) {
   if (!V.have_map || V.lit) return V.lit;
   V.lit = true;
   bool ok = mapbuild_lightmap(t, &V.b, bake_out, V.text);
-  /* faces the map lays flush on others (a prop's foot on the ground, the rock's own folds) 5 mm proud: no surface fights
-   * another for the depth test (games/common/coplanar.h). After the bake is applied: the bake is of the map as built,
-   * and 5 mm changes nothing it holds. */
-  int left = 0, moved = cop_separate(cw_node3d_object(V.b.node), 0.005f, &left);
-  cw_info("towers: map %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", V.m.num, moved, cop_last_ms, left);
+  int left = 0, moved = cop_separate(cw_node3d_object(V.b.node), MAP_COP_EPS, &left);
+  cop_log(moved, left);
   return ok;
 }
+
+/* view_map and then view_lightmap (with light) a stage a call: the map built (mapbuild_step), its shipped lightmap
+ * applied, its coplanar pass on a background worker (polled: nothing else touches the tree meanwhile) */
+enum { VM_BEGIN, VM_BUILD, VM_LIGHT, VM_COP, VM_DONE };
+static struct { int stage, mb_done, mb_total; cop_task *cop; } VM;
+bool view_map_step(const tdmap *m, bool light, int *done, int *total) {
+  switch (VM.stage) {
+  case VM_BEGIN:
+    VM.mb_done = 0;
+    if (m->num != V.map_built) view_map_begin(m), VM.stage = VM_BUILD;
+    else VM.stage = VM_LIGHT;
+    break;
+  case VM_BUILD:
+    if (mapbuild_step(V.root, &V.m, &V.b, &VM.mb_done, &VM.mb_total)) view_map_end(), VM.stage = VM_LIGHT;
+    break;
+  case VM_LIGHT:
+    if (!light || !V.have_map || V.lit) {
+      VM.stage = VM_DONE;
+      break;
+    }
+    V.lit = true;
+    mapbuild_lightmap(cw_scene_app_tree(), &V.b, NULL, V.text);
+    VM.cop = cop_separate_start(cw_node3d_object(V.b.node), MAP_COP_EPS, true);
+    VM.stage = VM_COP;
+    break;
+  case VM_COP:
+    if (cop_separate_done(VM.cop)) {
+      int left = 0, moved = cop_separate_finish(VM.cop, &left);
+      VM.cop = NULL;
+      cop_log(moved, left);
+      VM.stage = VM_DONE;
+    }
+    break;
+  }
+  VM.mb_total = mapbuild_stages();
+  *total = VM.mb_total + 3;
+  *done = VM.stage == VM_BEGIN ? 0 : VM.stage == VM_BUILD ? 1 + VM.mb_done : VM.mb_total + 1 + (VM.stage - VM_LIGHT);
+  if (VM.stage != VM_DONE) return false;
+  VM.stage = VM_BEGIN;
+  return true;
+}
+bool view_map_current(const tdmap *m, bool light) { return m->num == V.map_built && (V.lit || !light || !V.have_map); }
 t3_color view_light_at(float x, float z) {
   t3_color c = V.have_map ? mapbuild_light_at(&V.b, x, z) : (t3_color){ 1, 1, 1 };
   float m = CW_MAX(c.r, CW_MAX(c.g, c.b));

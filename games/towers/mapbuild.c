@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "cartwheel/core.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene_file.h"
@@ -493,9 +494,12 @@ static void tb_clip(tbuild *tb, const tpt *poly, int n, int k) {
   tb_clip(tb, b, nb, k + 1);
 }
 
-static void build_terrain(mb_built *b, const tdmap *m) {
+/* the terrain's cut (pure CPU on the map and the builder: mapbuild_step runs it on a background worker), then its meshes
+ * (terrain_mesh, one material each) */
+static void terrain_cut(tbuild *tbp) {
+  tbuild tb = *tbp;
+  const tdmap *m = tb.m;
   const int NI = (m->w + 2 * MB_MARGIN) * RES + 1, NJ = (m->h + 2 * MB_MARGIN) * RES + 1;
-  tbuild tb = { .m = m, .pal = &PAL[b->theme], .mask = getenv("TOWERS_LOOK_MASK") != NULL };
   tb.hcap = 1;
   while (tb.hcap < (uint32_t)(NI * NJ) * 8) tb.hcap <<= 1;
   tb.hkey = malloc(sizeof(uint64_t) * tb.hcap), tb.hval = malloc(sizeof(int32_t) * tb.hcap);
@@ -511,9 +515,13 @@ static void build_terrain(mb_built *b, const tdmap *m) {
       tb_clip(&tb, t2, 3, 0);
     }
   free(grid), free(tb.hkey), free(tb.hval);
+  tb.hkey = NULL, tb.hval = NULL;
+  *tbp = tb;
+}
+static void terrain_mesh(mb_built *b, tbuild *tbp, int k) {
   static const char *const NAME[M_N] = { "Ground", "Path", "Plaza", "Rock", "Pool" }, *const TEX[M_N] = { "ground", "path", "plaza", "rock", "water" };
-  for (int k = 0; k < M_N; k++) {
-    tmesh *ms = &tb.mesh[k];
+  {
+    tmesh *ms = &tbp->mesh[k];
     if (ms->ni >= 3) {
       /* uv0 over the mesh's own bounds (the lightmap's layout), its lightmap as fine as the whole field's */
       float bw = CW_MAX(ms->x1 - ms->x0, 0.1f), bh = CW_MAX(ms->y1 - ms->y0, 0.1f);
@@ -533,7 +541,7 @@ static void build_terrain(mb_built *b, const tdmap *m) {
       snprintf(path, sizeof path, "textures/%s_%s.png", MP_THEME_ID[b->theme], TEX[k]);
       t3_texture *tx = load_png(path);
       if (tx) {
-        float tile = k == M_GROUND ? tb.pal->tile_g : k == M_PATH ? tb.pal->tile_p : k == M_PLAZA ? 4.0f : k == M_POOL ? 5.0f : 3.0f;
+        float tile = k == M_GROUND ? tbp->pal->tile_g : k == M_PATH ? tbp->pal->tile_p : k == M_PLAZA ? 4.0f : k == M_POOL ? 5.0f : 3.0f;
         tx->repeat = (t3_vec2){ bw / tile, bh / tile };
         t3_material_set_texture(gm, T3_MAP, tx);
         t3_release(tx);
@@ -546,6 +554,7 @@ static void build_terrain(mb_built *b, const tdmap *m) {
       t3_release(mesh), t3_release(g), t3_release(gm);
     }
     free(ms->pos), free(ms->nrm), free(ms->col), free(ms->idx);
+    ms->pos = ms->nrm = ms->col = NULL, ms->idx = NULL;
   }
 }
 
@@ -620,22 +629,32 @@ static void prop_place(const tdmap *m, const mp_prop *p, float *x, float *z, flo
 /* the decor recedes: darker than the play and cooled against a warm theme (warmed against a cold one), so the trees
  * and rocks frame the paths and pads instead of competing with them */
 static const float RECEDE[MP_THEMES][3] = { { 0.34f, 0.4f, 0.54f }, { 0.36f, 0.36f, 0.5f }, { 0.42f, 0.42f, 0.54f }, { 0.52f, 0.46f, 0.42f }, { 0.5f, 0.45f, 0.55f }, { 0.5f, 0.48f, 0.5f } };
-static void build_props(mb_built *b, const tdmap *m) {
-  for (int kind = 0; kind < 2; kind++) {
-    int n = 0;
-    for (int i = 0; i < m->nprop; i++) n += m->prop[i].kind == kind;
-    if (!n) continue;
-    char path[96];
-    if (kind) snprintf(path, sizeof path, "models/lamp.cwchar");
-    else mapbuild_kit(b->theme, path, sizeof path);
-    mb_chr c;
-    if (!mb_chr_load(&c, path)) continue;
-    int frames = kind ? 1 : CW_MIN(c.total, 8);
-    for (int f = 0; f < frames; f++) { /* each prop's own faces laid flush on each other 5 mm proud (in its own space) */
-      t3_geometry *parts[MB_MAXG];
-      for (int g = 0; g < MB_MAXG; g++) parts[g] = g < c.ngroup ? c.geo[g][f] : NULL;
-      cop_separate_model(parts, MB_MAXG, 0.005f);
-    }
+/* a kind of prop (0 the theme's decor kit, 1 the lamp): its model read (false: none on the map, or it cannot be read),
+ * then each of its frames' own faces laid flush on each other 5 mm proud, in its own space (props_separate: geometry
+ * alone, mapbuild_step runs it on a background worker), then its instances placed (props_place) */
+typedef struct props_kind { mb_chr c; int frames; } props_kind;
+static bool props_read(mb_built *b, const tdmap *m, int kind, props_kind *pk) {
+  int n = 0;
+  for (int i = 0; i < m->nprop; i++) n += m->prop[i].kind == kind;
+  if (!n) return false;
+  char path[96];
+  if (kind) snprintf(path, sizeof path, "models/lamp.cwchar");
+  else mapbuild_kit(b->theme, path, sizeof path);
+  if (!mb_chr_load(&pk->c, path)) return false;
+  pk->frames = kind ? 1 : CW_MIN(pk->c.total, 8);
+  return true;
+}
+static void props_separate(props_kind *pk) {
+  for (int f = 0; f < pk->frames; f++) {
+    t3_geometry *parts[MB_MAXG];
+    for (int g = 0; g < MB_MAXG; g++) parts[g] = g < pk->c.ngroup ? pk->c.geo[g][f] : NULL;
+    cop_separate_model(parts, MB_MAXG, 0.005f);
+  }
+}
+static void props_place(mb_built *b, const tdmap *m, int kind, props_kind *pk) {
+  mb_chr c = pk->c;
+  int frames = pk->frames;
+  {
     for (int f = 0; f < frames; f++) {
       int nf = 0;
       for (int i = 0; i < m->nprop; i++) nf += m->prop[i].kind == kind && (kind || m->prop[i].frame % frames == f);
@@ -673,7 +692,7 @@ static void build_props(mb_built *b, const tdmap *m) {
         im->instance_color->version++;
       }
     }
-    mb_chr_free(&c);
+    mb_chr_free(&pk->c);
   }
 }
 
@@ -709,22 +728,77 @@ static cw_node build_lights(mb_built *b, const tdmap *m) {
   return group;
 }
 
+/* the build a stage a call: the level's node and light scene, the terrain's cut (a background worker), its meshes one a
+ * call, the water, then each kind of prop: read, laid apart in its own space (a background worker), placed. The same
+ * work in the same order as one call made it (mapbuild_build is these stages back to back). */
+enum { MB_BEGIN, MB_CUT, MB_MESH, MB_WATER = MB_MESH + M_N, MB_PROPS, MB_DONE = MB_PROPS + 2 * 3 };
+static struct {
+  int stage;
+  bool wait;  /* (mapbuild_build: each job waited for, run on the caller when no worker took it) */
+  tbuild tb;
+  props_kind pk;
+  cw_job *job;
+} MB;
+static void mb_cut_job(void *u) { terrain_cut(u); }
+static void mb_props_job(void *u) { props_separate(u); }
+/* true once the job is done (and freed) */
+static bool mb_job_done(void) {
+  if (!MB.job) return true;
+  if (!MB.wait && !cw_job_done(MB.job)) return false;
+  cw_job_wait(MB.job);
+  MB.job = NULL;
+  return true;
+}
+bool mapbuild_step(cw_node parent, const tdmap *m, mb_built *b, int *done, int *total) {
+  int s = MB.stage;
+  if (s == MB_BEGIN) {
+    memset(b, 0, sizeof *b);
+    b->m = m;
+    b->theme = CW_CLAMP(m->theme, 0, MP_THEMES - 1);
+    b->node = cw_node_new("Node3D", "Level");
+    cw_node_add_child(parent, b->node);
+    char scene[64];
+    snprintf(scene, sizeof scene, "scenes/th_%s.cwscene", MP_THEME_ID[b->theme]);
+    cw_node light = cw_scene_instance_path(scene);
+    if (cw_node_valid(light)) {
+      cw_node_set_name(light, "Light");
+      cw_node_add_child(b->node, light);
+    } else
+      cw_error("towers: the light scene %s did not load", scene);
+    MB.tb = (tbuild){ .m = m, .pal = &PAL[b->theme], .mask = getenv("TOWERS_LOOK_MASK") != NULL };
+    MB.job = cw_job_background(mb_cut_job, &MB.tb);
+    s = MB_CUT;
+  } else if (s == MB_CUT) {
+    if (mb_job_done()) s = MB_MESH;
+  } else if (s < MB_WATER) {
+    terrain_mesh(b, &MB.tb, s - MB_MESH);
+    s++;
+  } else if (s == MB_WATER) {
+    if (getenv("TOWERS_LOOK_MASK")) s = MB_DONE;
+    else build_water(b, m), s = MB_PROPS;
+  } else if (s < MB_DONE) {
+    int kind = (s - MB_PROPS) / 3, part = (s - MB_PROPS) % 3;
+    if (part == 0) {
+      if (props_read(b, m, kind, &MB.pk)) MB.job = cw_job_background(mb_props_job, &MB.pk), s++;
+      else s += 3;
+    } else if (part == 1) {
+      if (mb_job_done()) s++;
+    } else {
+      props_place(b, m, kind, &MB.pk);
+      s++;
+    }
+  }
+  MB.stage = s >= MB_DONE ? MB_BEGIN : s;
+  if (done) *done = s;
+  if (total) *total = MB_DONE;
+  return s >= MB_DONE;
+}
+
+int mapbuild_stages(void) { return MB_DONE; }
 bool mapbuild_build(cw_node parent, const tdmap *m, mb_built *b) {
-  memset(b, 0, sizeof *b);
-  b->m = m;
-  b->theme = CW_CLAMP(m->theme, 0, MP_THEMES - 1);
-  b->node = cw_node_new("Node3D", "Level");
-  cw_node_add_child(parent, b->node);
-  char scene[64];
-  snprintf(scene, sizeof scene, "scenes/th_%s.cwscene", MP_THEME_ID[b->theme]);
-  cw_node light = cw_scene_instance_path(scene);
-  if (cw_node_valid(light)) {
-    cw_node_set_name(light, "Light");
-    cw_node_add_child(b->node, light);
-  } else
-    cw_error("towers: the light scene %s did not load", scene);
-  build_terrain(b, m);
-  if (!getenv("TOWERS_LOOK_MASK")) build_water(b, m), build_props(b, m);
+  MB.wait = true;
+  while (!mapbuild_step(parent, m, b, NULL, NULL)) {}
+  MB.wait = false;
   return true;
 }
 
