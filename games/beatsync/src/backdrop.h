@@ -23,6 +23,7 @@
 enum { BD_NONE, BD_FIRE, BD_SEA, BD_GRID, BD_LASERS, BD_STAGE, BD_CLEAN, BD_MAZE, BD_AURORA, BD_SPACE, BD_CITY, BD_FOREST, BD_DEEP, BD_DUNES, BD_LAVA, BD_METAL, BD_COUNT };
 
 void backdrop_build(cw_node level);
+bool backdrop_build_step(cw_node level); /* the same a world a call (true: built) */
 /* every frame: each backdrop's weight (at most two above 0), which one is coming in (drawn on top), the song (NULL
  * none) and its beat (the motion follows the music), seconds shown, the music's energy now (0..1, slowly) */
 void backdrop_update(const float weight[BD_COUNT], int top, const song *s, float beat, float t, float energy);

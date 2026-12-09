@@ -17,6 +17,7 @@
 void world_aurora_build(cw_node root);
 void world_aurora_update(float beat, float t, float energy);
 void world_space_build(cw_node root);
+bool world_space_build_step(cw_node root); /* the same a step a call (true: built) */
 void world_space_update(float beat, float t, float energy);
 void world_city_build(cw_node root);
 void world_city_update(float beat, float t, float energy);

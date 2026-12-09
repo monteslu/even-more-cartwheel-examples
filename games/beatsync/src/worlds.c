@@ -235,21 +235,30 @@ static void tx_glint(float u, float v, float c[3]) { /* a star's four-point glin
   c[0] = c[1] = c[2] = k;
 }
 
-void world_space_build(cw_node root) {
+/* a step a call (true: built): the stars, each nebula layer, the rest; the same work in the same order */
+bool world_space_build_step(cw_node root) {
+  static int step;
   t3_object *at = cw_node3d_object(root);
-  stars(at, 900, 5000, -1800, 1800, -2600, 3.0f, 901);
-  SP.mid = stars(at, 260, 2600, -900, 900, -1400, 3.6f, 905);
-  sp_n = cw_noise_default(), sp_n.seed = 91, sp_n.frequency = 0.008f, sp_n.fractal = CW_NOISE_FRACTAL_FBM, sp_n.octaves = 6;
-  sp_w = cw_noise_default(), sp_w.seed = 92, sp_w.frequency = 0.004f, sp_w.warp_amp = 90;
-  sp_lane = cw_noise_default(), sp_lane.seed = 97, sp_lane.frequency = 0.0035f, sp_lane.fractal = CW_NOISE_FRACTAL_FBM, sp_lane.octaves = 3;
-  sp_thread = cw_noise_default(), sp_thread.seed = 98, sp_thread.frequency = 0.0045f, sp_thread.fractal = CW_NOISE_FRACTAL_FBM, sp_thread.octaves = 2;
+  int s = step++;
+  if (s == 0) {
+    stars(at, 900, 5000, -1800, 1800, -2600, 3.0f, 901);
+    SP.mid = stars(at, 260, 2600, -900, 900, -1400, 3.6f, 905);
+    sp_n = cw_noise_default(), sp_n.seed = 91, sp_n.frequency = 0.008f, sp_n.fractal = CW_NOISE_FRACTAL_FBM, sp_n.octaves = 6;
+    sp_w = cw_noise_default(), sp_w.seed = 92, sp_w.frequency = 0.004f, sp_w.warp_amp = 90;
+    sp_lane = cw_noise_default(), sp_lane.seed = 97, sp_lane.frequency = 0.0035f, sp_lane.fractal = CW_NOISE_FRACTAL_FBM, sp_lane.octaves = 3;
+    sp_thread = cw_noise_default(), sp_thread.seed = 98, sp_thread.frequency = 0.0045f, sp_thread.fractal = CW_NOISE_FRACTAL_FBM, sp_thread.octaves = 2;
+    return false;
+  }
   static const float NZ[3] = { -2300, -2000, -1700 }, NW[3] = { 3600, 2800, 2000 }, NX[3] = { 300, -500, 600 }, NY[3] = { 250, 380, 120 };
-  for (int k = 0; k < 3; k++) {
+  if (s <= 3) {
+    int k = s - 1;
     sp_layer = k;
     t3_texture *tx = texture_rgb(512, 288, tx_nebula);
     SP.neb[k] = quad(at, NW[k], NW[k] * 0.5625f, tx, (t3_vec3){ NX[k], NY[k], NZ[k] });
     SP.neb[k]->materials[0]->fog = false;
+    return false;
   }
+  step = 0;
   /* the bright stars' glints */
   SP.glints = many(at, t3_plane_geometry_new(1, 1, 1, 1), texture_rgb(64, 64, tx_glint), 40);
   for (int i = 0; i < 40; i++) {
@@ -272,6 +281,10 @@ void world_space_build(cw_node root) {
   t3_material_set_map(rm, texture_rgba(512, 512, tx_ring));
   SP.ring = add_mesh(at, t3_plane_geometry_new(620, 620, 1, 1), rm, (t3_vec3){ -740, 200, -1300 });
   T3_OBJ(SP.ring)->quaternion = qmul(about(0, 0, 1, 0.35f), about(1, 0, 0, -1.25f));
+  return true;
+}
+void world_space_build(cw_node root) {
+  while (!world_space_build_step(root)) {}
 }
 
 void world_space_update(float beat, float t, float energy) {

@@ -503,7 +503,7 @@ static void build_stage(void) {
   }
   B.crowd_s = build_crowd(at, (t3_color){ 0.35f, 0.2f, 0.12f });
   B.crowd_s.mat->color = (t3_color){ 0.003f, 0.003f, 0.004f }, B.crowd_s.mat->roughness = 0.95f; /* silhouettes: the front key reaches them */
-  band_build(B.root[BD_STAGE]);
+  /* (then the band: band_build_step, a player a step) */
 }
 
 static void update_stage(float beat, float t, float energy) {
@@ -895,8 +895,43 @@ static void update_maze(float beat, float energy) {
 
 /* ── the backdrops ───────────────────────────────────────────────────── */
 
-void backdrop_build(cw_node level) {
-  if (B.built) return;
+/* the build a step a call (true: built): the nodes, then each world built in code, one a call, in the same order */
+bool backdrop_build_step(cw_node level) {
+  static int step;
+  if (B.built && !step) return true;
+  static bool band_on, space_on; /* (the stage's band and the space world, themselves a few steps) */
+  if (band_on) {
+    band_on = !band_build_step(B.root[BD_STAGE]);
+    return false;
+  }
+  if (space_on) {
+    space_on = !world_space_build_step(B.root[BD_SPACE]);
+    return false;
+  }
+  if (step > 0) {
+    bool any = false;
+    while (!any && step <= 15) {
+      int s = step++;
+      if (s == 1 && B.root[BD_FIRE].id) build_fire(), any = true;
+      if (s == 2 && B.root[BD_SEA].id) build_sea(), any = true;
+      if (s == 3 && B.root[BD_GRID].id) build_grid(), any = true;
+      if (s == 4 && B.root[BD_LASERS].id) build_lasers(), any = true;
+      if (s == 5 && B.root[BD_STAGE].id) build_stage(), band_on = any = true;
+      if (s == 6 && B.root[BD_CLEAN].id) build_clean(), any = true;
+      if (s == 7 && B.root[BD_MAZE].id) build_maze(), any = true;
+      if (s == 8 && B.root[BD_AURORA].id) world_aurora_build(B.root[BD_AURORA]), any = true;
+      if (s == 9 && B.root[BD_SPACE].id) space_on = !world_space_build_step(B.root[BD_SPACE]), any = true;
+      if (s == 10 && B.root[BD_CITY].id) world_city_build(B.root[BD_CITY]), any = true;
+      if (s == 11 && B.root[BD_FOREST].id) world_forest_build(B.root[BD_FOREST]), any = true;
+      if (s == 12 && B.root[BD_DEEP].id) world_deep_build(B.root[BD_DEEP]), any = true;
+      if (s == 13 && B.root[BD_DUNES].id) world_dunes_build(B.root[BD_DUNES]), any = true;
+      if (s == 14 && B.root[BD_LAVA].id) world_lava_build(B.root[BD_LAVA]), any = true;
+      if (s == 15 && B.root[BD_METAL].id) world_metal_build(B.root[BD_METAL]), any = true;
+    }
+    if (step <= 15) return false;
+    step = 0;
+    return true;
+  }
   B.built = true;
   B.level = level;
   for (int i = 1; i < BD_COUNT; i++) {
@@ -914,21 +949,11 @@ void backdrop_build(cw_node level) {
   cw_debug_command("envhold", "envhold 1|0: the worlds' environment captures wait while a fade runs (1, the game) or go on through it (0, the fade cost check's control)", cmd_envhold);
   cw_debug_command("maze", "maze old 1|0: the arcade maze's old bright critters (the readability gate's note-likeness control)", cmd_maze);
   cw_debug_command("bdcam", "bdcam <backdrop> [x y z pitch yaw]: a backdrop's camera, read or moved (a closer look at its world)", cmd_bdcam);
-  if (B.root[BD_FIRE].id) build_fire();
-  if (B.root[BD_SEA].id) build_sea();
-  if (B.root[BD_GRID].id) build_grid();
-  if (B.root[BD_LASERS].id) build_lasers();
-  if (B.root[BD_STAGE].id) build_stage();
-  if (B.root[BD_CLEAN].id) build_clean();
-  if (B.root[BD_MAZE].id) build_maze();
-  if (B.root[BD_AURORA].id) world_aurora_build(B.root[BD_AURORA]);
-  if (B.root[BD_SPACE].id) world_space_build(B.root[BD_SPACE]);
-  if (B.root[BD_CITY].id) world_city_build(B.root[BD_CITY]);
-  if (B.root[BD_FOREST].id) world_forest_build(B.root[BD_FOREST]);
-  if (B.root[BD_DEEP].id) world_deep_build(B.root[BD_DEEP]);
-  if (B.root[BD_DUNES].id) world_dunes_build(B.root[BD_DUNES]);
-  if (B.root[BD_LAVA].id) world_lava_build(B.root[BD_LAVA]);
-  if (B.root[BD_METAL].id) world_metal_build(B.root[BD_METAL]);
+  step = 1;
+  return false;
+}
+void backdrop_build(cw_node level) {
+  while (!backdrop_build_step(level)) {}
 }
 
 int backdrop_drawn(void) { return B.drawn; }

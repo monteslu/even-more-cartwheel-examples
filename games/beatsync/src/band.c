@@ -171,12 +171,19 @@ static void build_hands(int p) {
   t3_release(skin);
 }
 
-void band_build(cw_node stage_root) {
-  if (N.built) return;
-  N.built = true;
-  t3_material *red = mat(0.55f, 0.04f, 0.03f, 0.18f, 0.05f, 1), *sunburst = mat(0.6f, 0.35f, 0.1f, 0.2f, 0.05f, 1), *dark = mat(0.03f, 0.025f, 0.02f, 0.55f, 0, 0),
-              *metal = mat(0.8f, 0.8f, 0.82f, 0.25f, 1, 0), *black = mat(0.02f, 0.02f, 0.02f, 0.4f, 0.2f, 0.5f);
-  for (int p = 0; p < PLAYERS; p++) {
+/* a player a call (true: built), the materials first and the amps last: the same work in the same order */
+bool band_build_step(cw_node stage_root) {
+  static int p = -1;
+  static t3_material *red, *sunburst, *dark, *metal, *black;
+  if (p < 0) {
+    if (N.built) return true;
+    N.built = true;
+    red = mat(0.55f, 0.04f, 0.03f, 0.18f, 0.05f, 1), sunburst = mat(0.6f, 0.35f, 0.1f, 0.2f, 0.05f, 1), dark = mat(0.03f, 0.025f, 0.02f, 0.55f, 0, 0),
+    metal = mat(0.8f, 0.8f, 0.82f, 0.25f, 1, 0), black = mat(0.02f, 0.02f, 0.02f, 0.4f, 0.2f, 0.5f);
+    p = 0;
+  }
+  if (p < PLAYERS) {
+    for (int once = 0; once < 1; once++, p++) {
     N.res[p] = cw_res_load(FILES[p], CW_RES_GLTF);
     if (!cw_res_gltf(N.res[p])) { cw_error("band: %s did not load", FILES[p]); continue; }
     char nm[16];
@@ -223,6 +230,8 @@ void band_build(cw_node stage_root) {
       part(at, t3_sphere_geometry_new(0.045f, 12, 8), metal, (t3_vec3){ 0, 1.5f, 0.33f }, qa(1, 0, 0, 0));
       part(at, t3_cylinder_geometry_new(0.025f, 0.02f, 0.14f, 10, 1, false), black, (t3_vec3){ 0, 1.47f, 0.37f }, qa(1, 0, 0, -0.9f));
     }
+    }
+    return false;
   }
   /* amps behind the guitar and the bass: black boxes with a grille */
   for (int s = -1; s <= 1; s += 2) {
@@ -231,6 +240,10 @@ void band_build(cw_node stage_root) {
     part(at, t3_box_geometry_new(0.95f, 1.0f, 0.02f, 1, 1, 1), dark, (t3_vec3){ (float)s * 4.5f - (float)s * 0.06f, 1.2f + 0.6f, -6.29f }, qa(0, 1, 0, -(float)s * 0.2f));
   }
   t3_release(red), t3_release(sunburst), t3_release(dark), t3_release(metal), t3_release(black);
+  return true;
+}
+void band_build(cw_node stage_root) {
+  while (!band_build_step(stage_root)) {}
 }
 
 /* 0..1 smooth pulses on the beat: an ease out from each beat (a hit), never a step */

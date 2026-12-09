@@ -22,6 +22,7 @@ enum { STYLE_NEON, STYLE_CLEAN, STYLE_FIRE, STYLE_WATER, STYLE_GRID, STYLE_TERMI
 void styles_init(void);
 /* the scene is up: the backdrops and the post node */
 void styles_build(cw_node level);
+bool styles_build_step(cw_node level); /* its looks and worlds a step a call (true: built), ahead of it in the warm-up */
 /* every fixed tick: the song shown (NULL: none), its clock in ms, the tempo played at (1 the song's own), seconds */
 void styles_tick(const song *s, double ms, float tempo, float dt);
 /* every frame, before the picture is drawn: hands the blend of the two styles to the field, the ASCII pass and the

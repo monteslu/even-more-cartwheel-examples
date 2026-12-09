@@ -6,6 +6,7 @@
 
 /* the stage world's root: loads the players and their instruments into it */
 void band_build(cw_node stage_root);
+bool band_build_step(cw_node stage_root); /* the same a player a call (true: built) */
 /* every frame the stage shows: the beat (the loops play on it), seconds, the music's energy (0..1, slowly) */
 void band_update(float beat, float t, float energy);
 #endif

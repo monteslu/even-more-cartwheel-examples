@@ -1479,12 +1479,26 @@ static float dim_eased(float to) {
   d += fmaxf(-1.0f / 30.0f, fminf(1.0f / 30.0f, to - d));
   return d;
 }
-static bool look_ready;
-static void ensure_look(void) { /* the picture and the ASCII pass, once the GPU is up (the first render) */
+static bool look_ready, look_built;
+/* the picture and the ASCII pass, the looks and the worlds built in code, ahead of the first render in the warm-up, a
+ * step a frame under the loading screen (the worlds took over a second in one frame) */
+static bool warmup(void *user) {
+  (void)user;
+  static int step;
+  if (step == 0) club_build();
+  else if (step == 1) ascii_init(cw_scene_app_tree());
+  else if (styles_build_step(cw_node_get(cw_tree_root(cw_scene_app_tree()), "Level"))) look_built = true;
+  step++;
+  cw_loading_set(look_built ? 18 : step < 17 ? step : 17, 18, CW_LOAD_MESHES); /* (two steps, the looks, fifteen worlds) */
+  return look_built;
+}
+static void ensure_look(void) { /* (the first render: the prewarm, styles_build) */
   if (look_ready) return;
   look_ready = true;
-  club_build();
-  ascii_init(cw_scene_app_tree());
+  if (!look_built) { /* (no warm-up ran) */
+    club_build();
+    ascii_init(cw_scene_app_tree());
+  }
   styles_build(cw_node_get(cw_tree_root(cw_scene_app_tree()), "Level"));
 }
 
@@ -1858,7 +1872,7 @@ static void init(void *user) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .width = 960, .height = 540, .debug = true, .init = init, .fixed_update = fixed_update, .update = update, .render = render };
+  static cw_app_desc app = { .width = 960, .height = 540, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .update = update, .render = render };
   cw_project_apply_app(&app); /* render.* and the name from project.cwproj */
   app.save = cw_shell_save_region();
   app.save_size = cw_shell_save_region_size();

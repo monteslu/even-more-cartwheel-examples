@@ -507,7 +507,9 @@ void styles_init(void) {
   cw_debug_command("style", "style [<name|index>|auto|next|cut 1|0|readctl 1|0]: the visual style now (src/styles.c): one style only, every style with the song, the next change now, changes as cuts (the flash check's control), no roads or pockets and dim notes (the readability gate's control)", cmd_style);
 }
 
-void styles_build(cw_node level) {
+/* the build: the looks (styles_looks), the worlds built in code (backdrop_build_step, a world a step), then the
+ * prewarm (at the first render); styles_build_step does the first two a step a call for the warm-up */
+static void styles_looks(cw_node level) {
   if (S.built) return;
   S.built = true;
   S.post = cw_node_get(level, "Post");
@@ -557,7 +559,19 @@ void styles_build(cw_node level) {
   cw_look_desc dl = cw_look_default(CW_LOOK_HALFBLOCK);
   dl.halfblock.rows = 110, dl.halfblock.levels = 0;
   S.px[PX_LAVA] = cw_look_new(&dl);
-  backdrop_build(level);
+}
+bool styles_build_step(cw_node level) {
+  if (!S.built) {
+    styles_looks(level);
+    return false;
+  }
+  return backdrop_build_step(level);
+}
+void styles_build(cw_node level) {
+  static bool done;
+  if (done) return;
+  done = true;
+  while (!styles_build_step(level)) {}
   /* the worlds are built in code and the looks made here, at the first render, after the engine's own warm-up prewarm
    * may have run: each is prewarmed again now (cartwheel-engine 0.70.0: drawn once at the next frame, unseen) */
   /* the hitch check's control: the engine's test switch (`env CW_TEST_NO_PREWARM=1`, romdev loadMedia firstCommand,
