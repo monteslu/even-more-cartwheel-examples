@@ -10,6 +10,7 @@
 
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/profile.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene.h"
@@ -1126,6 +1127,39 @@ int cop_separate_model(t3_geometry *const *geos, int n, float eps) {
     }
   int moved = cop_separate(grp, eps, NULL);
   t3_release(m), t3_release(grp);
+  return moved;
+}
+
+/* cop_separate on a background worker of the job pool: the same call, on another thread */
+struct cop_task {
+  t3_object *root;
+  float eps;
+  bool want_left;
+  int moved, left;
+  double ms;
+  cw_job *job;
+};
+static void cop_task_run(void *u) {
+  cop_task *t = u;
+  t->moved = cop_separate(t->root, t->eps, t->want_left ? &t->left : NULL);
+  t->ms = cop_last_ms;
+}
+cop_task *cop_separate_start(t3_object *root, float eps, bool want_left) {
+  cop_task *t = calloc(1, sizeof *t);
+  if (!t) abort();
+  t->root = root, t->eps = eps, t->want_left = want_left;
+  t->job = cw_job_background(cop_task_run, t);
+  return t;
+}
+bool cop_separate_done(const cop_task *t) { return !t || cw_job_done(t->job); }
+int cop_separate_finish(cop_task *t, int *left) {
+  if (left) *left = 0;
+  if (!t) return 0;
+  cw_job_wait(t->job); /* (done: returns at once; not taken by a worker yet: runs it here) */
+  int moved = t->moved;
+  if (left) *left = t->left;
+  cop_last_ms = t->ms;
+  free(t);
   return moved;
 }
 

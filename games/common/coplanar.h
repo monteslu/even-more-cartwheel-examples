@@ -60,6 +60,17 @@ int cop_separate(t3_object *root, float eps, int *left);
 /* the same for a model's own parts, in its own space (geometries drawn together at one transform: a model's surface,
  * trim and glow), before it is placed anywhere; every mesh drawing these geometries takes the change */
 int cop_separate_model(t3_geometry *const *geos, int n, float eps);
+/* cop_separate on a background worker of the job pool (cartwheel/jobs.h), for a warm-up or a loading phase that keeps
+ * the loading screen drawing while it runs (seconds on a big scene): start it, poll cop_separate_done once a step (the
+ * bar standing still), then cop_separate_finish (which runs it on the caller when no worker took it, as with no
+ * workers). The same call on another thread, so the same result to the bit. Until it is finished nothing may change the
+ * scene tree (the pass reads every node and writes its transform into its object, as cop_separate does), no other
+ * cop_ call may run, and no frame may render the scene (keep the loading stage before CW_LOAD_SHADERS). */
+typedef struct cop_task cop_task;
+cop_task *cop_separate_start(t3_object *root, float eps, bool want_left);
+bool cop_separate_done(const cop_task *t);
+/* waits for it, frees it: cop_separate's return; *left (when asked for at the start) and cop_last_ms as it sets them */
+int cop_separate_finish(cop_task *t, int *left);
 /* the debug command and fields (call in init) */
 void cop_init(void);
 /* where the switches (COPLANAR_CONTROL, COPLANAR_SEPARATE, COPLANAR_SWEEP, ...) are read: the environment by default; a
