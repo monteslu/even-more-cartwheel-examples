@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.78.21
+
+- The cart smoke test runs Pinball, Skate and Towers long enough to get past their loading screens (their coplanar
+  passes now run under the loading screen, so they show it for more frames); 0.78.18 to 0.78.20's release runs stopped
+  at that check, so this is the release that carries their carts.
+
 ## 0.78.20
 
 - **Destructo and Detexto start without a long first frame**: the view's start (each block material with its painted

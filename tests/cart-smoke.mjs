@@ -24,8 +24,9 @@ const FRAMES = +opt('--frames', 60);
 // is of the game, not the loading bar (beatsync: its style prewarm, about 90 frames; emberthrone: its shader warm-up under
 // the loading bar, which on lavapipe reaches past 60 frames since its table grew to 696 programs in 0.71.0, and past 150 on
 // a slow CI runner with 815 programs in 0.74.0; erosion: the ball's reflections baked, one a frame, about 80 frames after
-// the warm-up)
-const LOADING = { beatsync: 150, emberthrone: 260, erosion: 200 };
+// the warm-up; pinball, skate, towers: their coplanar passes on a worker under the loading screen since 0.78.18, seconds
+// of loading frames that cost a few ms each, so many more frames before the game shows)
+const LOADING = { beatsync: 150, emberthrone: 260, erosion: 200, pinball: 1000, skate: 1000, towers: 1500 };
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));
 const OUT = resolve(opt('--out', join(ROOT, 'out/cart-smoke')));
 const PLAYER = (process.env.WASMCART || 'npx --yes wasmcart@0.36.2').split(' ');
