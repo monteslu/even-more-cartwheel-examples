@@ -550,11 +550,27 @@ void world_unload(void) {
 bool world_build_step(cw_node root, int *done, int *total) {
   *total = 100;
   if (W.step == 0) {
-    if (!asset_load(W.path ? W.path : "canyon.bin")) { *done = 100; return true; }
+    /* in four calls of a few tens to hundreds of milliseconds each (one frame held them all): the course's file, the
+     * surfaces and the textures, the sand's noise begun, the rest */
+    static int sub;
     bool first = !W.once;
-    if (first) register_surfaces();
-    build_textures();
-    W.noise_done = !sandnoise_begin();
+    if (sub == 0) {
+      if (!asset_load(W.path ? W.path : "canyon.bin")) { *done = 100; return true; }
+      sub = 1, *done = 1;
+      return false;
+    }
+    if (sub == 1) {
+      if (first) register_surfaces();
+      build_textures();
+      sub = 2, *done = 2;
+      return false;
+    }
+    if (sub == 2) {
+      W.noise_done = !sandnoise_begin();
+      sub = 3, *done = 3;
+      return false;
+    }
+    sub = 0;
     W.root = root;
     W.world = cw_node_new("Node3D", "World");
     cw_node_add_child(root, W.world);
