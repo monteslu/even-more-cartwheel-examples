@@ -6,15 +6,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene.h"
 #include "cartwheel/scene_file.h"
 
 int cop_moved_total;
 double cop_last_ms;
+/* the wall clock (in a cart cw_time is the frame's time and stands still inside one, so cop_last_ms read 0) */
+static double cop_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
 static int cop_pairs_last = -1; /* level.coplanar_pairs: the last scan's count (-1 before one) */
 
 /* the plane test: a face's corners within PLANE_TOL of the other's plane (1 mm unless the game sets its own,
@@ -1058,7 +1066,8 @@ static int separate_pass(t3_object *root, float eps) {
 int cop_separate(t3_object *root, float eps, int *left) {
   if (left) *left = 0;
   if (!root || !env_on("COPLANAR_SEPARATE", true)) return 0;
-  const double t0 = cw_time();
+  CW_PROFILE_SCOPE("cop.separate");
+  const double t0 = cop_now();
   names_build();
   t3_object_update_matrix_world(root, true);
   int moved = 0;
@@ -1093,7 +1102,7 @@ int cop_separate(t3_object *root, float eps, int *left) {
     if (!m) break;
   }
   cop_moved_total += moved;
-  cop_last_ms = (cw_time() - t0) * 1000.0;
+  cop_last_ms = (cop_now() - t0) * 1000.0;
   if (left) {
     cset s = { 0 };
     walk(&s, root, root, true);
@@ -1106,6 +1115,7 @@ int cop_separate(t3_object *root, float eps, int *left) {
 }
 
 int cop_separate_model(t3_geometry *const *geos, int n, float eps) {
+  CW_PROFILE_SCOPE("cop.separate_model");
   t3_object *grp = t3_group_new();
   t3_material *m = t3_mesh_basic_material_new(0xffffff);
   for (int i = 0; i < n; i++)
