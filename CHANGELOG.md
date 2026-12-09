@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.78.19
+
+- **Skate never looks locked up while loading or changing parks.** The park's coplanar pass runs on a background worker
+  under the loading screen, and a park put in play (the park pick, restart, changing park) loads under the loading
+  screen instead of in one frame of 1 to 2.6 s. Worst loading frame through romdev 0.42 s to 0.25 s.
+- **Jewels starts quicker.** Its sounds are made in nine warm-up steps instead of in its init (0.39 s to about 0.07 s),
+  the glyphs are prepared in quarters, and the gem bake's steps stay near 30 ms a frame, in the same order.
+- **Beatsync builds its looks and worlds in a warm-up**, one world (or one layer of one) a frame, instead of 1.2 s of
+  building inside its first render.
+- Frame 1200 of all three the same to the bit as 0.78.16's release carts on GL and WebGPU (Jewels' one GL pixel by
+  1/255 differs run to run on the release cart too).
+
 ## 0.78.18
 
 - **Towers never looks locked up while loading or changing maps.** A map's view is built a stage a frame under the
