@@ -356,7 +356,7 @@ static void init(void *u) {
   G.power = cw_action_find("power");
   cw_shell_init(&(cw_shell_desc){ .title = "TOWERS", .subtitle = "hold the core together", .max_players = MAXP, .shared_screen = true,
                                   .game_save_size = sizeof(save_data), .game_save_version = save_version(), .start = start, .players_changed = players_changed,
-                                  .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item });
+                                  .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item, .prompts_setting = true });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   cw_quality_full_resolution(true); /* no preset draws below the output size: no upscaling */
@@ -877,7 +877,7 @@ static void hud_cursor(int i, float u, cw_vec2 cs) {
   const tower *t = &G.S.tw[p->slot];
   static cur_lay L;
   if (g_hud_style && !t->alive && k > PILL_MIN && g_hint_t[i] == 0) g_hint_t[i] = HINT_FRAMES; /* the first time this seat's list opens */
-  bool hint = g_hud_style && !t->alive && k > PILL_MIN && g_hint_t[i] > 0;
+  bool hint = cw_shell_prompts_shown() && g_hud_style && !t->alive && k > PILL_MIN && g_hint_t[i] > 0;
   if (hint) g_hint_t[i] = g_hint_t[i] > 1 ? g_hint_t[i] - 1 : -1;
   cy = cursor_place(i, t, p->gold, &cx, cy, k, u, cs, hint, &L);
   ext_add(L.l, L.t, L.r, L.b);
@@ -1219,7 +1219,7 @@ static void hud(void) {
       y += text(G.S.m.name[0] ? G.S.m.name : "TOWERS", cs.x * 0.5f, y, 72 * u, rgba(1, 0.88f, 0.5f, a), CW_ALIGN_CENTER).height;
       snprintf(b, sizeof b, "%s   %d WAVES", THEME_NAME[CW_CLAMP(G.S.m.theme, 0, MP_THEMES - 1)], G.S.m.waves);
       y += text(b, cs.x * 0.5f, y, 34 * u, rgba(1, 0.95f, 0.85f, a), CW_ALIGN_CENTER).height + 10 * u;
-      if (G.S.m.num <= 1)
+      if (G.S.m.num <= 1 && cw_shell_prompts_shown())
         pill("build on your own pads: {move_left|move_right|move_up|move_down} hop, the four buttons build", -1, cs.x * 0.5f, y, 0.5f, 0.0f, bs, rgba(1, 1, 1, a),
              rgba(0.02f, 0.03f, 0.06f, 0.6f * a));
     } else {

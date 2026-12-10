@@ -1,11 +1,11 @@
 # Pinned dependencies. scripts/fetch-deps.sh reads this file.
 # name             source                                               revision
 # cartwheel-engine: its source at the commit of the engine release below (its test tools: tests/gate.mjs).
-cartwheel-engine   https://github.com/monteslu/cartwheel-engine.git    1f926f4db2ea764de00bc97af7c6d8d74363646d
+cartwheel-engine   https://github.com/monteslu/cartwheel-engine.git    d4ca956a5cd05f206bf7454c0aa114477b700a29
 # The prebuilt engine SDKs of that release (cartwheel-engine docs/sdk.md), one per target, sha256 checked.
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-linux-x64.tar.gz v0.126.5 94cafd34a828853076fbca79975e2763541ceee11eff6341fe51478b8b60b0b4
-cartwheel-sdk:linux-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-linux-arm64.tar.gz v0.126.5 6efa47c04095fef7235a8aa7797cd33bda9b125635821c6c3aa26ba07cb30544
-cartwheel-sdk:windows-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-windows-x64.tar.gz v0.126.5 6fe079fe98dc068df9afbf8adff931a3d3b77ad24e529145a3e4d0e8cc2f9efe
-cartwheel-sdk:macos-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-macos-arm64.tar.gz v0.126.5 3698cd022a4c7fe0d24f5037b5e52a62b60fbe6f366d94b4bf783ff9b37bcf74
-cartwheel-sdk:android-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-android-arm64.tar.gz v0.126.5 0ae30ec6621c7ce76fdb14599760c86cd6b24f8e36b5c014b7156a5a4dd29fde
-cartwheel-sdk:cart-wgpu https://github.com/monteslu/cartwheel-engine/releases/download/v0.126.5/cartwheel-sdk-0.126.5-cart-wgpu.tar.gz v0.126.5 98457e47dd87a28355b5d3034aed20dad7a4bcbfed9c2d0b791153adaaf2c50f
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-linux-x64.tar.gz v0.127.0 65268849b4d49b5b3782baa74eb23bf9836dfa055564a322da737a128eccff78
+cartwheel-sdk:linux-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-linux-arm64.tar.gz v0.127.0 be71003baf52834b7fc08fb8da744c362a21b4dee1a925b86abb3b1004caea8d
+cartwheel-sdk:windows-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-windows-x64.tar.gz v0.127.0 df28a209247f3e90b891f110ce4950551c06fa6828abf6f8b409e63a277316a9
+cartwheel-sdk:macos-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-macos-arm64.tar.gz v0.127.0 2b2f5368d3d0a983c7c699e01bceeb82bbda377a509cadd75d002dba6fc50e7a
+cartwheel-sdk:android-arm64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-android-arm64.tar.gz v0.127.0 83484952bfb4ac1e61575ebf2e9681d4072c66b019a4bd758dd73128cfbb4b50
+cartwheel-sdk:cart-wgpu https://github.com/monteslu/cartwheel-engine/releases/download/v0.127.0/cartwheel-sdk-0.127.0-cart-wgpu.tar.gz v0.127.0 1adcac7a9b8f516eb2edb54377ab2de5087d8fb04db1256e93be00e5ad84ef94

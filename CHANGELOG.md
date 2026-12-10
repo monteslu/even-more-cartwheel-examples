@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.79.0
+
+- **Show controls: On / Off** in every game's Settings: Off hides the reminder of the buttons drawn during play
+  (beatsync's count-in, destructo's and detexto's hints, Ember Throne's first minute, erosion's and skate's first
+  seconds, jewels' how to play, lanternfall's opening line, pinball's column, towers' building hints). On by default,
+  kept in the save. Prompts that ask for something now (pinball's launch, jewels' Hint, towers' build choices) and the
+  touch buttons always show. beatsync's box behind Settings is taller for the new row.
+- **Every game on cartwheel-engine 0.127.0** (from 0.126.5), whose one fix for a player is a Water3D that keeps its
+  surface object when a graphics preset change rebuilds it. No shader changed, so no program table did.
+
 ## 0.78.27
 
 - **Ember Throne loads in about a third of the time**: 25 s to 7 on GL and 27 s to 10 on WebGPU at 60 frames a second on

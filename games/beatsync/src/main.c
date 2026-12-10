@@ -1216,7 +1216,7 @@ static void draw_play(cw_vec2 cv, float size) {
     if (G.tempo_pct != 100) snprintf(b, sizeof b, "%.0f BPM  %d%%", bpm, G.tempo_pct);
     else snprintf(b, sizeof b, "%.0f BPM", bpm);
     text_at(b, size * 0.8f, size * 3.5f, size * 0.8f * (1 + 0.15f * sw), G.tempo_pct != 100 ? ACCENT : DIM, -1);
-    if (G.song_ms < 0) { /* the count-in says how */
+    if (G.song_ms < 0 && cw_shell_prompts_shown()) { /* the count-in says how */
       snprintf(b, sizeof b, "{tempo_down} {tempo_up} tempo");
       cw_vec2 ps = cw_prompt_text_size(font(), b, 0, size * 0.7f);
       ascii_hud_rect(size * 0.8f, size * 4.6f, ps.x, ps.y, HUD_IN);
@@ -1308,7 +1308,7 @@ static void draw_play(cw_vec2 cv, float size) {
   static const char *const PART[LANES] = { "kick", "clap", "bass", "synth" };
   if (G.song_ms < 0 && !G.failed) {
     float fade = fminf(1, (float)-G.song_ms / 300.0f) * HUD_IN;
-    for (int l = 0; l < LANES; l++) {
+    for (int l = 0; l < LANES && cw_shell_prompts_shown(); l++) {
       if (G.owner[l] < 0) continue;
       /* a pair's buttons: its left lane West or L, its right South or R, on the pad of the player who plays it */
       char lp[48];
@@ -1457,7 +1457,7 @@ static void draw_background(cw_shell_screen screen, cw_vec2 cs, void *user) {
     }
     ascii_hud_rect(cs.x * 0.25f, cs.y - u * 2.3f, cs.x * 0.5f, u * 1.3f, 1);
   } else {
-    ascii_hud_rect(cs.x * 0.3f, cs.y * 0.08f, cs.x * 0.4f, cs.y * 0.7f, 1);
+    ascii_hud_rect(cs.x * 0.3f, cs.y * 0.08f, cs.x * 0.4f, cs.y * (screen == CW_SHELL_SETTINGS ? 0.77f : 0.7f), 1);
     ascii_hud_rect(cs.x * 0.3f, cs.y * 0.895f, cs.x * 0.4f, cs.y * 0.075f, 1);
   }
   ascii_hud_end();
@@ -1739,6 +1739,7 @@ static void init(void *user) {
     .game_save_version = 1,
     .start = start,
     .pause_item = pause_item,
+    .prompts_setting = true,
     .players_changed = players_changed,
     .sound = shell_sound,
     .screen_changed = shell_screen,

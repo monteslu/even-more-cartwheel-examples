@@ -277,7 +277,7 @@ static void init(void *u) {
   world_set_course(G.want_path);
   cw_shell_init(&(cw_shell_desc){ .title = "EROSION", .subtitle = "a steel ball round the slot canyons", .max_players = 1, .game_save_size = sizeof(save_data),
                                   .game_save_version = 2, .start = start, .quit = quit_to_title, .draw_background = draw_background,
-                                  .pause_items = { PAUSE_ITEMS[0], PAUSE_ITEMS[1] }, .pause_item = pause_item });
+                                  .pause_items = { PAUSE_ITEMS[0], PAUSE_ITEMS[1] }, .pause_item = pause_item, .prompts_setting = true });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   hud_init(font);

@@ -210,7 +210,7 @@ static void init(void *u) {
   cw_shell_init(&(cw_shell_desc){ .title = "LANTERNFALL", .subtitle = "light the old city again", .max_players = MAXP, .shared_screen = true,
                                   .game_save_size = sizeof(save_state), .game_save_version = 2, .start = start, .players_changed = players_changed,
                                   .sound = shell_sound, .screen_changed = shell_screen, .draw_background = draw_background,
-                                  .settings_items = settings_rows, .settings_item_count = 1, .settings_changed = settings_changed });
+                                  .settings_items = settings_rows, .settings_item_count = 1, .settings_changed = settings_changed, .prompts_setting = true });
   cw_font font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   hud_init(font);

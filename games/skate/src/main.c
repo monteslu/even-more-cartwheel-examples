@@ -249,7 +249,7 @@ static void init(void *u) {
   G.reset = cw_action_find("reset");
   cw_shell_init(&(cw_shell_desc){ .title = "SKATE", .subtitle = "parks, lines and combos for one to four", .max_players = MAXP, .game_save_size = sizeof(save_data),
                                   .game_save_version = 1, .start = start, .players_changed = players_changed, .sound = shell_sound, .screen_changed = shell_screen,
-                                  .quit = quit_to_title, .draw_background = draw_background, .pause_item = pause_item });
+                                  .quit = quit_to_title, .draw_background = draw_background, .pause_item = pause_item, .prompts_setting = true });
   G.ui_up = cw_action_find("ui_up"), G.ui_down = cw_action_find("ui_down"), G.ui_left = cw_action_find("ui_left"), G.ui_right = cw_action_find("ui_right");
   G.ui_accept = cw_action_find("ui_accept"), G.ui_back = cw_action_find("ui_back");
   font = cw_ui_font_sans();

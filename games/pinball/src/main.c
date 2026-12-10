@@ -214,7 +214,7 @@ static void init(void *u) {
    * from the table select on (begin_game seats them) */
   cw_shell_init(&(cw_shell_desc){ .title = "PINBALL", .subtitle = "three tables, one to four players", .max_players = 1, .shared_screen = true,
                                   .game_save_size = sizeof(save_data), .game_save_version = 2, .start = start, .sound = shell_sound, .screen_changed = shell_screen,
-                                  .pause_item = pause_item });
+                                  .pause_item = pause_item, .prompts_setting = true });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   cw_quality_full_resolution(true);
@@ -704,25 +704,28 @@ static void hud_play(cw_vec2 cs, float u) {
   /* under the display: the table, and the controls while they matter */
   bool plunging = false;
   for (int i = 0; i < PB_MAXB; i++) if (g->W.b[i].state == BS_FREE && g->W.b[i].x > 0.219f && g->W.b[i].y < 0.08f) plunging = true;
-  if (plunging || g->ball_ticks < 60 * 12) {
+  bool how = cw_shell_prompts_shown(); /* Settings > Show controls: off leaves only the launch, which the ball waits for */
+  if (plunging || (how && g->ball_ticks < 60 * 12)) {
     float x = cs.x * 0.165f;
     y += 14 * u;
     /* a pad's diamond: west and east the flippers, south the plunger and then both flippers, north the nudge */
     const char *south = plunging ? "{launch}: hold, let go to launch" : "{flip_both}: both flippers";
     cw_prompt_text(font, south, -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.92f), CW_ALIGN_CENTER);
     y += cw_prompt_text_size(font, south, -1, bs).y + 12 * u;
-    bool pad = false; /* players on a pad: the diamond's sides first, the shoulders and the d-pad after */
-    for (int i = 0; i < MAXP; i++) pad |= cw_prompt_device_of(i) == CW_PROMPT_PAD;
-    const char *fl = pad ? "{pad:west} {pad:east}: flippers" : "{flip_left|flip_right}: flippers";
-    cw_prompt_text(font, fl, -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.92f), CW_ALIGN_CENTER);
-    y += cw_prompt_text_size(font, fl, -1, bs).y + 12 * u;
-    if (pad) {
-      const char *also = "{pad:lshoulder} {pad:rshoulder} {flip_left|flip_right}: flippers too";
-      cw_prompt_text(font, also, -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.85f), CW_ALIGN_CENTER);
-      y += cw_prompt_text_size(font, also, -1, bs).y + 12 * u;
+    if (how) {
+      bool pad = false; /* players on a pad: the diamond's sides first, the shoulders and the d-pad after */
+      for (int i = 0; i < MAXP; i++) pad |= cw_prompt_device_of(i) == CW_PROMPT_PAD;
+      const char *fl = pad ? "{pad:west} {pad:east}: flippers" : "{flip_left|flip_right}: flippers";
+      cw_prompt_text(font, fl, -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.92f), CW_ALIGN_CENTER);
+      y += cw_prompt_text_size(font, fl, -1, bs).y + 12 * u;
+      if (pad) {
+        const char *also = "{pad:lshoulder} {pad:rshoulder} {flip_left|flip_right}: flippers too";
+        cw_prompt_text(font, also, -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.85f), CW_ALIGN_CENTER);
+        y += cw_prompt_text_size(font, also, -1, bs).y + 12 * u;
+      }
+      cw_prompt_text(font, "{nudge}: nudge (not too hard)", -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.8f), CW_ALIGN_CENTER);
+      y += cw_prompt_text_size(font, "{nudge}", -1, bs).y + 12 * u;
     }
-    cw_prompt_text(font, "{nudge}: nudge (not too hard)", -1, cw_v2(x, y), bs, rgba(1, 1, 1, 0.8f), CW_ALIGN_CENTER);
-    y += cw_prompt_text_size(font, "{nudge}", -1, bs).y + 12 * u;
   }
   if (g->practice) { /* how to aim, for a newcomer */
     cw_text_style st = tstyle(bs * 0.92f, rgba(0.75f, 0.95f, 0.85f, 1));

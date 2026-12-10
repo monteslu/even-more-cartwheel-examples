@@ -466,12 +466,13 @@ static void hud(void) {
   cw_prompt_device dev = cw_prompt_device_of(0);
   float hy = 718;
   cw_color hc = rgba(0.93f, 0.90f, 0.84f, 0.92f);
-  ptext(sans, "Line up three of a kind.", px, hy, 27, hc, 0);
+  bool how = cw_shell_prompts_shown(); /* Settings > Show controls */
+  if (how) ptext(sans, "Line up three of a kind.", px, hy, 27, hc, 0);
   hy += 38;
-  if (dev == CW_PROMPT_TOUCH || dev == CW_PROMPT_MOUSE) {
+  if (how && (dev == CW_PROMPT_TOUCH || dev == CW_PROMPT_MOUSE)) {
     ptext(sans, "Tap a jewel, then its neighbour,", px, hy, 26, hc, 0);
     ptext(sans, "or drag it across.", px, hy + 34, 26, hc, 0);
-  } else {
+  } else if (how) {
     pprompt(sans, "{move_left|move_right|move_up|move_down}: move   {pick}: pick up", px, hy, 26, hc);
     ptext(sans, "then push it toward its neighbour", px, hy + 36, 26, hc, 0);
   }
@@ -578,7 +579,7 @@ static void init(void *u) {
   cw_prompt_set_font(sans);
   cw_shell_init(&(cw_shell_desc){ .title = "JEWELS", .subtitle = "a calm match-three", .max_players = 1, .game_save_size = sizeof(save_data),
                                   .game_save_version = 1, .start = start, .quit = shell_quit, .sound = shell_sound, .screen_changed = shell_screen,
-                                  .pause_items = { PAUSE_ITEMS[0], PAUSE_ITEMS[1] }, .pause_item = pause_item,
+                                  .pause_items = { PAUSE_ITEMS[0], PAUSE_ITEMS[1] }, .pause_item = pause_item, .prompts_setting = true,
                                   .font = serif, .accent = (cw_color){ 0.98f, 0.82f, 0.45f, 1 } });
   cw_quality_full_resolution(true);
   if (getenv("JEWELS_QUALITY")) cw_quality_set((cw_quality)CW_CLAMP(atoi(getenv("JEWELS_QUALITY")), 0, CW_QUALITY_COUNT - 1), true);

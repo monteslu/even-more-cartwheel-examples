@@ -7,6 +7,7 @@
 #include "cartwheel/prompt.h"
 #include "cartwheel/render2d.h"
 #include "cartwheel/ui.h"
+#include "cartwheel/shell.h"
 #include "port.h"
 
 #define TPS 60
@@ -113,7 +114,7 @@ void hud_draw(const hud_state *h) {
     text("GO", cv.x * 0.5f, cv.y * 0.36f, 130 * u, rgba(1, 0.8f, 0.5f, 1 - (float)h->clock / TPS), CW_ALIGN_CENTER);
   }
   /* the controls, the first seconds of a run */
-  if (h->screen == SCREEN_COUNT || (h->screen == SCREEN_RUN && h->clock < TPS * 6))
+  if (cw_shell_prompts_shown() && (h->screen == SCREEN_COUNT || (h->screen == SCREEN_RUN && h->clock < TPS * 6)))
     pill("{roll_left|roll_right|roll_up|roll_down} roll   {look_left|look_right} look   {brake} brake   {checkpoint} checkpoint   {restart} restart",
          cv.x * 0.5f, cv.y - 110 * u, 28 * u);
   /* the finish: the card swells in over half a second (no flash) */

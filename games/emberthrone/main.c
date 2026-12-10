@@ -280,7 +280,7 @@ static void init(void *u) {
   G.guard = cw_action_find("guard"), G.special = cw_action_find("special");
   cw_shell_init(&(cw_shell_desc){ .title = "EMBER THRONE", .subtitle = "one world, three wardens, a long way round", .max_players = MAXP, .shared_screen = true,
                                   .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .players_changed = players_changed,
-                                  .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item,
+                                  .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item, .prompts_setting = true,
                                   .settings_items = (tale_settings(SETTINGS), SETTINGS), .settings_item_count = 2 });
   { CW_PROFILE_SCOPE("et.tale_init"); tale_init(); }
   font = cw_ui_font_sans();
@@ -556,7 +556,7 @@ static void hud(void) {
     }
   }
   /* the first minute: the controls */
-  if (S.sv.play_ticks < 60 * 50 && S.sv.rests == 0) {
+  if (S.sv.play_ticks < 60 * 50 && S.sv.rests == 0 && cw_shell_prompts_shown()) {
     cw_prompt_text(font, "{attack}: cut   {heavy}: heavy   {dodge}: roll   {guard}: guard, tap as it lands to parry   {lock}: lock on   {tonic}: drink", 0, cw_v2(cs.x * 0.5f, cs.y - 60 * u), bs, rgba(1, 1, 1, 0.85f), CW_ALIGN_CENTER);
   }
   /* banners: a region's name, an item found, a boss */

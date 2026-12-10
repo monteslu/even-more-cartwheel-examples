@@ -495,7 +495,7 @@ static void init(void *u) {
   G.view = cw_action_find("view");
   G.orb_l = cw_action_find("orbit_left"), G.orb_r = cw_action_find("orbit_right");
   cw_shell_init(&(cw_shell_desc){ .title = "DESTRUCTO", .subtitle = "bring them down, one to four players", .max_players = MAXP, .shared_screen = true,
-                                  .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .sound = shell_sound, .screen_changed = shell_screen, .draw_background = draw_background, .pause_item = pause_item });
+                                  .prompts_setting = true, .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .sound = shell_sound, .screen_changed = shell_screen, .draw_background = draw_background, .pause_item = pause_item });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   cw_quality_full_resolution(true);
@@ -1032,7 +1032,7 @@ static void hud_hint(cw_vec2 cs, float u, int seat) {
     "{ammo_prev|ammo}: change ammunition",
     "{view}: wide view",
   };
-  if (opt_on("NO_HINTS") || G.g.state != GS_AIM || G.phase != PH_PLAY) return;
+  if (opt_on("NO_HINTS") || !cw_shell_prompts_shown() || G.g.state != GS_AIM || G.phase != PH_PLAY) return;
   for (int k = 0; k < HINTS; k++) {
     if ((G.used >> k) & 1 || G.hint_t[k] >= HINT_TICKS) continue;
     if (k > H_FIRE && !((G.used >> H_FIRE) & 1) && G.g.shots == 0 && k != H_AMMO) continue; /* aim, then fire, before the rest */
