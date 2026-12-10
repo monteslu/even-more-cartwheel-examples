@@ -660,6 +660,7 @@ static void figures_init(cw_node root) {
   cw_tree_add_hook(cw_node_tree(V_figures[0]), 2, 1 << 19, figures_hook, NULL);
 }
 static int init_stage;
+bool g_build_now; /* the world is wanted whole in this call: nothing may wait for a later frame */
 bool view_init_step(cw_node root, int *done, int *total) {
   /* the world's stages first (world_build_step: a stage a call, the bar moving with them), then the rest */
   static int wdone, wtotal;
@@ -677,11 +678,26 @@ bool view_init_step(cw_node root, int *done, int *total) {
   *total = wtotal + 2 + K_KINDS;
   if (init_stage <= K_KINDS) { /* load each model up front (the first fight does not stall on it) */
     int k = init_stage - 1;
-    char p[48];
-    snprintf(p, sizeof p, "models/%s.glb", KIND[k].model);
     CW_PROFILE_SCOPE("et.kind_model");
-    if (!RES_KIND[k].id) RES_KIND[k] = cw_res_load(p, CW_RES_GLTF);
-    init_stage++;
+    /* all asked for up front (one a call) so they decode side by side on the workers and are finished one after another, in
+     * this order (a deterministic run, which runs the steps in one frame, loads each whole instead) */
+    const bool now = g_build_now || cw_is_deterministic_run();
+    static int asked; /* (asking reads the file, so one a call) */
+    static cw_res guide; /* (the shrines' guide, the last: tale_build's) */
+    if (now) {
+      char p[48];
+      snprintf(p, sizeof p, "models/%s.glb", KIND[k].model);
+      if (!RES_KIND[k].id) RES_KIND[k] = cw_res_load(p, CW_RES_GLTF);
+      cw_res_wait(RES_KIND[k]);
+      init_stage++;
+    } else if (asked < K_KINDS) {
+      char p[48];
+      snprintf(p, sizeof p, "models/%s.glb", KIND[asked].model);
+      if (!RES_KIND[asked].id) RES_KIND[asked] = cw_res_load_async(p, CW_RES_GLTF, NULL, NULL);
+      asked++;
+    } else if (!guide.id) guide = cw_res_load_async("models/guide.glb", CW_RES_GLTF, NULL, NULL);
+    else if (cw_res_get_state(guide) != CW_RES_STATE_LOADING)
+      while (init_stage <= K_KINDS && cw_res_get_state(RES_KIND[init_stage - 1]) != CW_RES_STATE_LOADING) init_stage++;
   } else if (init_stage == K_KINDS + 1) {
     CW_PROFILE_SCOPE("et.rings");
     for (int i = 0; i < 8; i++) {

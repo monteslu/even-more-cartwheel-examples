@@ -61,6 +61,7 @@ static struct {
   float cam_clip, cam_jerk, hair_lag, hair_clip, cam_fov;
   int32_t parries, guarded, specials, assists, meter, ladder, ladder_result, scene;
   int32_t cam_jerks;
+  int32_t load_steps, load_step_at, load_step_ms; /* the longest step of the world's build (a frame under the loading screen), ms */
   t3_vec3 cam_p[2];
   int cam_n;
   double t_sim, t_view, t_frame, t_last;
@@ -141,7 +142,12 @@ static bool build_step(void) {
   G.built = true;
   return true;
 }
-static void build_all(void) { while (!build_step()) {} }
+static void build_all(void) {
+  extern bool g_build_now;
+  g_build_now = true;
+  while (!build_step()) {}
+  g_build_now = false;
+}
 
 /* development: start further along the route with the progress a player would have there */
 static void jump_ahead(int to) {
@@ -233,7 +239,13 @@ static void players_changed(int players, void *u) {
 }
 static bool warmup(void *u) {
   (void)u;
-  if (!build_step()) return false;
+  const double t0 = wall_s();
+  if (getenv("ADV_LOAD_WHOLE")) build_all(); /* (the load gate's control: the world built in one frame) */
+  const bool built = build_step();
+  const int32_t ms = (int32_t)((wall_s() - t0) * 1000.0);
+  G.load_steps++;
+  if (ms > G.load_step_ms) G.load_step_ms = ms, G.load_step_at = G.load_steps;
+  if (!built) return false;
   if (!G.in_match) { CW_PROFILE_SCOPE("et.sim_init"); sim_init(1, NULL); } /* a world behind the title, and every program it draws compiled */
   return true;
 }
@@ -278,6 +290,7 @@ static void init(void *u) {
   snd_move = tone(0.05f, 660, 660, 0.25f, 2), snd_select = tone(0.12f, 520, 1040, 0.3f, 3), snd_back = tone(0.12f, 520, 260, 0.3f, 3);
   { CW_PROFILE_SCOPE("et.music"); snd_music = make_music(); }
   cop_init(); /* the coplanar debug command: faces that fight for the depth test (games/common/coplanar.h) */
+  cw_debug_i32("level.load_step_ms", &G.load_step_ms), cw_debug_i32("level.load_step_at", &G.load_step_at);
   cw_debug_i32("game.state", &G.state);
   cw_debug_i32("game.tick", &G.tick);
   cw_debug_i32("game.region", &G.region);

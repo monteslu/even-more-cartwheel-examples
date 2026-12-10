@@ -31,6 +31,7 @@
 #define GAMES_COPLANAR_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "cartwheel/jobs.h"
 #include "three.h"
@@ -58,6 +59,15 @@ void cop_scan(t3_object *root, cop_report *out);
  * that two meshes share is given each its own copy first. Returns the vertices moved; *left the pairs among those
  * meshes after (0 when every one was separated). Does nothing (returns 0) under COPLANAR_SEPARATE=0. */
 int cop_separate(t3_object *root, float eps, int *left);
+/* cop_separate's result kept at build time, for a world that is the same every load (its search is seconds on a big one):
+ * cop_record separates root and gives the record of what it did (malloc'd words; a development run writes them to a
+ * file), cop_separate_baked does that to a tree that is the very one recorded, to the bit, and returns the corners
+ * moved. It returns -1, the tree left as it was, when no record among the words (several may follow one another) is
+ * this tree's: each carries a hash of all the search reads. Separate it with cop_separate then. Also -1 under
+ * COPLANAR_SEARCH=1 (development), so the search runs. cop_tree_hash: that hash of a tree as it stands. */
+int cop_record(t3_object *root, float eps, uint32_t **out, int *words);
+int cop_separate_baked(t3_object *root, float eps, const uint32_t *words, int n);
+uint64_t cop_tree_hash(t3_object *root, float eps);
 /* the same for a model's own parts, in its own space (geometries drawn together at one transform: a model's surface,
  * trim and glow), before it is placed anywhere; every mesh drawing these geometries takes the change */
 int cop_separate_model(t3_geometry *const *geos, int n, float eps);

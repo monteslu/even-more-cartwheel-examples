@@ -783,6 +783,98 @@ static int fighting_pairs(const cset *s, cpair **out) {
 
 static size_t attr_bytes(const t3_attribute *a) { return (a->type == T3_UINT16 ? 2 : 4) * (size_t)a->item_size; }
 
+/* ── the separation kept at build time (cop_separate_baked) ──────────
+ * What cop_separate does to a tree is a handful of moved corners found by a search of seconds: the corners are recorded
+ * once (cop_record, a development run) and put back at load. A record stands for exactly the world it was made from: it
+ * carries a hash of everything the search reads (the meshes' places, corners, normals, texture coordinates, colours,
+ * indices, instances and the look of their materials), and one whose hash is not this world's is not used. */
+#define COP_BAKE_MAGIC 0x31504f43u /* "COP1" */
+enum { COP_OP_GEO = 1, COP_OP_INST = 2 };
+/* the meshes and geometries of one tree in walk order: how a record names them */
+typedef struct cop_names { t3_mesh **m; int nm, capm; t3_geometry **g; int ng, capg; } cop_names;
+typedef struct cop_recorder { cop_names n; uint32_t *w; int nw, cap; } cop_recorder;
+static cop_recorder *REC; /* the record being made (NULL: none) */
+static void rec_put(uint32_t v) { REC->w = grow(REC->w, &REC->cap, REC->nw + 1, sizeof *REC->w); REC->w[REC->nw++] = v; }
+static void rec_float(float f) { uint32_t v; memcpy(&v, &f, 4); rec_put(v); }
+static int rec_geo(const t3_geometry *g) { for (int i = 0; i < REC->n.ng; i++) if (REC->n.g[i] == g) return i; return -1; }
+static int rec_mesh(const t3_mesh *m) { for (int i = 0; i < REC->n.nm; i++) if (REC->n.m[i] == m) return i; return -1; }
+static void names_of(cop_names *c, t3_object *o) { /* (walk and add_mesh's own choice) */
+  if (!o->visible) return;
+  if (o->type == T3_MESH || o->type == T3_INSTANCED_MESH) {
+    t3_mesh *m = (t3_mesh *)o;
+    t3_geometry *g = m->geometry;
+    if (g && !g->morph_count && g->attributes[T3_ATTR_POSITION] && g->attributes[T3_ATTR_POSITION]->type == T3_FLOAT32 &&
+        (o->type != T3_INSTANCED_MESH || ((const t3_instanced_mesh *)m)->count > 0)) {
+      c->m = grow(c->m, &c->capm, c->nm + 1, sizeof *c->m), c->m[c->nm++] = m;
+      bool seen = false;
+      for (int i = 0; i < c->ng && !seen; i++) seen = c->g[i] == g;
+      if (!seen) c->g = grow(c->g, &c->capg, c->ng + 1, sizeof *c->g), c->g[c->ng++] = g;
+    }
+  }
+  for (int i = 0; i < o->child_count; i++) names_of(c, o->children[i]);
+}
+static void names_free(cop_names *c) { free(c->m), free(c->g), memset(c, 0, sizeof *c); }
+static uint64_t mix(uint64_t h, uint64_t v) { h = (h ^ v) * 0x9E3779B97F4A7C15ull; return h ^ (h >> 29); }
+static uint64_t mix_bytes(uint64_t h, const void *p, size_t n) {
+  const unsigned char *b = p;
+  uint64_t v;
+  for (; n >= 8; n -= 8, b += 8) memcpy(&v, b, 8), h = mix(h, v);
+  v = 0;
+  if (n) memcpy(&v, b, n);
+  return mix(mix(h, v), n);
+}
+static uint64_t mix_attr(uint64_t h, const t3_attribute *a) {
+  if (!a) return mix(h, 7);
+  h = mix(mix(mix(h, (uint64_t)a->type), (uint64_t)a->count), (uint64_t)a->item_size);
+  return mix_bytes(h, a->array, (a->type == T3_UINT16 ? 2u : 4u) * (size_t)a->item_size * (size_t)a->count);
+}
+static uint64_t names_hash(const cop_names *c, float eps) {
+  uint64_t h = mix(mix(mix(0, COP_BAKE_MAGIC), (uint64_t)c->nm), (uint64_t)c->ng);
+  h = mix_bytes(h, &eps, sizeof eps), h = mix_bytes(h, &PLANE_TOL, sizeof PLANE_TOL), h = mix(h, VIEW.on);
+  if (VIEW.on) h = mix_bytes(h, &VIEW.near, sizeof VIEW.near), h = mix_bytes(h, VIEW.c, sizeof VIEW.c), h = mix_bytes(h, &VIEW.reach, sizeof VIEW.reach);
+  for (int i = 0; i < c->ng; i++) {
+    const t3_geometry *g = c->g[i];
+    h = mix_attr(h, g->attributes[T3_ATTR_POSITION]), h = mix_attr(h, g->attributes[T3_ATTR_NORMAL]);
+    h = mix_attr(h, g->attributes[T3_ATTR_UV]), h = mix_attr(h, g->attributes[T3_ATTR_COLOR]), h = mix_attr(h, g->index);
+    h = mix(mix(mix(h, (uint64_t)g->draw_start), (uint64_t)g->draw_count), (uint64_t)g->group_count);
+    for (int k = 0; k < g->group_count; k++) h = mix(mix(mix(h, (uint64_t)g->groups[k].start), (uint64_t)g->groups[k].count), (uint64_t)g->groups[k].material_index);
+  }
+  for (int i = 0; i < c->nm; i++) {
+    t3_mesh *m = c->m[i];
+    h = mix(h, (uint64_t)m->base.type);
+    for (int k = 0; k < c->ng; k++) if (c->g[k] == m->geometry) h = mix(h, (uint64_t)k);
+    h = mix_bytes(h, m->base.matrix_world.e, sizeof m->base.matrix_world.e);
+    if (m->base.type == T3_INSTANCED_MESH) {
+      t3_instanced_mesh *im = (t3_instanced_mesh *)m;
+      h = mix(mix(h, (uint64_t)im->count), im->instance_color != NULL);
+      for (int k = 0; k < im->count; k++) {
+        t3_mat4 x;
+        t3_instanced_mesh_get_matrix_at(im, k, &x);
+        h = mix_bytes(h, x.e, sizeof x.e);
+      }
+    }
+    h = mix(h, (uint64_t)m->material_count);
+    for (int k = 0; k < m->material_count; k++) {
+      const t3_material *a = m->materials[k];
+      if (!a) { h = mix(h, 3); continue; }
+      const bool textured = a->map || a->normal_map || a->ao_map || a->emissive_map || a->roughness_map || a->metalness_map || a->alpha_map;
+      h = mix(h, (uint64_t)(a->visible | a->depth_test << 1 | a->color_write << 2 | a->depth_write << 3 | a->vertex_colors << 4 | textured << 5 | (a->side == T3_DOUBLE_SIDE) << 6));
+      uint64_t same = 0; /* (which earlier mesh draws with this very material: two faces in one material can look the same) */
+      for (int j = 0; j < i && !same; j++)
+        for (int q = 0; q < c->m[j]->material_count && !same; q++) if (c->m[j]->materials[q] == a) same = (uint64_t)j * 64 + (uint64_t)q + 1;
+      h = mix(h, same);
+    }
+  }
+  return h;
+}
+uint64_t cop_tree_hash(t3_object *root, float eps) {
+  cop_names c = { 0 };
+  names_of(&c, root);
+  const uint64_t h = names_hash(&c, eps);
+  names_free(&c);
+  return h;
+}
+
 /* give a geometry nnew more vertices (copies of src[i]) and the index ix */
 static void regrow(t3_geometry *g, int nv_old, const int *src, int nnew, const uint32_t *ix, int nix) {
   for (int sl = 0; sl < T3_ATTR_COUNT; sl++) {
@@ -932,6 +1024,25 @@ static int move_geometry(t3_geometry *g, const char *tmove, const float (*tdelta
       moved++;
     }
   }
+  if (REC) { /* (a development run: what was done here, for cop_separate_baked) */
+    int nm = 0, nc = 0;
+    for (int v = 0; v < nv; v++) nm += st[v] == 2;
+    for (int i = 0; i < nix && nnew; i++) nc += ix[i] != idx_at(g->index, i);
+    const int gi = rec_geo(g);
+    if (gi < 0) abort();
+    rec_put(COP_OP_GEO), rec_put((uint32_t)gi), rec_put((uint32_t)nm), rec_put((uint32_t)nnew), rec_put((uint32_t)nc);
+    for (int v = 0; v < nv; v++)
+      if (st[v] == 2) {
+        rec_put((uint32_t)v);
+        for (int k = 0; k < 3; k++) rec_float(Pp[(size_t)v * (size_t)ps + (size_t)k]);
+      }
+    for (int i = 0; i < nnew; i++) {
+      rec_put((uint32_t)src[i]);
+      for (int k = 0; k < 3; k++) rec_float(npos[i][k]);
+    }
+    for (int i = 0; i < nix && nnew; i++)
+      if (ix[i] != idx_at(g->index, i)) rec_put((uint32_t)i), rec_put(ix[i]);
+  }
   if (nnew) {
     regrow(g, nv, src, nnew, ix, nix);
     float *NP = g->attributes[T3_ATTR_POSITION]->array;
@@ -991,6 +1102,10 @@ static int separate_pass(t3_object *root, float eps) {
             im.e[12] += ld[0], im.e[13] += ld[1], im.e[14] += ld[2];
             t3_instanced_mesh_set_matrix_at((t3_instanced_mesh *)mm, q->inst, &im);
             ((t3_instanced_mesh *)mm)->instance_matrix->version++;
+            if (REC) {
+              rec_put(COP_OP_INST), rec_put((uint32_t)rec_mesh(mm)), rec_put((uint32_t)q->inst);
+              for (int k = 12; k < 15; k++) rec_float(im.e[k]);
+            }
             nudged = grow(nudged, &capnudge, nnudge + 1, sizeof *nudged);
             nudged[nnudge++] = (struct nudge_s){ mm, q->inst };
             moved++;
@@ -1115,6 +1230,95 @@ int cop_separate(t3_object *root, float eps, int *left) {
     free(P);
     cset_free(&s);
   }
+  return moved;
+}
+
+/* a record: magic, the words after the header, the hash (low, high), the corners moved, then the steps */
+enum { COP_BAKE_HEAD = 5 };
+int cop_record(t3_object *root, float eps, uint32_t **out, int *words) {
+  cop_recorder r = { 0 };
+  names_build();
+  t3_object_update_matrix_world(root, true);
+  names_of(&r.n, root);
+  const uint64_t h = names_hash(&r.n, eps);
+  REC = &r;
+  for (int i = 0; i < COP_BAKE_HEAD; i++) rec_put(0);
+  const int moved = cop_separate(root, eps, NULL);
+  REC = NULL;
+  r.w[0] = COP_BAKE_MAGIC, r.w[1] = (uint32_t)(r.nw - COP_BAKE_HEAD), r.w[2] = (uint32_t)h, r.w[3] = (uint32_t)(h >> 32), r.w[4] = (uint32_t)moved;
+  *out = r.w, *words = r.nw;
+  names_free(&r.n);
+  return moved;
+}
+static void bake_geometry(t3_geometry *g, const uint32_t *w, int nm, int nnew, int nc) {
+  const uint32_t *mv = w, *nw = mv + nm * 4, *cx = nw + nnew * 4;
+  t3_attribute *pa = g->attributes[T3_ATTR_POSITION];
+  const int nv = pa->count, ps = pa->item_size, nix = g->index ? g->index->count : 0;
+  for (int i = 0; i < nm; i++) memcpy((float *)pa->array + (size_t)mv[i * 4] * (size_t)ps, &mv[i * 4 + 1], 12);
+  if (nnew) {
+    int *src = malloc(sizeof *src * (size_t)nnew);
+    uint32_t *ix = malloc(sizeof *ix * (size_t)(nix ? nix : 1));
+    if (!src || !ix) abort();
+    for (int i = 0; i < nnew; i++) src[i] = (int)nw[i * 4];
+    for (int i = 0; i < nix; i++) ix[i] = idx_at(g->index, i);
+    for (int i = 0; i < nc; i++) ix[cx[i * 2]] = cx[i * 2 + 1];
+    regrow(g, nv, src, nnew, ix, nix);
+    float *p = g->attributes[T3_ATTR_POSITION]->array;
+    for (int i = 0; i < nnew; i++) memcpy(p + (size_t)(nv + i) * (size_t)ps, &nw[i * 4 + 1], 12);
+    free(src), free(ix);
+  }
+  g->attributes[T3_ATTR_POSITION]->version++;
+  g->version++;
+  t3_geometry_compute_bounding_box(g);
+  t3_geometry_compute_bounding_sphere(g);
+}
+/* every step of a record within the tree it is for (the records are the game's own file; a cut one is refused whole) */
+static bool bake_run(const cop_names *c, const uint32_t *w, int n, bool apply) {
+  for (int at = 0; at < n;) {
+    if (w[at] == COP_OP_GEO && at + 5 <= n) {
+      const uint32_t gi = w[at + 1], nm = w[at + 2], nnew = w[at + 3], nc = w[at + 4];
+      if (gi >= (uint32_t)c->ng || (uint64_t)nm * 4 + (uint64_t)nnew * 4 + (uint64_t)nc * 2 > (uint64_t)(n - at - 5)) return false;
+      if (apply) bake_geometry(c->g[gi], w + at + 5, (int)nm, (int)nnew, (int)nc);
+      at += 5 + (int)(nm * 4 + nnew * 4 + nc * 2);
+    } else if (w[at] == COP_OP_INST && at + 6 <= n) {
+      if (w[at + 1] >= (uint32_t)c->nm || c->m[w[at + 1]]->base.type != T3_INSTANCED_MESH) return false;
+      if (apply) {
+        t3_instanced_mesh *im = (t3_instanced_mesh *)c->m[w[at + 1]];
+        t3_mat4 x;
+        t3_instanced_mesh_get_matrix_at(im, (int)w[at + 2], &x);
+        memcpy(&x.e[12], &w[at + 3], 12);
+        t3_instanced_mesh_set_matrix_at(im, (int)w[at + 2], &x);
+        im->instance_matrix->version++;
+      }
+      at += 6;
+    } else return false;
+  }
+  return true;
+}
+int cop_separate_baked(t3_object *root, float eps, const uint32_t *w, int words) {
+  static const char *const SEARCH[] = { "COPLANAR_SEARCH", "COPLANAR_PAIRS_OLD", "COPLANAR_PAIRS_CHECK", "COPLANAR_CELL_CAP" }; /* (development: the search itself is what is looked at) */
+  for (int i = 0; i < (int)(sizeof SEARCH / sizeof *SEARCH); i++) if (env_on(SEARCH[i], false)) return -1;
+  if (!root || !w || words < COP_BAKE_HEAD || !env_on("COPLANAR_SEPARATE", true)) return -1;
+  CW_PROFILE_SCOPE("cop.separate_baked");
+  const double t0 = cop_now();
+  names_build();
+  t3_object_update_matrix_world(root, true);
+  cop_names c = { 0 };
+  names_of(&c, root);
+  const uint64_t h = names_hash(&c, eps);
+  int moved = -1;
+  for (int at = 0; at + COP_BAKE_HEAD <= words && w[at] == COP_BAKE_MAGIC && w[at + 1] <= (uint32_t)(words - at - COP_BAKE_HEAD); at += COP_BAKE_HEAD + (int)w[at + 1]) {
+    if (w[at + 2] != (uint32_t)h || w[at + 3] != (uint32_t)(h >> 32)) continue;
+    const uint32_t *ops = w + at + COP_BAKE_HEAD;
+    if (!bake_run(&c, ops, (int)w[at + 1], false)) break;
+    bake_run(&c, ops, (int)w[at + 1], true);
+    moved = (int)w[at + 4];
+    break;
+  }
+  names_free(&c);
+  if (moved < 0) return -1;
+  cop_moved_total += moved;
+  cop_last_ms = (cop_now() - t0) * 1000.0;
   return moved;
 }
 

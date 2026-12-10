@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.78.27
+
+- **Ember Throne loads in about a third of the time**: 25 s to 7 on GL and 27 s to 10 on WebGPU at 60 frames a second on
+  a fast machine. Most of the wait was one search on one thread: which of the world's faces share a plane, to lay them
+  a centimetre apart. Its answer is the same every load (2,532 corners), so it is kept in the cart now with a hash of the
+  world it was made from (120 KB; a world that is not that one is searched as before). The figures' models also decode
+  side by side, and no step of the build holds a frame long: the files a step loaded all in one come one a frame, the
+  cliffs' rocks stop at 20 ms a frame, and the land is shaped on every thread. Frames 2 to 1200 of the self-playing
+  cart are the same to the bit on GL and WebGPU.
+- **Tests**: `tests/emberthrone-load.mjs` holds a player's load (the real clock, 60 frames a second) to 16 s, every
+  region to the kept answer, the longest build step to 250 ms, and the world that answer gives to the searched one, to
+  the bit. Its controls (the search at load, nothing laid apart, the world built in one frame) fail as they must.
+
 ## 0.78.26
 
 - **Every game on cartwheel-engine 0.126.5** (from 0.126.3). Its fixes: a game that names more than 512 debug values
@@ -14,7 +27,6 @@
   self-playing cart 1200 frames and its cart as a player's host loads it, on the release carts through romdev on GL and
   WebGPU, draw with no missing state, skipped draw or GPU error (Ember Throne's self-playing cart only, as above); cart
   smoke.
-
 
 ## 0.78.25
 

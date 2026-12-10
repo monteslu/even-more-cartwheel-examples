@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cartwheel/debug.h"
 #include "cartwheel/jobs.h"
@@ -77,6 +78,7 @@ static float smooth01(float e0, float e1, float x) { return cw_smoothstep(e0, e1
 
 /* the flora's species (see flora at the end), and the trees the builders set by hand */
 enum { SP_OAK, SP_BIRCH, SP_ASPEN, SP_WILLOW, SP_PINE, SP_FIR, SP_WINDSWEPT, SP_DEEPWOOD, SP_GLOWCAP, SP_COUNT };
+static const char *const SP_FILE[SP_COUNT] = { "flora_oak", "flora_birch", "flora_aspen", "flora_willow", "flora_pine", "flora_fir", "flora_windswept", "flora_deepwood", "flora_glowcap" };
 typedef struct fixedtree { int rg, sp; float x, z, s; } fixedtree;
 static fixedtree FIXED[64];
 static int nfixed;
@@ -543,16 +545,20 @@ static const char *PROP_FILE[MAXPROPRES];
 static int nprop_res;
 int world_props(const wprop **out) { *out = PROP; return nprop; }
 int world_box_count(void) { return nbox; }
-static t3_object *prop_obj(const char *file) {
+static int prop_res(const char *file) { /* loaded once; -1: no room */
   int k = 0;
   for (; k < nprop_res; k++) if (!strcmp(PROP_FILE[k], file)) break;
   if (k == nprop_res) {
-    if (k == MAXPROPRES) { cw_error("emberthrone: more than %d prop models (%s)", MAXPROPRES, file); return NULL; }
+    if (k == MAXPROPRES) { cw_error("emberthrone: more than %d prop models (%s)", MAXPROPRES, file); return -1; }
     char path[64];
     snprintf(path, sizeof path, "models/%s.glb", file);
     PROP_FILE[k] = file, PROP_RES[k] = cw_res_load(path, CW_RES_GLTF), nprop_res++;
   }
-  return cw_gltf_instantiate(PROP_RES[k]);
+  return k;
+}
+static t3_object *prop_obj(const char *file) {
+  const int k = prop_res(file);
+  return k < 0 ? NULL : cw_gltf_instantiate(PROP_RES[k]);
 }
 static void shadows(t3_object *o, bool cast) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH) o->cast_shadow = cast, o->receive_shadow = true;
@@ -945,14 +951,25 @@ static void cmd_moss(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "]}");
 }
 
-static void paint_and_shape(void) {
+/* the terrain's samples as the land has them (cw_parallel_for rows: each reads the analytic land only, the same bits on
+ * any thread), kept from the shaping to the painting */
+static struct { float *h, oy; int *pt, *rgn, *ov, *bl; } SHAPE;
+static void shape_rows(int z0, int z1, int worker, void *ctx) {
+  (void)worker, (void)ctx;
+  for (int z = z0; z < z1; z++)
+    for (int i = z * PN, x = 0; x < PN; x++, i++) SHAPE.h[i] = land_ex((float)x, (float)z, &SHAPE.pt[i], &SHAPE.rgn[i], &SHAPE.ov[i], &SHAPE.bl[i]) - SHAPE.oy;
+}
+static void shape_land(void) {
+  const size_t n = (size_t)PN * PN;
+  SHAPE.h = malloc(sizeof(float) * n), SHAPE.pt = malloc(sizeof(int) * n), SHAPE.rgn = malloc(sizeof(int) * n), SHAPE.ov = malloc(sizeof(int) * n), SHAPE.bl = malloc(sizeof(int) * n);
+  SHAPE.oy = cw_terrain_get_def(W_terrain)->origin.y;
+  cw_parallel_for(PN, 8, shape_rows, NULL);
+}
+static void paint_land(void) {
   const int N = WORLD_N + 1;
-  float *h = malloc(sizeof(float) * (size_t)N * N);
+  float *h = SHAPE.h;
   uint32_t *ctl = malloc(sizeof(uint32_t) * (size_t)N * N);
-  int *pt = malloc(sizeof(int) * (size_t)N * N), *rgn = malloc(sizeof(int) * (size_t)N * N), *ov = malloc(sizeof(int) * (size_t)N * N), *bl = malloc(sizeof(int) * (size_t)N * N);
-  const cw_terrain_def *d = cw_terrain_get_def(W_terrain);
-  for (int z = 0; z < N; z++)
-    for (int x = 0; x < N; x++) h[z * N + x] = land_ex((float)x, (float)z, &pt[z * N + x], &rgn[z * N + x], &ov[z * N + x], &bl[z * N + x]) - d->origin.y;
+  int *pt = SHAPE.pt, *rgn = SHAPE.rgn, *ov = SHAPE.ov, *bl = SHAPE.bl;
   cw_terrain_set_heights_m(W_terrain, 0, 0, N, N, h);
   /* paint: the zone's layer on the flat, rock on the steep, grass and flowers blended in the meadow, a path's edge
    * softened into what is beside it */
@@ -999,7 +1016,7 @@ static void paint_and_shape(void) {
         }
       }
       else if (base == 5 && rgn[i] == RG_WOOD) { base = 0, over = 0; n = 1 - n; PATCH(0.58f, 0.64f, 5); } /* the wood: grass, moss in the hollows */
-      else if (base == 5) { float dry = (h[i] + d->origin.y - 8.6f) * 1.2f; if (dry >= 1) base = 0, over = 0; else if (dry > 0.6f) over = 0, blend = (int)((dry - 0.6f) / 0.4f * 220); } /* grass on the marsh's dry humps */
+      else if (base == 5) { float dry = (h[i] + SHAPE.oy - 8.6f) * 1.2f; if (dry >= 1) base = 0, over = 0; else if (dry > 0.6f) over = 0, blend = (int)((dry - 0.6f) / 0.4f * 220); } /* grass on the marsh's dry humps */
       else if (base == 7) {                                                     /* the keep's hill: rock through the ash */
         PATCH(0.6f, 0.66f, 4);
         /* and cold teal moss in patches: the warm keep carries its complementary accent in its own ground */
@@ -1606,19 +1623,27 @@ static void stones_rows(int j0, int j1, int worker, void *ctx) {
     STONES_KEPT[j][0] = kept, STONES_KEPT[j][1] = kept_canyon;
   }
 }
-static void stones_density_map(void) {
-  enum { R = STONES_R };
-  static bool done;
-  if (done) return;
-  done = true;
+static void stones_band(int j0, int j1, int worker, void *ctx) { stones_rows(*(const int *)ctx + j0, *(const int *)ctx + j1, worker, NULL); }
+/* a band of rows a call, then the maps written; true when done (the load's first call: its threads are still starting) */
+static bool stones_density_map(void) {
+  enum { R = STONES_R, BAND = 64 };
+  static int row;
+  if (row > R) return true;
+  if (row < R) {
+    const int n = CW_MIN(BAND, R - row);
+    cw_parallel_for(n, 4, stones_band, &row);
+    row += n;
+    return false;
+  }
+  row = R + 1;
   uint8_t *raw = STONES_RAW, *canyon = STONES_CANYON;
-  cw_parallel_for(R, 4, stones_rows, NULL);
   int kept = 0, kept_canyon = 0;
   for (int j = 0; j < R; j++) kept += STONES_KEPT[j][0], kept_canyon += STONES_KEPT[j][1];
   /* ADV_PROBE_NOSTONESMAP (tests/emberthrone-stones.mjs's control): the Stones layer's map never written */
   bool a = !getenv("ADV_PROBE_NOSTONESMAP") && density_map_write("World/Terrain/Stones", STONES_MAP_PATH, raw, R), b = density_map_write("World/Terrain/CanyonStones", CANYON_STONES_MAP_PATH, canyon, R);
   STONES_MAP_CURRENT = a && b;
   cw_info("emberthrone: stones' density map, %d of %d texels kept (the canyon floor's second layer %d)", kept, R * R, kept_canyon);
+  return true;
 }
 static void build_flora(void);
 static void build_sky(cw_node world);
@@ -1662,13 +1687,13 @@ static void wb_setup(cw_tree *tree) {
   W_root = cw_tree_root(tree);
   W_env = cw_node_get(W_root, "World/Env"), W_sun = cw_node_get(W_root, "World/Sun"), W_sky = cw_node_get(W_root, "World/Sky");
   W_post = cw_node_get(W_root, "World/Post");
-  { CW_PROFILE_SCOPE("world.stones_map"); stones_density_map(); }
   { CW_PROFILE_SCOPE("world.terrain_of"); W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain")); }
   { CW_PROFILE_SCOPE("world.physics"); W_phys = cw_physics3d_world(tree); }
   W_hash = 2166136261u;
+  if (W_terrain) { CW_PROFILE_SCOPE("world.shape"); shape_land(); }
 }
 static void wb_regions(void) {
-  paint_and_shape();
+  paint_land();
   cw_node world = cw_node_get(W_root, "World");
   for (int r = 0; r < RG_COUNT; r++) {
     char nm[16];
@@ -1679,7 +1704,7 @@ static void wb_regions(void) {
   g_nobj = g_nfoe = g_nroute = nbox = nprop = nshrine = nfixed = nkb = 0;
 }
 /* the parts, in the order they were always built (each adds to the shared counts and the merged buffers) */
-enum { WB_PARTS = 15 };
+enum { WB_PARTS = 15, WB_FLORA = 9 };
 static void wb_part(int i) {
   static const char *const NAME[WB_PARTS] = { "world.meadow", "world.canyon", "world.marsh", "world.keep", "world.heights", "world.under", "world.spire",
                                                "world.wood", "world.route", "world.flora", "world.kit", "world.ranges", "world.sky", "world.scatter", "world.foliage" };
@@ -1695,7 +1720,7 @@ static void wb_part(int i) {
   case 6: build_spire(); break;
   case 7: build_wood(); break;
   case 8: build_route(); break;
-  case 9: build_flora(); break;
+  case WB_FLORA: build_flora(); break;
   case 10: build_kit(); break;
   case 11: build_ranges(world); break;
   case 12: build_sky(world); break;
@@ -1740,15 +1765,44 @@ static void wb_merge(int r) {
  * slow machine), so it runs on a worker (cw_job_background), the regions one after another as before (the same
  * result), while the main thread goes on drawing the loading screen; nothing else touches the world until it is done. */
 static int wb_moved;
+static bool wb_record, wb_hash; /* development: COPLANAR_RECORD=1, COPLANAR_HASH=1 */
 static double wb_cop_ms;
 static t3_object *wb_cop_root[RG_COUNT];
 static volatile int wb_cop_done; /* regions separated so far (the bar) */
 static cw_job *wb_cop_job;
+/* what the separation does to this world, kept in the cart (assets/world/coplanar.bin, tools/bake-coplanar.mjs writes it):
+ * the search took 15 s of a 25 s load, for the same 2,500 corners every time. The records carry a hash of the world
+ * they were made from; a region that is not the recorded one is searched as before. */
+#define COP_BAKE_PATH "world/coplanar.bin"
+static int32_t wb_cop_baked;                /* regions laid apart from the record (level.coplanar_baked) */
+static int32_t wb_cop_hash;                 /* the regions as the separation left them (level.coplanar_hash) */
+static uint32_t *wb_rec;                    /* COPLANAR_RECORD=1: the records made (the debug command coplanar_record) */
+static int wb_nrec;
+static uint32_t *wb_bake; /* the file */
+static size_t wb_bake_len;
+static void cmd_coplanar_record(int argc, const char **argv, cw_reply *r) { /* coplanar_record <from> <n>: words in hex */
+  const int from = argc > 1 ? atoi(argv[1]) : 0, n = argc > 2 ? atoi(argv[2]) : 0;
+  cw_reply_printf(r, "{\"words\":%d,\"hex\":\"", wb_nrec);
+  for (int i = from; i >= 0 && i < wb_nrec && i < from + n; i++) cw_reply_printf(r, "%08x", wb_rec[i]);
+  cw_reply_printf(r, "\"}");
+}
 static void wb_coplanar_job(void *ctx) {
   (void)ctx;
   for (int r = 0; r < RG_COUNT; r++) {
-    wb_moved += cop_separate(wb_cop_root[r], 0.01f, NULL); /* (no count of the pairs left: a whole scan again, seconds a region, for a log line) */
+    int moved = wb_bake ? cop_separate_baked(wb_cop_root[r], 0.01f, wb_bake, (int)(wb_bake_len / 4)) : -1;
+    if (moved >= 0) wb_cop_baked++;
+    else if (wb_record) {
+      uint32_t *w;
+      int n;
+      moved = cop_record(wb_cop_root[r], 0.01f, &w, &n);
+      wb_rec = realloc(wb_rec, sizeof *w * (size_t)(wb_nrec + n));
+      if (!wb_rec) abort();
+      memcpy(wb_rec + wb_nrec, w, sizeof *w * (size_t)n), wb_nrec += n;
+      free(w);
+    } else moved = cop_separate(wb_cop_root[r], 0.01f, NULL); /* (no count of the pairs left: a whole scan again, seconds a region, for a log line) */
+    wb_moved += moved;
     wb_cop_ms += cop_last_ms;
+    if (wb_hash) { const uint64_t h = cop_tree_hash(wb_cop_root[r], 0.01f); wb_cop_hash = (int32_t)((uint32_t)wb_cop_hash * 16777619u ^ (uint32_t)(h ^ h >> 32)); }
     __atomic_store_n(&wb_cop_done, r + 1, __ATOMIC_RELEASE);
   }
 }
@@ -1756,6 +1810,10 @@ static void wb_coplanar_job(void *ctx) {
 static bool wb_coplanar(bool wait, int *regions) {
   if (!wb_cop_job) {
     for (int r = 0; r < RG_COUNT; r++) wb_cop_root[r] = cw_node3d_object(W_region_node[r]);
+    if (!getenv("COPLANAR_RECORD")) wb_bake = cw_vfs_read(COP_BAKE_PATH, &wb_bake_len); /* (files on the main thread) */
+    wb_record = getenv("COPLANAR_RECORD") != NULL, wb_hash = getenv("COPLANAR_HASH") != NULL;
+    cw_debug_i32("level.coplanar_baked", &wb_cop_baked), cw_debug_i32("level.coplanar_hash", &wb_cop_hash);
+    if (wb_record) cw_debug_command("coplanar_record", "coplanar_record <from> <n>: the separation's records, words in hex (tools/bake-coplanar.mjs)", cmd_coplanar_record);
     wb_cop_job = cw_job_background(wb_coplanar_job, NULL);
   }
   if (!wait && !cw_job_done(wb_cop_job)) {
@@ -1764,8 +1822,9 @@ static bool wb_coplanar(bool wait, int *regions) {
   }
   cw_job_wait(wb_cop_job); /* (done: returns at once; waited for: runs it here) */
   wb_cop_job = NULL;
+  free(wb_bake), wb_bake = NULL;
   *regions = RG_COUNT;
-  cw_info("emberthrone: %d vertices moved off shared planes in %.0f ms", wb_moved, wb_cop_ms);
+  cw_info("emberthrone: %d vertices moved off shared planes in %.0f ms, %d of %d regions as baked", wb_moved, wb_cop_ms, (int)wb_cop_baked, RG_COUNT);
   return true;
 }
 static void wb_finish(void);
@@ -1784,6 +1843,13 @@ bool world_build_step(cw_tree *tree, int *done, int *total) {
   }
   if (s == 0) {
     CW_PROFILE_SCOPE("world.setup");
+    static bool stones;
+    if (!stones) { /* (calls of its own) */
+      W_root = cw_tree_root(tree);
+      { CW_PROFILE_SCOPE("world.stones_map"); stones = stones_density_map(); }
+      *done = WB_stage, *total = WB_STAGES;
+      return false;
+    }
     wb_setup(tree);
     if (!W_terrain) { cw_error("emberthrone: no terrain"); *done = *total = WB_STAGES; return true; }
   } else if (s == 1) {
@@ -1791,6 +1857,17 @@ bool world_build_step(cw_tree *tree, int *done, int *total) {
     wb_regions();
   } else if (s < WB_MERGE) {
     CW_PROFILE_SCOPE("world.part");
+    /* the files a part would load all in one call, one a call before it: the materials' textures and the meadow's models,
+     * the trees */
+    static const char *const FIRST[] = { "shrine", "barrel", "crate", "sacks", "cart", "lantern_post", "rock" };
+    static int pre, trees;
+    if (pre < MT_COUNT + (int)CW_ARRAY_LEN(FIRST) || (s == 2 + WB_FLORA && trees < SP_COUNT)) {
+      if (pre < MT_COUNT) world_material(pre++, 1);
+      else if (pre < MT_COUNT + (int)CW_ARRAY_LEN(FIRST)) prop_res(FIRST[pre++ - MT_COUNT]);
+      else prop_res(SP_FILE[trees++]);
+      *done = WB_stage, *total = WB_STAGES;
+      return false;
+    }
     wb_part(s - 2);
   } else if (s < WB_COP) {
     CW_PROFILE_SCOPE("world.merge");
@@ -2119,7 +2196,6 @@ int world_ground_check(float *worst_out) {
  * Each species glb has a Trunk and a Crown (leaf cards, alpha-tested). A tree stands where its region's ground is
  * the kind it grows on, not on a path, a building, a prop, an object or the bot's way; it gets a trunk to bump
  * into and a crown the camera stops at. The crowns turn a little about the top of the trunk every frame. */
-static const char *const SP_FILE[SP_COUNT] = { "flora_oak", "flora_birch", "flora_aspen", "flora_willow", "flora_pine", "flora_fir", "flora_windswept", "flora_deepwood", "flora_glowcap" };
 static const float SP_PIVOT[SP_COUNT] = { 3.4f, 4.0f, 3.0f, 3.0f, 1.0f, 1.0f, 2.2f, 6.0f, 3.4f }; /* where the crown hinges */
 static const float SP_SWAY[SP_COUNT] = { 0.03f, 0.04f, 0.045f, 0.035f, 0.02f, 0.02f, 0.035f, 0.02f, 0.008f };
 typedef struct tree { float x, y, z, yaw, s, phase; int sp, rg; } tree;
@@ -2550,15 +2626,21 @@ static void rock_tint(cliff *c, int ix, int iz) {
 /* The cliffs' rocks, placed in rows of the world a call (place_cliffs_step) so the loading screen draws between them:
  * the faces' rows, then the talus's, in the order they were always placed (each appends to the rocks and plants), the
  * row's coordinate carried from call to call as it was summed before. */
-enum { PC_ROWS = 24 }; /* rows a call (a few ms a row on a fast machine) */
+#define PC_MS 20.0 /* a call's rows end once this long has passed (7 ms a row on a fast machine) */
+static double pc_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec * 1e-6;
+}
 static struct { int phase; float gz; int n_steep, n_clear, n_seat, n_walk, nface; } PC;
 static bool place_cliffs_step(void) {
   const char *fb = getenv("ADV_FLOAT_BUG");
+  const double t_end = pc_now() + PC_MS;
   /* the faces: a rock every 2.7 m or so over ground steeper than 35 degrees */
   const float FSTEP = 2.7f;
   if (PC.phase == 0) ncl = nlg = 0, PC.gz = 6, PC.n_steep = PC.n_clear = PC.n_seat = PC.n_walk = 0, PC.phase = 1;
   if (PC.phase == 1) {
-    for (int rows = 0; PC.gz < WORLD_N - 6 && rows < PC_ROWS; PC.gz += FSTEP, rows++) {
+    for (int rows = 0; PC.gz < WORLD_N - 6 && (!rows || pc_now() < t_end); PC.gz += FSTEP, rows++) {
       const float gz = PC.gz;
       for (float gx = 6; gx < WORLD_N - 6; gx += FSTEP) {
         int ix = (int)(gx * 3), iz = (int)(gz * 3);
@@ -2595,7 +2677,7 @@ static bool place_cliffs_step(void) {
   /* the talus: where the land rises steeper than 45 degrees within a few metres uphill, rocks along the foot */
   const float STEP = 3.2f;
   if (PC.phase == 2) {
-    for (int rows = 0; PC.gz < WORLD_N - 8 && rows < PC_ROWS; PC.gz += STEP, rows++) {
+    for (int rows = 0; PC.gz < WORLD_N - 8 && (!rows || pc_now() < t_end); PC.gz += STEP, rows++) {
       const float gz = PC.gz;
       for (float gx = 8; gx < WORLD_N - 8; gx += STEP) {
         int ix = (int)gx, iz = (int)gz;

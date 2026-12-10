@@ -81,6 +81,7 @@ through them); after their biggest blows they stand spent for a moment, open to 
 | `tools/make-stylized.mjs` | the world kit from the CC0 Quaternius packs (see CREDITS): the trees, boulders and cliff pieces (cliffs.glb: grey and desert stone), the foliage the terrain scatters and the reeds, the pebbles, the glowcap mushroom, the village props, the raiders' axe, the village building pieces (village.glb: walls, a windowed wall, a roof, a gable), and the buildings' six painted materials (stone, the keep's brick, the temple's ashlar, flagstones, planks, roof tiles) |
 | `tools/make-world-assets.mjs` | the iron and metal textures, props (the maul with its forged head), the other regions' old trees (leaf cards), the painted cloud layer and the contrast grade |
 | `tools/make-flame.mjs` | the braziers' flame flipbook (8 x 8 frames: one tongue of fire over its life) |
+| `tools/bake-coplanar.mjs` | what laying the faces that share a plane apart does to the world (`assets/world/coplanar.bin`, put back at load in place of a search of 15 seconds); run it after anything that changes the meshes of the world (`tests/emberthrone-load.mjs` fails until then) |
 | `tools/survey.sh` | the program table from software GL runs (off the shared GPU) |
 | `tools/swshot.sh` | a screenshot on software GL |
 | `tools/capture-look.sh` | five play frames from each region spread over its fight, for the look check (`LOOK_REGIONS` takes some regions) |
