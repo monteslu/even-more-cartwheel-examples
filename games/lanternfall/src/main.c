@@ -447,6 +447,8 @@ static void render(void *u, double alpha) {
   /* the game binds no keys (every host maps the keyboard to pad 0): a raw key outside a host's keymap, or the mouse in
    * play, draws the pad's glyphs (common/pad_prompts.h) */
   pad_prompts_seats(MAXP, pad_prompts_playing());
+  /* Auto (the graphics default) times play alone: the title and the menus are not what a rung has to carry */
+  cw_quality_auto_measure(G.loaded && G.in_match && cw_shell_screen_now() == CW_SHELL_PLAY);
   if (!G.loaded) return;
   cw_shell_screen sc = cw_shell_screen_now();
   G.assist = G.in_match ? S.assist : assist_hits(); /* (here: the menus hold the tree, and its ticks, still) */

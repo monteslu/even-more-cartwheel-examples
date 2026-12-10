@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.78.25
+
+- **Every game on cartwheel-engine 0.126.3** (program tables generated again, unchanged byte for byte). Frame 1200 of
+  every game is the same to the bit as 0.78.24's release carts on GL and WebGPU, but for the one Jewels GL pixel by
+  1/255 that differs run to run on the release cart too (a GL against WebGPU control caught).
+- **Graphics start on Auto.** The engine's default is now Auto at its top rung (High), stepping down only where a
+  machine cannot carry it; a player's choice and a host's preferred preset still win. Every game already told Auto
+  what counts as play but Lanternfall, which now does too (`cw_quality_auto_measure`, its match in play), so its title
+  and menus are not timed: on an unpaced host its title had taken Auto down to Very Low before a match began (through
+  romdev with no seed: High stays High on the title now; the old build stepped to Very Low there).
+- **The loading screen never stands still**: the engine's bar carries a moving light and, past 1.5 s on one stage, the
+  seconds it has taken (Ember Throne's mesh build through romdev, looked at).
+- **Tests**: frame 1200 of every game against 0.78.24's release carts on GL and WebGPU; the program survey of every
+  dual cart at the default preset on GL and WebGPU finds nothing missing (Pinball, Skate and Towers over 600 frames, so
+  their runs as a player's host loads them get past the loading screen; Ember Throne's seeded runs only, its load as a
+  player's host outlasting a survey run as 0.78.24's cart's does); cart smoke; cart art and the keys guard (their
+  controls caught); prompts; the quality fields of Ember Throne and Lanternfall under a player's load through romdev.
+
 ## 0.78.24
 
 - **Pinball, Skate and Towers finish loading on a small machine with a software GPU.** Their loading steps wait on a
