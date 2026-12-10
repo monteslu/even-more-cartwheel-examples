@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.78.26
+
+- **Every game on cartwheel-engine 0.126.5** (from 0.126.3). Its fixes: a game that names more than 512 debug values
+  no longer writes past the engine's table into its own state in a release cart (the table holds 1,024 now), and a
+  native WebGPU build with triangle culling no longer crashes now and then.
+- **Tests**: every game's dual cart surveyed for missing program states along Auto's whole ladder, the rungs between
+  the presets included (High with shadows Medium, Medium with ambient occlusion off, Low with effects Very Low), from the
+  start and switched both ways in play, on GL and WebGPU through romdev: no table lacks a state, so none changed
+  (Destructo, Detexto, Pinball, Skate and Towers loaded as a player's host loads them over 600 frames, past their loading
+  screens; Ember Throne's seeded runs only: loaded as a player's host it is still building its meshes at frame 2400
+  through romdev, where 0.78.25's release cart is too, at the same step); each game's
+  self-playing cart 1200 frames and its cart as a player's host loads it, on the release carts through romdev on GL and
+  WebGPU, draw with no missing state, skipped draw or GPU error (Ember Throne's self-playing cart only, as above); cart
+  smoke.
+
+
 ## 0.78.25
 
 - **Every game on cartwheel-engine 0.126.3** (program tables generated again, unchanged byte for byte). Frame 1200 of
