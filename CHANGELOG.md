@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.78.24
+
+- **Pinball, Skate and Towers finish loading on a small machine with a software GPU.** Their loading steps wait on a
+  background worker (a playfield's art, the coplanar pass, a map's cut), and a host that runs frames as fast as it can
+  (wasmcart's headless player, no vsync) drew thousands of loading screens a second meanwhile. On a 4-thread machine
+  with lavapipe those draws took every core (the four llvmpipe threads near 100% each) and the worker got almost none:
+  the CI runner's smoke test stopped at Pinball's 35% after 16,000 frames (8 s), where a paced run on the same runner
+  loads in under 5 s. A step that only waits on a worker now waits up to 12 ms for it in that frame
+  (cop_job_done_within), so a loading frame lasts at least that long while the worker runs: on two cores and four
+  threads with lavapipe, Pinball and Skate load inside 1,000 frames and Towers inside 1,500 (before: Pinball still
+  loading at 16,000). The bar moves every frame; a finished job returns at once; with no workers the job runs when it
+  is started, as before. Nothing the games compute changes.
+
 ## 0.78.23
 
 - **Every game on cartwheel-engine 0.122.0** (program tables generated again, unchanged byte for byte; each clustered-light

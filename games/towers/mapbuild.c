@@ -744,7 +744,7 @@ static void mb_props_job(void *u) { props_separate(u); }
 /* true once the job is done (and freed) */
 static bool mb_job_done(void) {
   if (!MB.job) return true;
-  if (!MB.wait && !cw_job_done(MB.job)) return false;
+  if (!MB.wait && !cop_job_done_within(MB.job, COP_JOB_WAIT_MS)) return false;
   cw_job_wait(MB.job);
   MB.job = NULL;
   return true;

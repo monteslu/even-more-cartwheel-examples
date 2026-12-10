@@ -1154,7 +1154,14 @@ cop_task *cop_separate_start(t3_object *root, float eps, bool want_left) {
   t->job = cw_job_background(cop_task_run, t);
   return t;
 }
-bool cop_separate_done(const cop_task *t) { return !t || cw_job_done(t->job); }
+bool cop_job_done_within(const cw_job *j, double ms) {
+  if (cw_job_done(j)) return true;
+  const double end = cop_now() + ms / 1000.0;
+  while (cop_now() < end)
+    if (cw_job_done(j)) return true;
+  return false;
+}
+bool cop_separate_done(const cop_task *t) { return !t || cop_job_done_within(t->job, COP_JOB_WAIT_MS); }
 int cop_separate_finish(cop_task *t, int *left) {
   if (left) *left = 0;
   if (!t) return 0;

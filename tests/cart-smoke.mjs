@@ -26,7 +26,8 @@ const FRAMES = +opt('--frames', 60);
 // a slow CI runner with 815 programs in 0.74.0; beatsync since 0.78.19 builds its worlds in its warm-up and shows its own
 // loading card longer, past 300 frames on a fast host; erosion: the ball's reflections baked, one a frame, about 80 frames after
 // the warm-up; pinball, skate, towers: their coplanar passes on a worker under the loading screen since 0.78.18, seconds
-// of loading frames that cost a few ms each, so many more frames before the game shows)
+// of loading frames; since 0.78.24 each of those frames waits up to 12 ms for the worker, so they load in a few hundred
+// frames here: unpaced loading frames had taken the runner's cores from the worker, and 16,000 of them did not load)
 const LOADING = { beatsync: 600, emberthrone: 260, erosion: 200, pinball: 1000, skate: 1000, towers: 1500 };
 const MAX_FRAMES = 24000;
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));

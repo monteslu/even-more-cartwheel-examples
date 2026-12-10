@@ -32,6 +32,7 @@
 
 #include <stdbool.h>
 
+#include "cartwheel/jobs.h"
 #include "three.h"
 
 #ifdef __cplusplus
@@ -69,6 +70,14 @@ int cop_separate_model(t3_geometry *const *geos, int n, float eps);
 typedef struct cop_task cop_task;
 cop_task *cop_separate_start(t3_object *root, float eps, bool want_left);
 bool cop_separate_done(const cop_task *t);
+/* whether a background job (cw_job_background) is done, waiting up to COP_JOB_WAIT_MS for it on the wall clock first.
+ * A step that only waits on a worker (the coplanar pass, a playfield's art, a map's cut) polls with this, so a loading
+ * frame lasts at least that long while the worker runs: a host that runs frames as fast as it can (a headless player,
+ * no vsync) then draws a few hundred loading screens a second instead of thousands, whose rendering took the CPU the
+ * worker needed (on a 4-thread machine with a software GPU the pass made almost no progress over 16,000 frames). The
+ * loading bar still moves every frame; a job already done returns at once; with no workers the job ran when started. */
+#define COP_JOB_WAIT_MS 12.0
+bool cop_job_done_within(const cw_job *j, double ms);
 /* waits for it, frees it: cop_separate's return; *left (when asked for at the start) and cop_last_ms as it sets them */
 int cop_separate_finish(cop_task *t, int *left);
 /* the debug command and fields (call in init) */

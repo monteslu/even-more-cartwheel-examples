@@ -157,8 +157,8 @@ void view_art_start(void) {
   }
 }
 int view_art_ready(void) {
-  int n = 0;
-  for (int t = 0; t < NTABLES; t++) n += !ART[t].job || cw_job_done(ART[t].job);
+  int n = 0, waited = 0; /* (the first one still painting waited for a little: cop_job_done_within) */
+  for (int t = 0; t < NTABLES; t++) n += !ART[t].job || (waited++ ? cw_job_done(ART[t].job) : cop_job_done_within(ART[t].job, COP_JOB_WAIT_MS));
   return n;
 }
 void view_art_free(void) {
