@@ -319,6 +319,20 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float end = north ? smooth01(290,300,z)*(1-smooth01(327,337,z)) :
                         smooth01(383,393,z)*(1-smooth01(420,432,z));
     if (h > grade) h -= wing*end*(h-grade);
+    if (!north && z > 388) {
+      /* The shelf widens towards the daylight. Soil between the path
+       * and the cliff is shallow enough for a broken ribbon of turf. */
+      float d = fabsf(x-path);
+      float shelf = (1-smooth01(4.5f,9+5*rock,d))*smooth01(388,395,z)*end;
+      h = lerpf(h,grade+(.38f+.52f*rock)*fmaxf(0,d-3),shelf);
+      if (d < 6+3*rock && z > 391) pt = 0;
+      /* Break up the level skyline with two offset ridges. Keep the
+       * spire visible in the saddle as the road crests. */
+      float flank = smooth01(5,15,d)*(1-smooth01(15,25,d));
+      float along = z + (x < path ? -6 : 2);
+      float crest = 1-smooth01(0,13,fabsf(along-399));
+      h += flank*end*(crest*(9+12*rock)-5+6*(rock-.5f));
+    }
   }
   for (int i = 0; i < NRAMPS; i++) {
     float rh;
@@ -335,6 +349,13 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
       float edge = fbm(x / 4, z / 5, 420, 3);
       w = fminf(w, 1 - smooth01(0.35f + edge, 2.1f + edge, fabsf(x - 160 - bend)));
     }
+    if (RAMPS[i].az == 394) {
+      float t = cw_clampf((z-394)/26,0,1);
+      float edge = fbm(x/3,z/4,1941,3);
+      float offset = .76f*cw_sin(6.3f*t);
+      float width = 1.05f+edge+.62f*(1-t);
+      w = fminf(w,1-smooth01(width-.62f,width+.64f,fabsf(x-184-8*t-offset)));
+    }
     if (RAMPS[i].ax >= 304 && RAMPS[i].az >= 108 && RAMPS[i].az <= 168 && rh > 25) {
       float snow = smooth01(25,42,rh);
       float drift = fbm(x/4,z/5,917,3);
@@ -342,6 +363,12 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     }
     if (w > 0.7f) pt = RAMPS[i].paint, ob = 0;
     else if (w > 0.45f && (w - 0.45f) / 0.25f > ob) ob = (w - 0.45f) / 0.25f, opt = RAMPS[i].paint; /* a soft edge into what is beside it (narrow: a blended texel reads two layers) */
+  }
+  /* A worn spur joins the shrine to the cart track. */
+  if (x > 186 && x < 199 && z > 433 && z < 456) {
+    float t = cw_clampf((z-436)/12,0,1);
+    float d = sqrtf(dist2(x,z,195.4f-t*4.6f,436+12*t));
+    if (d < 1.36f+.72f*fbm(x/3,z/4,1956,3)) pt = 2, ob = 0;
   }
   if (paint) *paint = pt;
   if (region) *region = rg;
@@ -2234,8 +2261,43 @@ static void under_roof(float x, float z, bool well) {
     mb_box(&MB[R][MT_IRON],x+j*.72f,13.8f,z,.054f,.11f,2.16f,0,1.5f);
   lantern(R,x,11.3f,z,.25f,.63f,1,89);
 }
+/* The south portal spans the last roof slab. The side piers root in
+ * the banks, outside the turn from the stone pavement to the path. */
+static void downs_portal(void) {
+  const int R = RG_UNDER;
+  mbuf *stone = &MB[R][MT_STONE], *trim = &MB[R][MT_MARBLE];
+  const float x = 181.6f, z = 390.4f;
+  arch_rings(stone,x,z,8.72f,4.46f,2,.75f);
+  arch_rings(trim,x,z+.38f,8.72f,4.77f,1,.62f);
+  for (int sd = -1; sd <= 1; sd += 2) {
+    float px = x+sd*5.56f;
+    box_add(R, MT_STONE, px,10.15f,z,1.04f,5.24f,1.16f,0,true);
+    for (int i = 0; i < 3; i++) {
+      float y = i == 0 ? 6.53f : i == 1 ? 8.65f : 15.35f;
+      mb_box(trim,px,y,z,1.25f,.17f,1.3f,0,2.8f);
+      mb_box(stone,px,y-.27f,z,1.35f,.14f,1.39f,0,2.2f);
+    }
+    for (int j = -1; j <= 1; j += 2)
+      mb_box(trim,px+j*.68f,11.81f,z+1.1f,.14f,2.96f,.18f,0,2);
+    for (int i = 0; i < 5; i++) {
+      float size = 1.08f-.17f*i;
+      mb_box(stone,px,15.76f+i*.47f,z,size,.244f,size,0,2);
+    }
+    mb_box(&MB[R][MT_IRON],px,18.35f,z,.16f,.56f,.16f,0,1.8f);
+    mb_box(&MB[R][MT_MARBLE],px,18.96f,z,.27f,.13f,.27f,.78f,1);
+  }
+  mb_box(stone,x,14.36f,z-.39f,4.63f,.62f,.77f,0,3.2f);
+  mb_box(trim,x,15.04f,z-.39f,4.59f,.11f,.83f,0,2.4f);
+  /* The broken parapet rises towards the intact eastern pier. */
+  for (int i = -5; i <= 5; i++) {
+    if (i == -2 || i == -1) continue;
+    float h = .17f+.46f*hash01(i,1,1952);
+    mb_box(stone,x+i*.82f,15.13f+h,z-.39f,.4f,h,.48f,0,2.4f);
+  }
+}
 static void build_under(void) {
   under_road();
+  downs_portal();
   const int R = RG_UNDER;
   /* Retain the steep sides of the cutting. Stop short of the diagonal
    * entrances, where the paths cross the line of the walls. */
@@ -2500,7 +2562,9 @@ static void build_route(void) {
   route(176, 360, RA_GO, -1, -1);
   route(184, 394, RA_GO, -1, -1);
   route(192, 420, RA_GO, -1, -1);
-  route(190, 451, RA_REST, world_shrine_obj(5), -1);
+  /* Approach the east side of the shrine, then leave towards the
+   * stair without crossing the posts on its platform. */
+  route(192.3f, 447.6f, RA_REST, world_shrine_obj(5), -1);
   route_spire(true);
   route(SPIRE_X, SPIRE_Z, RA_USE, -1, 12);
   route_spire(false);
@@ -3500,6 +3564,18 @@ static void hollow_gardens(void) {
   };
   plant_beds(RG_MEADOW, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
 }
+static void downs_gardens(void) {
+  static const float beds[][4] = {
+    {180,394,2.9f,3}, {188,396,2.4f,4}, {182,399,2.8f,5},
+    {191,402,3.5f,5}, {183,404,3.6f,5}, {192,408,3.1f,5},
+    {186,409,3.1f,5}, {194,414,3.7f,5}, {187,415,3.2f,5},
+    {196,419,3.6f,5}, {188,421,3.3f,5}, {197,425,3.6f,4}
+  };
+  static const planting plants[] = {
+    {"meadow_blades",156,1.29f}, {"fern",5,1.38f}, {"flowers_b",14,1.94f}
+  };
+  plant_beds(RG_UNDER,beds,CW_ARRAY_LEN(beds),plants,CW_ARRAY_LEN(plants));
+}
 static void frost_grass(void) {
   /* Dry tussocks break through the thinner snow on the shoulders.
    * Leave the centre of the road and the two combat clearings bare. */
@@ -3546,6 +3622,11 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
         float a = CW_TAU * hash01(b, j, key);
         float r = sqrtf(hash01(b, j, key + 1));
         float x = bed[0] + r * bed[2] * cw_cos(a), z = bed[1] + r * bed[3] * cw_sin(a);
+        if (rg == RG_UNDER) {
+          /* Drift in patches, with bare gravel between them. */
+          float drift = fbm(x/4,z/6,1948,2);
+          if (drift < .42f || (p == 1 && drift < .56f)) continue;
+        }
         if (rg == RG_HEIGHTS) {
           float u = x-bed[0];
           z = bed[1]+(z-bed[1])*.52f+.29f*u+.62f*cw_sin(u*1.26f+b);
@@ -3589,6 +3670,7 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
 static void attach_flora(void) {
   hollow_gardens();
   frost_grass();
+  downs_gardens();
   wood_gardens();
   for (int f = 0; f < nfb; f++) cw_node_add_child(W_region_node[FB[f].rg], FB[f].node);
 }
@@ -3948,6 +4030,25 @@ static bool place_cliffs_step(void) {
       CL[ncl++] = c;
       if (!k) col_box(RG_CANYON, x, c.y + h * 0.31f, z, w * 0.49f, h * 0.31f, w * 0.29f, yaw);
     }
+  }
+  /* Exposed beds run diagonally out of the cutting. Stagger the
+   * smaller toes down the banks and leave the portal's sightline open. */
+  static const float ledges[][5] = {
+    {172,394,6,25,-.4f}, {176,398,4.2f,14,.16f}, {177,402,3.3f,7,.3f},
+    {195,395,5.1f,12,.65f}, {195,399,3.8f,8,.41f},
+    {179,410,4.8f,11,-.58f}, {182,413,3.1f,5,-.18f},
+    {199,408,5.2f,14,.25f}, {199,412,3.7f,6,.57f}
+  };
+  for (int i = 0; i < (int)CW_ARRAY_LEN(ledges) && ncl < MAXCLIFF; i++) {
+    const float *l = ledges[i];
+    float x = l[0], z = l[1], w = l[2], h = l[3], yaw = l[4];
+    cliff c;
+    /* route_clear adds the road bed and graded shoulder to the radius. */
+    if (!route_clear(x,z,w*1.04f) ||
+        !rock_make(&c,RG_UNDER,i%3,x,z,yaw,0,w,h,w*1.36f,.76f)) continue;
+    rock_tint(&c,i,1916);
+    CL[ncl++] = c;
+    col_box(RG_UNDER,x,c.y+h*.33f,z,w*.44f,h*.33f,w*.52f,yaw);
   }
   int nface = PC.nface;
   /* the grounding check's controls: one rock lifted half a metre clear (cliff), one seated by the height lookup at its

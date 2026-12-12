@@ -37,7 +37,7 @@ Eight regions on one 640 m terrain, joined so that the way back is often a short
   to a chest containing a heart. The cliff path leads west over a timber bridge and down to the Thornwarden's
   ring. A second heart waits at the end of the gorge below the bridge.
 - **The Underway**, a vaulted road under the hollow's south hills. Blue light falls through iron grates onto brass compass roses between the braziers.
-- **The Windward Spire**, open downs with a stone tower: a stair winds round it to a chest on the top.
+- **The Windward Spire**, a stone tower above the open downs. A path climbs from the Underway’s twin pinnacles to a roadside shrine. A spiral stair leads to a chest at the summit.
 - **The Glowcap Wood**, a deep wood of giant glowing mushrooms east of the marsh, with a second stamina charm.
 
 Things to find: seven heart vessels (five in the world, one from each of the first two bosses), two stamina charms, the
