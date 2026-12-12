@@ -1578,6 +1578,25 @@ static void paint_land(void) {
         if (trail > .95f) base = over = 2, blend = 0;
         else if (trail > .05f) over = 2, blend = (int)(255*trail);
       }
+      /* Ash in the joints, then grass on the banks beside the climb.
+       * Follow the road centre through the turn at the courtyard wall. */
+      if (x>=74 && x<=104 && z>=207 && z<=239) {
+        float along = (97-x)*.687f+(232-z)*.727f;
+        float edge = fabsf((97-x)*.727f-(232-z)*.687f);
+        float bank = fbm(x/4.f,z/5.f,3210,3);
+        float reach = smooth01(-3,2,along)*(1-smooth01(19,24,along));
+        float width = edge+1.9f*(bank-.5f);
+        float wear = reach*(.29f+.19f*bank+.57f*smooth01(1.2f,3.6f,width));
+        float stone = base==6 ? 1 : 0;
+        stone += ((over==6 ? 1 : 0)-stone)*blend/255.f;
+        if (wear>0 && stone>0) {
+          float left = stone*(1-wear);
+          if (left<.13f) base=over=7, blend=0;
+          else base=6, over=7, blend=(int)(255*(1-left));
+        }
+        float turf = reach*smooth01(2.7f,4.6f,width)*(1-smooth01(6,9,width));
+        if (turf>.12f && slope<.7f) base=7, over=0, blend=(int)(255*turf);
+      }
       /* Weather the joints around the brass dial. Keep the swept
        * paving at its rim and let damp soil spread in from the verge. */
       if (rgn[i] == RG_SPIRE && base == 6 && !bl[i]) {
@@ -4345,6 +4364,13 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.39f*high;
   t.sun_e *= 1-.33f*high;
   t.hemi *= 1-.19f*high;
+  /* Let the eye adjust to the sun on the pale climb behind the grille.
+   * Keep the sky fill under the trees as the direct light falls. */
+  float climb = smooth01(71,85,x)*(1-smooth01(102,115,x)) *
+                smooth01(203,215,z)*(1-smooth01(235,246,z));
+  t.sun_e *= 1-.54f*climb;
+  t.expo *= 1-.32f*climb;
+  t.hemi *= 1+.12f*climb;
   /* Light bounced off the escarpment reaches under the dial. */
   float ring = w[RG_CANYON]/sum*(1-smooth01(87,116,z));
   /* The eastern cut faces the bright sky on the walk back from the bridge. */
@@ -4571,6 +4597,15 @@ static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float
 static void place_trees(void) {
   ntree = 0;
   for (int i = 0; i < nfixed; i++) add_tree(FIXED[i].rg, FIXED[i].sp, FIXED[i].x, FIXED[i].z, FIXED[i].s, hash01(i, 1, 770) * CW_TAU, hash01(i, 2, 770) * CW_TAU);
+  /* Stagger the two sides of the climb to leave a window into the court. */
+  add_tree(RG_KEEP, SP_FIR, 90,235,.84f,.3f,4.5f);
+  add_tree(RG_KEEP, SP_FIR, 87,234,.56f,3.8f,2.1f);
+  add_tree(RG_KEEP, SP_FIR, 88,232,.43f,2.1f,3.7f);
+  add_tree(RG_KEEP, SP_OAK, 86,231,1.36f,1.4f,2.1f);
+  add_tree(RG_KEEP, SP_FIR, 81,225,.77f,2.9f,4.2f);
+  add_tree(RG_KEEP, SP_FIR, 84,229,.49f,1.3f,.7f);
+  add_tree(RG_KEEP, SP_OAK, 96,220,1.49f,2.7f,5.1f);
+  add_tree(RG_KEEP, SP_FIR, 91,214,.79f,1.8f,3.6f);
   /* Keep the original fixed-tree indices stable for the other forests. */
   static const float canyon[][3] = {
     {139,141,.72f}, {141,151,1.07f}, {148,135,.68f},
