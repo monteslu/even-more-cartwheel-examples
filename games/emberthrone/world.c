@@ -4508,6 +4508,11 @@ void world_colour(float x, float y, float z, float dt) {
   float snow = w[RG_HEIGHTS]/sum;
   t.amb_e *= 1+.16f*snow;
   t.hemi *= 1+.33f*snow;
+  /* Light reflected by the snow reaches the shaded side of the coat
+   * and the underside of the eaves, where the blue sky is occluded. */
+  t.gnd[0] += .52f*snow;
+  t.gnd[1] += .47f*snow;
+  t.gnd[2] += .25f*snow;
   t.sky[0] *= 1-.12f*snow;
   t.sky[2] *= 1+.09f*snow;
   t.amb[0] *= 1-.09f*snow;
