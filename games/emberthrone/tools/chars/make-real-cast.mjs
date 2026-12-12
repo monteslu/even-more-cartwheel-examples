@@ -14,6 +14,7 @@ import { bake } from './make-textures.mjs';
 import { fbm, smooth, writeSet } from './texlib.mjs';
 import { Glb } from './gltf-writer.mjs';
 import { raiderShawl } from './raider-shawl.mjs';
+import { wayfarerVest } from './wayfarer-vest.mjs';
 import { addRobeFront } from './robe-front.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -223,6 +224,7 @@ function emit(name) {
   d.name = name;
   if (name === 'guide') guideMantle(d);
   if (name === 'raider') raiderShawl(d, TEX);
+  if (name === 'wayfarer') wayfarerVest(d, TEX);
   if (name === 'guide' || name === 'emberking') {
     // The beard shell crosses the animated cheeks and chin. Keep
     // brows and lashes, which share the face atlas with the shell.

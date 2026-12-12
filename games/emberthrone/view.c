@@ -204,7 +204,22 @@ static void rim(t3_object *o, int kind) {
       }
       cw_rim_light_desc d = cw_rim_light_default();
       d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.32f : kind >= K_THORN ? 0.28f : 0.25f, d.power = 4.1f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
-      if (kind <= K_WARDEN && mat->name && !strncmp(mat->name, "leather_", 8)) d.strength = .08f;
+      /* The clothing atlas carries baked creases. Leave room for the
+       * moving sky light and screen-space occlusion on top of them. */
+      if (kind <= K_WARDEN && mat->name) {
+        bool leather = !strncmp(mat->name, "leather_", 8);
+        bool cloth = !strcmp(mat->name, "outfit_outfit");
+        if (leather || cloth) {
+          mat->ao_map_intensity = .52f;
+          mat->normal_scale = (t3_vec2){ .67f, .67f };
+          d.color = (t3_color){ .62f, .77f, 1 };
+          d.strength = leather ? .085f : .125f;
+          d.power = 1.65f;
+          d.close = .74f;
+          if (kind == K_WAYFARER && !strcmp(mat->name, "leather_leather"))
+            mat->color = (t3_color){ .63f, .52f, .41f };
+        }
+      }
       if (kind == K_RAIDER && mat->name && !strcmp(mat->name, "outfit_outfit")) {
         mat->normal_scale = (t3_vec2){ .6f, .6f };
         d.strength = .029f;
