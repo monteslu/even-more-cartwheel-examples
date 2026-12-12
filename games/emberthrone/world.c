@@ -190,6 +190,17 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
   float h = 31 + 9 * fbm(x / 55, z / 55, 7, 4); /* the highlands between the regions */
   float bd = fminf(fminf(x, WORLD_N - x), fminf(z, WORLD_N - z));
   h += 26 * (1 - smooth01(0, 60, bd)) + 10 * fbm(x / 23, z / 23, 9, 3) * (1 - smooth01(0, 90, bd)); /* mountains round the edge, craggy */
+  /* From the snow pass the two western corners flanking the keep
+   * lined up as a level rim. Cut saddles between oblique buttresses.
+   * Fade before the keep grounds and the shelf below its windows. */
+  if (x<47 && z<384) {
+    float weight=(1-smooth01(16,47,x))*(1-smooth01(335,384,z));
+    float fold=fbm(x/16,(z-.5f*x)/32,8027,3);
+    float spur=1-fabsf(2*fbm(x/38,(z+.65f*x)/54,8028,4)-1);
+    float peak=smooth01(.26f,.8f,fold);
+    float crest=32+12*fold+peak*(9+26*spur)+6*spur;
+    h=lerpf(h,crest,weight);
+  }
   int pt = 4, rg = -1, opt = -1;
   float best = 0, ob = 0;
   for (int i = 0; i < NZONES; i++) {
@@ -3995,7 +4006,7 @@ static const look LOOK[RG_COUNT] = {
   /* the keep: a crimson sunset, ember haze */
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .59f, .67f, .95f }, 1.16f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, 1.75f, { 1, .68f, .4f }, 3.45f, 1.24f },
   /* the heights: cold bright air, blue shadows on the snow */
-  { { .19f, .34f, .55f }, .0032f, { .44f, .64f, 1 }, .89f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.37f, { 1, .62f, .32f }, 4.12f, 1.09f },
+  { { .19f, .265f, .41f }, .00255f, { .44f, .64f, 1 }, .89f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.37f, { 1, .62f, .32f }, 4.12f, 1.09f },
   /* the Underway: cool light wells and warm braziers */
   { { .11f, .28f, .42f }, .016f, { .5f, .72f, 1 }, 1.12f, { .4f, .69f, 1 }, { .56f, .35f, .26f }, 1.4f, { 1, .85f, .68f }, 2.1f, 1.51f },
   /* the spire's downs: wind, a high clear sky */
@@ -5200,11 +5211,14 @@ static void build_ranges(cw_node world) {
        * so both ends of the strip share the same silhouette. */
       float crag = 1 - fabsf(2*fbm(nx*5,nz*5,1350+L,4)-1);
       float tooth = fbm(nx*17,nz*17,1360+L,2);
-      float ridge = .12f + .74f*smooth01(.12f,.86f,n) + .08f + .18f*crag + .07f*(tooth-.5f);
+      /* A few long shoulders lead into the highest summits. Lower,
+       * serrated cols leave sky between the neighbouring massifs. */
+      float massif=smooth01(.31f,.79f,n);
+      float ridge=.31f+.52f*massif+(.14f+.16f*massif)*crag+.11f*(tooth-.5f);
       hs[s] = BASE[L] + AMP[L] * ridge * ridge * (0.55f + 0.45f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)) + 6 * fbm(nx * 4, nz * 4, 1320 + (uint32_t)L, 3);
     }
     static const float LIT[3] = { 0.62f, 0.52f, 0.42f }, SHD[3] = { 0.16f, 0.2f, 0.3f }, SNOW[3] = { 0.92f, 0.9f, 0.88f }, SNOWSH[3] = { 0.25f, 0.37f, 0.61f };
-    static const float HAZE[3] = { 0.42f, 0.51f, 0.61f }, K[5] = { 0.11f, 0.21f, 0.32f, 0.42f, 0.51f };
+    static const float HAZE[3] = { 0.39f, 0.52f, 0.68f }, K[5] = { 0.32f, 0.44f, 0.55f, 0.66f, 0.74f };
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float x = 320 + ca * RAD[L], z = 320 + sa * RAD[L];
@@ -5224,17 +5238,17 @@ static void build_ranges(cw_node world) {
         /* Height rather than row number keeps the rock veins continuous
          * between adjacent peaks. Integer repeats close the ring. */
         uv[2*v] = (float)s/SEG*(9-L) + .314f*L + .018f*(spur-.5f);
-        uv[2*v+1] = cw_clampf(.52f-.44f*(h-BASE[L])/AMP[L], .015f, .96f);
+        uv[2*v+1] = cw_clampf(.53f-.52f*(h-BASE[L])/AMP[L], .015f, .96f);
         float gully = (0.38f + 0.62f * t) * (0.38f + 0.78f * spur);
         /* Snow holds in the chutes and falls away on steep faces. */
         float line = (h-BASE[L])/AMP[L] + .27f*(spur-.5f) - .085f*fminf(2,fabsf(dh));
         float snow = L >= 1 ? smooth01(.39f,.52f,line) : 0;
-        float haze_foot = 1 - smooth01(0.48f, 0.96f, t); /* the foot fades into the air */
+        float haze_foot = 1 - smooth01(.02f,.5f,(h-BASE[L])/AMP[L]); /* the foot fades into the air */
         for (int k = 0; k < 3; k++) {
           float rock = lerpf(SHD[k], LIT[k], lit) * gully, sn = lerpf(SNOWSH[k], SNOW[k], lit);
           float col = lerpf(rock, sn, snow);
           col = lerpf(col, HAZE[k], fminf(1, K[L] + haze_foot * (1 - K[L])));
-          c[v * 3 + k] = col * (0.32f + 0.095f * L);
+          c[v * 3 + k] = col * (.49f + .09f * L);
         }
       }
     }
