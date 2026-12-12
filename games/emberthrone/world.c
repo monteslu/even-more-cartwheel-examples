@@ -1551,6 +1551,14 @@ static void paint_land(void) {
         if (trail > .95f) base = over = 2, blend = 0;
         else if (trail > .05f) over = 2, blend = (int)(255*trail);
       }
+      /* Weather the joints around the brass dial. Keep the swept
+       * paving at its rim and let damp soil spread in from the verge. */
+      if (rgn[i] == RG_SPIRE && base == 6 && !bl[i]) {
+        float radius = sqrtf(dist2(x,z,SPIRE_X,SPIRE_Z));
+        float damp = fbm(x/4.f,z/5.f,8213,3);
+        over = 5;
+        blend = (int)(255*(.22f + .23f*damp + .19f*smooth01(8,14,radius)*smooth01(.27f,.69f,damp)));
+      }
       if (rgn[i]==RG_HEIGHTS && slope<.61f && pt[i]==1) {
         float road=frost_road(x,z);
         if (road>.03f) {
@@ -3275,6 +3283,7 @@ static void build_spire(void) {
     float shade = 1-.64f*smooth01(base+4,base+12,stone->p[3*j+1]);
     stone->c[3*j] *= .43f*shade, stone->c[3*j+1] *= .36f*shade, stone->c[3*j+2] *= .28f*shade;
   }
+  int rail_start = stone->nv;
   spire_steps = (int)((top - base) / SPIRE_STEP);
   for (int i = 0; i < spire_steps; i++) {
     float a = (float)i * SPIRE_TURN, y = base + (float)(i + 1) * SPIRE_STEP;
@@ -3295,6 +3304,13 @@ static void build_spire(void) {
       mb_box(stone, x, y+.33f, z, .15f, .08f, .21f, yaw, 2.5f);
       mb_box(stone, x, y+.8f, z, .15f, .075f, .21f, yaw, 2.5f);
     }
+  }
+  /* Warmer limestone on the balustrade, especially on the outer
+   * curve where the morning sun strikes several courses together. */
+  for (int j = rail_start; j < stone->nv; j++) {
+    stone->c[3*j] *= .52f;
+    stone->c[3*j+1] *= .45f;
+    stone->c[3*j+2] *= .38f;
   }
   /* the top: a parapet on three sides (the stair arrives on the fourth) */
   float la = (float)(spire_steps - 1) * SPIRE_TURN, ca = cw_cos(la), sa = cw_sin(la);
@@ -4147,6 +4163,15 @@ void world_colour(float x, float y, float z, float dt) {
   /* As the stair rises above the trees, let the eye adjust to the
    * sunlit face and the wider expanse of sky beyond the rail. */
   float high = smooth01(19,34,y)*w[RG_SPIRE]/sum;
+  /* Pale stone reflects the open sky around the base of the tower.
+   * Carry the cooler fill through the first turn of the stairs. */
+  float downs = w[RG_SPIRE]/sum - high;
+  t.sun_e *= 1-.46f*downs;
+  t.expo *= 1-.19f*downs;
+  t.hemi *= 1+.14f*downs;
+  t.fog[0] *= 1-.45f*downs;
+  t.fog[1] *= 1-.32f*downs;
+  t.fog[2] *= 1-.18f*downs;
   t.expo *= 1-.39f*high;
   t.sun_e *= 1-.33f*high;
   t.hemi *= 1-.19f*high;
@@ -4573,6 +4598,14 @@ static void build_flora(void) {
         m->color = !part ? (t3_color){ .415f,.32f,.24f } :
           b->sp == SP_OAK ? (t3_color){ 1.73f,.315f+.195f*amber,.085f+.055f*amber } :
           (t3_color){ 1.65f,.71f,.12f };
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = m;
+      } else if (b->rg == RG_SPIRE) {
+        t3_material *m = t3_material_clone(src->materials[0]);
+        if (b->sp == SP_BIRCH)
+          m->color = part ? (t3_color){ .78f,.85f,.47f } : (t3_color){ .21f,.205f,.19f };
+        else
+          m->color = part ? (t3_color){ .61f,.765f,.70f } : (t3_color){ .72f,.59f,.46f };
         t3_release(im->mesh.materials[0]);
         im->mesh.materials[0] = m;
       } else if (b->rg == RG_MEADOW) {
