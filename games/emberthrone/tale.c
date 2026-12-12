@@ -315,6 +315,7 @@ void tale_build(cw_node root) {
   npcs_build(root);
   T.court_fill = cw_node_new("OmniLight3D", "CourtBounce");
   cw_node_add_child(root, T.court_fill);
+  cw_node_set(T.court_fill, "fog_energy", cw_val_float(0));
   cw_node_set(T.court_fill, "color", cw_val_color(.51f, .73f, 1, 1));
   cw_node_set(T.court_fill, "range", cw_val_float(3.6f));
   cw_node_set(T.court_fill, "energy", cw_val_float(3.6f));

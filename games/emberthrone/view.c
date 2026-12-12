@@ -614,6 +614,7 @@ static void rig_make(int i, int kind) {
   if (kind > K_WARDEN) {
     r->light = cw_node_new("OmniLight3D", "Tell");
     cw_node_add_child(r->root, r->light);
+    cw_node_set(r->light, "fog_energy", cw_val_float(0));
     cw_node_set(r->light, "color", cw_val_color(1, 0.45f, 0.15f, 1));
     cw_node_set(r->light, "energy", cw_val_float(0));
     cw_node_set(r->light, "range", cw_val_float(4 * GEN_SCALE[kind]));

@@ -1149,6 +1149,34 @@ static void dress(int rg, float x, float z, int seed) {
 }
 static cw_node LAMPS[64]; /* the world's lamps and lanterns (the perf probe can put them out) */
 static int nlamps;
+static void register_lamp(cw_node lamp) {
+  cw_node_set(lamp, "fog_energy", cw_val_float(0));
+  if (nlamps < (int)CW_ARRAY_LEN(LAMPS)) LAMPS[nlamps++] = lamp;
+}
+
+/* One of the eight volumetric lights is the sun. Keep the other seven
+ * for nearby lanterns, fires and shrines. Short combat flashes and item
+ * glows light surfaces only. Fade to zero at the eighth lamp so swapping
+ * the last two by distance cannot pop a pool of light into the mist. */
+static void light_mist(float x, float y, float z) {
+  enum { SLOTS = 8 };
+  float nearest[SLOTS], distance[CW_ARRAY_LEN(LAMPS)];
+  for (int i = 0; i < SLOTS; i++) nearest[i] = 45;
+  for (int i = 0; i < nlamps; i++) {
+    t3_vec3 p = cw_node3d_position(LAMPS[i]);
+    float d = distance[i] = sqrtf(dist2(x,z,p.x,p.z) + (p.y-y)*(p.y-y));
+    for (int j = 0; j < SLOTS; j++) if (d < nearest[j]) {
+      float next = nearest[j];
+      nearest[j] = d;
+      d = next;
+    }
+  }
+  float end = nearest[SLOTS-1];
+  for (int i = 0; i < nlamps; i++) {
+    float energy = 1 - smooth01(end-12, end, distance[i]);
+    cw_node_set(LAMPS[i], "fog_energy", cw_val_float(energy));
+  }
+}
 static void lamp_post(int rg, float x, float z, float yaw) {
   cw_node n = prop(rg, "lantern_post", x, z, yaw, 1.0f, 0.15f, 0.05f, true);
   if (!n.id) return;
@@ -1160,7 +1188,7 @@ static void lamp_post(int rg, float x, float z, float yaw) {
   cw_node_set(l, "energy", cw_val_float(10));
   cw_node_set(l, "range", cw_val_float(8));
   cw_node3d_set_position(l, (t3_vec3){ x + cw_sin(yaw) * 0.48f, p.y + 1.85f, z + cw_cos(yaw) * 0.48f });
-  if (nlamps < 64) LAMPS[nlamps++] = l;
+  register_lamp(l);
 }
 static int shrine_obj[8], nshrine;
 int world_shrine_obj(int s) { return s >= 0 && s < nshrine ? shrine_obj[s] : -1; }
@@ -1179,7 +1207,7 @@ static int shrine(int rg, float x, float z, float yaw) {
   OBJ_PART[i] = c;
   cw_node l = cw_node_new("OmniLight3D", "ShrineLight");
   cw_node_add_child(W_region_node[rg], l);
-  if (nlamps < 64) LAMPS[nlamps++] = l;
+  register_lamp(l);
   cw_node_set(l, "color", cw_val_color(.55f, .83f, .89f, 1));
   cw_node_set(l, "energy", cw_val_float(1.65f));
   cw_node_set(l, "range", cw_val_float(6));
@@ -1221,6 +1249,7 @@ static int pickup(int rg, float x, float z, int item, int flag) {
   OBJ_NODE[i] = n;
   cw_node l = cw_node_new("OmniLight3D", "Glow");
   cw_node_add_child(n, l);
+  cw_node_set(l, "fog_energy", cw_val_float(0));
   cw_node_set(l, "color", item == IT_HEART ? cw_val_color(1, 0.35f, 0.45f, 1) : item == IT_KEY_MOON ? cw_val_color(0.7f, 0.5f, 1, 1) : cw_val_color(1, 0.85f, 0.45f, 1));
   cw_node_set(l, "energy", cw_val_float(10));
   cw_node_set(l, "range", cw_val_float(5));
@@ -2833,7 +2862,7 @@ static void build_keep(void) {
     brazier_flame(R, BRAZ[i][0], world_ground(BRAZ[i][0], BRAZ[i][1], world_height(BRAZ[i][0], BRAZ[i][1]) + 3) + 0.95f, BRAZ[i][1]);
     cw_node l = cw_node_new("OmniLight3D", "Fire");
     cw_node_add_child(W_region_node[R], l);
-    if (nlamps < 64) LAMPS[nlamps++] = l;
+    register_lamp(l);
     cw_node_set(l, "color", cw_val_color(1, 0.55f, 0.2f, 1));
     cw_node_set(l, "energy", cw_val_float(30));
     cw_node_set(l, "range", cw_val_float(10));
@@ -2968,7 +2997,7 @@ static void lantern(int rg, float x, float y, float z, float r, float g, float b
   cw_node_set(l, "energy", cw_val_float(e));
   cw_node_set(l, "range", cw_val_float(rg == RG_WOOD ? 16 : 9));
   cw_node3d_set_position(l, (t3_vec3){ x, y, z });
-  if (nlamps < 64) LAMPS[nlamps++] = l;
+  register_lamp(l);
 }
 /* Octagonal masonry courses, a hollow lantern storey and a swept
  * slate cap. The little corner pinnacles use the same profile. */
@@ -4378,6 +4407,7 @@ void world_portrait_focus(float metres) {
 }
 
 void world_colour(float x, float y, float z, float dt) {
+  light_mist(x, y, z);
   /* weights: each zone's pull at the point (the strongest zone of each region), softened */
   float w[RG_COUNT] = { 0 };
   for (int i = 0; i < NZONES; i++) {
