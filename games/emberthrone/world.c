@@ -5337,6 +5337,25 @@ static bool rock_make(cliff *c, int rg, int pc, float x, float z, float yaw, flo
   *c = near, c->far = 0;
   return true;
 }
+/* Sloping slabs lean well beyond their feet. Test the exposed stem in
+ * the slab's own frame before planting anything on its ledge. */
+static bool crosses_stem(const cliff *c) {
+  if (c->rg != RG_WOOD) return false;
+  int pc = c->piece % 3;
+  float inverse[4] = {-c->q[0], -c->q[1], -c->q[2], c->q[3]};
+  for (int i = 0; i < ntree; i++) {
+    const tree *t = &TREE[i];
+    if (t->sp != SP_GLOWCAP || t->s < .52f || dist2(t->x,t->z,c->x,c->z) > 20*20) continue;
+    for (int j = 1; j <= 6; j++) {
+      float v[3] = {t->x-c->x, t->y + .5f*j*t->s - c->y, t->z-c->z}, p[3];
+      qrot(inverse,v,p);
+      float r = .52f*t->s;
+      if (p[1] >= -r && p[1] <= c->sy+r && fabsf(p[0]) <= c->sx*CLIFF_HALF[pc][0]+r &&
+          fabsf(p[2]) <= c->sz*CLIFF_HALF[pc][1]+r) return true;
+    }
+  }
+  return false;
+}
 static void rock_tint(cliff *c, int ix, int iz) {
   float b = 0.84f + 0.28f * hash01(ix, iz, 1221), w = (hash01(ix, iz, 1222) - 0.5f) * 0.08f;
   for (int i = 0; i < 3; i++) c->col[i] = CLIFF_TINT[c->rg][i] * b * (1 + (i == 0 ? w : i == 2 ? -w : 0));
@@ -5372,6 +5391,7 @@ static bool place_cliffs_step(void) {
         if (!route_clear(x, z, 1.0f) || !face_clear(x, z, r)) { PC.n_clear++; continue; }
         cliff c;
         if (!rock_make(&c, rg, (int)(hash01(ix, iz, 1309) * 3) % 3, x, z, hash01(ix, iz, 1310) * CW_TAU, 0.8f + 0.2f * hash01(ix, iz, 1311), sx, sy, sz, 0.6f)) { PC.n_seat++; continue; }
+        if (crosses_stem(&c)) continue;
         if (rock_over_walkable(&c)) { PC.n_walk++; continue; }
         c.kind = 1;
         rock_tint(&c, ix, iz);
@@ -5416,6 +5436,7 @@ static bool place_cliffs_step(void) {
         cliff c;
         if (!rock_make(&c, rg, piece, x, z, hash01(ix, iz, 1208) * CW_TAU, 0.15f, sx, sy, sz, 0.6f)) continue;
         if (c.y > world_height(x, z) - 0.3f * sy) c.y = world_height(x, z) - 0.3f * sy; /* (sunk a third at least: shed, not set down) */
+        if (crosses_stem(&c)) continue;
         rock_tint(&c, ix, iz);
         CL[ncl++] = c;
       }
@@ -5757,7 +5778,7 @@ static void build_landmarks(cw_node world) {
         ring_block(&b,a,pitch*.483f,79.6f,.73f,6.55f,1,.39f+wear*.18f,true);
       if (i==start) continue;
       if (wear>.17f)
-        ring_block(&b,a,pitch*.49f,87.9f,1.06f,6.7f,1,.27f+wear*.17f,true);
+        ring_block(&b,a,pitch*.49f,88.5f,1.06f,6.7f,1,.27f+wear*.17f,true);
       if (i%4==2) {
         ring_block(&b,a,pitch*.57f,84,7.9f,7.7f,.74f,.119f,false);
         float ray=3.4f+5*wear;

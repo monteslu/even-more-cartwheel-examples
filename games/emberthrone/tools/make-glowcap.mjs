@@ -20,21 +20,31 @@ function surfaceMaps(cap) {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const u = x/width, v = y/height, offset = 3*(y*width+x);
     const cloud = fbm(u,v,8,5,45), fleck = hash2(x,y,58);
-    const warp = u + .027*(fbm(u,v,5,4,15)-.5);
+    const warp = u + (cap ? .027 : .047)*(fbm(u,v,5,4,15)-.5);
     const grain = fbm(warp,v*.18,56,3,77);
-    const streak = .5+.5*cos(tau*(warp*76+v*.3));
+    const streak = cap ? .5+.5*cos(tau*(warp*76+v*.3)) : .5;
+
     let rgb;
     if (!cap) {
-      const root = smooth(.02,.65,v+.19*(cloud-.5));
-      rgb = blend([35,21,37],[159,109,79],.2+.8*root);
-      rgb = blend(rgb,[68,30,32],smooth(.52,.87,grain)*.72);
-      // Fibres split lengthwise and gather under the overhanging skirt.
-      const fibre = smooth(.48,.94,streak)*smooth(.21,.57,grain);
+      // A wet, mossy foot breaks into patches of exposed fibrous flesh.
+      // Split fibres along the grain, then let the folds gather at the skirt.
+      const root = smooth(.07,.72,v+.2*(cloud-.5));
+      const [d,edge,id] = cells(warp,v*.62,38,368);
+      const pulp = fbm(warp,v*.38,35,4,97);
+      const fibre = smooth(.38,.72,grain*.62+pulp*.38);
+      rgb = blend([91,52,51],[204,149,98],root);
+      rgb = blend(rgb,[98,37,36],smooth(.46,.82,grain)*.66);
+      const groove = (1-smooth(.015,.12,edge-d))*smooth(.49,.68,pulp);
       const collar = 1-.54*Math.exp(-((v-.59+.08*(cloud-.5))**2)/.0032);
       const hem = smooth(.61,.65,v)*(1-smooth(.65,.73,v));
-      rgb = blend(rgb,[176,83,43],hem*(.48+.43*streak));
+      rgb = blend(rgb,[176,83,43],hem*(.42+.50*fibre));
       rgb = blend(rgb,[197,130,70],smooth(.8,1,v)*.68);
-      rgb = rgb.map(c => c*collar*(.68+.28*fibre));
+      rgb = rgb.map(c => c*collar*(.64+.36*fibre-.26*groove+.19*(fleck-.5)));
+      const moss = 1-smooth(.13,.21,v-.39*(cloud-.5)-.12*(pulp-.5));
+      const tuft = smooth(.26,.72,cloud*.42+pulp*.35+fleck*.23);
+      rgb = blend(rgb,blend([28,26,28],[72,75,42],tuft),moss);
+      const scale = (1-smooth(.12,.31,d))*smooth(.64,.79,id);
+      rgb = blend(rgb,[223,173,112],scale*(.12+.29*pulp)*(1-moss));
     } else {
       const skin = smooth(.385,.43,v+.028*(cloud-.5));
       // Primary ribs run all the way to the stipe. A shorter second

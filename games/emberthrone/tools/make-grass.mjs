@@ -281,7 +281,7 @@ for (let i = 0; i < 11; i++) {
   const v = litter.pos.length / 3;
   const rgb = lin([[157, 96, 46], [129, 74, 36], [198, 134, 61], [99, 57, 36]][i % 4]);
   for (const [u, y, w] of [[-0.082, 0.012, 0], [0, 0.008, 0], [0.074, 0.018, 0], [0, 0.015, -0.035], [0, 0.025, 0.036]]) {
-    litter.pos.push(x + 0.8 * (c * u - s * w), y * 0.68, z + 0.8 * (s * u + c * w));
+    litter.pos.push(x + 0.8 * (c * u - s * w), y * (1.2 + .56 * Math.sin(i * 2.3)) + .18 * u * Math.cos(i * 3.7) + .007, z + 0.8 * (s * u + c * w));
     litter.nrm.push(0, 1, 0);
     litter.col.push(...rgb.map(channel => channel * (w > 0 ? 1.1 : 0.8)), 1);
   }
