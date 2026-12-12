@@ -72,6 +72,7 @@ typedef struct rig {
   float root_yaw;
   t3_vec3 drawn_at;  /* where the root stands now (placed by anim_advance): what the recorders measure against */
   float drawn_yaw;
+  bool sleeping;
   int pivot_ticks;
   bool pivot_left;
   float pivot_yaw;
@@ -1741,6 +1742,20 @@ static bool lod_all(void) {
   if (all < 0 && cw_frame_index() > 0) all = cw_test_env("ADV_PROBE_LOD_ALL") != NULL; /* (a cart host delivers the env request by then) */
   return all != 0;
 }
+/* Model owns the skeleton modifiers. The animation tree is a sibling:
+ * keep its state, the controller and combat timing independent of drawing.
+ * Wake beyond the 45 m draw distance so foot placement can settle. */
+int view_sleeping;
+static void rig_sleep(rig *r, bool sleep) {
+  static int always = -1;
+  if (always < 0 && cw_frame_index() > 0) always = cw_test_env("ADV_PROBE_ALL_IK") != NULL;
+  if (always) sleep = false;
+  if (r->sleeping != sleep) {
+    cw_node_set_pause_mode(r->model, sleep ? CW_PAUSE_DISABLED : CW_PAUSE_INHERIT);
+    r->sleeping = sleep;
+  }
+  view_sleeping += sleep;
+}
 static void lod_shown(const rig *r) {
   if (lod_all() || !r->inst || !LOD_CAM.id || !cw_node_valid(LOD_CAM) || !cw_node_valid(r->root)) return;
   const t3_object *o = cw_node3d_object(r->root);
@@ -1784,13 +1799,16 @@ void view_fixed(void) {
   mrec_tick++;
   movers_tick();
   marsh_wakes();
-  VST.rigs = VST.drawn = 0;
+  VST.rigs = VST.drawn = view_sleeping = 0;
   memset(trail_on, 0, sizeof trail_on);
   for (int i = 0; i < MAXA; i++) {
     const actor *a = &S.a[i];
     rig *r = &RIG[i];
     if (!a->used || (!a->active && i >= MAXP)) {
-      if (r->made && cw_node_valid(r->root)) cw_node_set(r->root, "visible", cw_val_bool(false));
+      if (r->made && cw_node_valid(r->root)) {
+        rig_sleep(r, true);
+        cw_node_set(r->root, "visible", cw_val_bool(false));
+      }
       if (r->made) cape_free(r);
       if (r->made && r->trail.id) cw_node_set(r->trail, "emitting", cw_val_bool(false));
       if (r->rd && (!a->used || !a->active)) cw_ragdoll_destroy(r->rd), r->rd = NULL, rag_live--;
@@ -1809,7 +1827,9 @@ void view_fixed(void) {
     VST.rigs++;
     static int nochars = -1;
     if (nochars < 0) nochars = getenv("ADV_PROBE_NOCHARS") != NULL;
-    bool near = !nochars && (i < MAXP || dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z) < 45 * 45); /* farther than 45 m a foe is a few pixels in the haze */
+    float range2 = dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z);
+    rig_sleep(r, i >= MAXP && range2 > 50 * 50);
+    bool near = !nochars && (i < MAXP || range2 < 45 * 45); /* farther than 45 m a foe is a few pixels in the haze */
     bool lurk = a->role == R_LURKER && (a->state == ST_IDLE_HOME || a->state == ST_ROAR);
     /* a lurker waiting in a pool: only its head and shoulders above the water, still (it cannot be locked or struck
      * until it rises: the rules say so; the player sees what waits there) */
@@ -1826,7 +1846,7 @@ void view_fixed(void) {
     VST.drawn += near;
     { /* a foe casts the sun's shadow only near the camera (the cascades reach 40 m; a far caster redraws them for a
        * shadow a few pixels long) */
-      int sh = i < MAXP || dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z) < 24 * 24;
+      int sh = i < MAXP || range2 < 24 * 24;
       if (r->inst && sh != r->shadow) cast_shadows(r->inst, sh), r->shadow = sh;
     }
     bool newst = a->state != r->last_state || a->st_t < r->last_st_t || (a->state == ST_ATTACK && a->atk != r->last_atk);
