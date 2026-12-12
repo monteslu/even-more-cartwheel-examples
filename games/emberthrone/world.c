@@ -3810,9 +3810,9 @@ void world_page(float x, float z, int region) {
 /* ── colour: each region's light, blended as the camera moves between them ── */
 typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi, sun[3], sun_e, expo; } look;
 static const look LOOK[RG_COUNT] = {
-  /* the meadow: a low gold afternoon sun and a cool blue fill from the sky (the shade reads blue, not grey), a warm haze
+  /* the meadow: a low gold afternoon sun and a cool blue fill from the sky (the shade reads blue, not grey), a slate haze
    * that lays the hollow out in planes of depth and fades the far ranges into the light */
-  { { 0.8f, 0.74f, 0.64f }, 0.0017f, { .34f, .61f, 1 }, 1.4f, { .36f, .68f, 1 }, { .34f, .36f, .51f }, 1.83f, { 1, .77f, .52f }, 5.6f, 1.46f },
+  { { .27f, .36f, .46f }, .0014f, { .34f, .61f, 1 }, 1.59f, { .36f, .68f, 1 }, { .34f, .36f, .51f }, 2.12f, { 1, .77f, .52f }, 4.95f, 1.49f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { .45f, .63f, 1 }, .86f, { .46f, .59f, 1 }, { .49f, .36f, .37f }, 1.35f, { 1, .82f, .6f }, 3.4f, 1.25f },
   /* the marsh: teal and violet, a thicker cool mist */
