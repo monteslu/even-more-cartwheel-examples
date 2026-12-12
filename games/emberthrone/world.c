@@ -1662,6 +1662,14 @@ static void paint_land(void) {
       }
       if (slope > rock0) { over = 4, blend = (int)(cw_clampf((slope - rock0) * 3.0f, 0, 1) * 255); }
       if (slope > rock1) base = 4, blend = 0;
+      /* Damp seams run across the slopes of the wood. Keep bare stone
+       * on the steepest faces and let the moss gather on shelves. */
+      if (rgn[i] == RG_WOOD && base == 4 && slope > rock1) {
+        float seam = fbm((x+.43f*z)/7.f, (h[i]-.13f*x+.06f*z)/2.4f, 2319, 3);
+        float wet = smooth01(.40f,.63f,seam+.21f*(n-.5f)-.09f*(slope-1.3f));
+        if (wet > .98f) base = over = 5;
+        else if (wet > .02f) over = 5, blend = (int)(255*wet);
+      }
       /* no uv rotation or scale step: the engine takes both from the nearest control texel unblended, so a change between
        * neighbours is a straight seam (it was a 4 m grid of them); its stochastic tiling already breaks the repeat */
       if (base==0 || over==0)
@@ -4349,7 +4357,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .085f, .195f, .31f }, .006f, { .62f, .76f, 1 }, 1.82f, { .43f, .66f, 1 }, { .47f, .37f, .51f }, 2.06f, { 1, .69f, .4f }, 3.18f, 1.93f },
+  { { .066f, .18f, .264f }, .0073f, { .53f, .73f, 1 }, 1.57f, { .36f, .66f, 1 }, { .42f, .36f, .51f }, 1.94f, { 1, .72f, .49f }, 2.85f, 1.74f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
