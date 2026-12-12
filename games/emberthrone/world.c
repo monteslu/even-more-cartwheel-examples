@@ -193,6 +193,12 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     if (w > 0.5f) pt = zn->paint;
     if (w > best) best = w, rg = zn->region;
   }
+  /* A wooded shelf below the western ridge opens the view from the keep. */
+  if (x < 46 && z > 118 && z < 246) {
+    float cut = smooth01(118,151,z)*(1-smooth01(219,246,z));
+    float ridge = 16+10*fbm(x/15,z/18,808,3) + (1-smooth01(0,31,x))*(6+16*fbm(x/9,z/17,809,3));
+    h += (ridge-h)*cut*(1-smooth01(42,46,x));
+  }
   /* The stair climbs out of a fold in the land. Leave the village and the
    * fighting ground level, with the higher shoulder on the east. */
   if (rg == RG_MEADOW && z < 238 && z > 181) {
@@ -1686,6 +1692,11 @@ static void court_dial(int rg, float x, float z, float y, float scale, int rays)
     { .23f, .27f, .31f }, { 1.58f, .87f, .32f }, { .56f, .56f, .53f },
     { 1.24f, 1.17f, .96f }, { .46f, .19f, .14f }
   };
+  const float slate[][3] = {
+    { .47f,.51f,.58f }, { 1.32f,.86f,.43f }, { .81f,.75f,.69f },
+    { 1.04f,1.01f,.92f }, { .46f,.51f,.62f }
+  };
+  const float (*palette)[3] = rg == RG_KEEP && z > 190 ? slate : stone;
   for (int band = 0; band < 9; band++) {
     for (int i = 0; i < rays*4; i++) {
       int col = band == 1 || band == 5 || band == 8 ? 1 : band == 3 ? (i%4 < 2 ? 1 : 3) :
@@ -1710,7 +1721,7 @@ static void court_dial(int rg, float x, float z, float y, float scale, int rays)
         n[0] = nx*c - nz*s, n[2] = nx*s + nz*c;
         b->uv[2*j] = dx/5 + i*.37f;
         b->uv[2*j+1] = dz/5 + band*.21f;
-        for (int t = 0; t < 3; t++) b->c[3*j+t] = stone[col][t]*light;
+        for (int t = 0; t < 3; t++) b->c[3*j+t] = palette[col][t]*light;
       }
     }
   }
@@ -1820,9 +1831,93 @@ static void crown_gate(float x, float z, float spring) {
   }
 }
 
+/* Royal processional road. Lay the paving against the same plane as
+ * the graded ramp. The only vertical returns are the existing parapets. */
+static void royal_road(void) {
+  mbuf *b = &MB[RG_KEEP][MT_FLAG];
+  const float edge[] = {0, 1.28f, 2.56f, 2.66f, 3.12f, 3.20f, 4.36f};
+  const float stone[][3] = {
+    { .85f,.79f,.74f }, { .64f,.65f,.69f }, { 1.42f,.77f,.24f },
+    { .37f,.23f,.22f }, { 1.12f,.67f,.32f }, { .42f,.46f,.54f }
+  };
+  for (int row = 0; row < 52; row++) {
+    for (int side = -1; side <= 1; side += 2) {
+      for (int k = 0; k < 6; k++) {
+        int first = b->nv;
+        float light = .78f+.22f*hash01(row,side*k,530);
+        int colour = k == 3 && row%4 == 0 ? 2 : k;
+        mb_reserve(b,4,6);
+        for (int j = 0; j < 4; j++) {
+          int v = b->nv++, end = j/2;
+          float w = edge[k+j%2] + (j%2 ? -.008f : .008f);
+          float bevel = k == 0 || k == 1 ? (2.56f-w)*.44f : 0;
+          float z = 128 + 1.2f*(row+end) + (end ? -.011f : .011f) + bevel;
+          float x = 58 + (z-125)*5/67 + side*w;
+          b->p[3*v] = x, b->p[3*v+1] = world_height(x,z)+.032f, b->p[3*v+2] = z;
+          b->n[3*v] = -.009f, b->n[3*v+1] = .993f, b->n[3*v+2] = .118f;
+          b->uv[2*v] = x/5 + .16f*k, b->uv[2*v+1] = z/5 + .29f*(row/3);
+          for (int q = 0; q < 3; q++) b->c[3*v+q] = stone[colour][q]*light;
+        }
+        int a = first, d = first+3, l = first+(side>0 ? 2 : 1), r = first+(side>0 ? 1 : 2);
+        uint32_t ix[] = {a,l,r,r,l,d};
+        memcpy(b->ix+b->ni,ix,sizeof ix), b->ni+=6;
+      }
+    }
+  }
+}
+
+/* The arcade outside the coping steps up the slope in six metre
+ * bays. The crown gate and the postern have their own openings. */
+static void royal_arcade(int side) {
+  mbuf *b = &MB[RG_KEEP][MT_FLAG];
+  const float yaw = .07449f;
+  for (int i = 0; i <= 10; i++) {
+    float z = 128 + i*6, x = 58 + (z-125)*5/67 + side*5.69f;
+    float spring = 30 - (z-125)*8/67 + 4.3f;
+    if (i == 4 || (side > 0 && i == 6)) continue;
+    float foot = ground_min(x,z,.66f,.63f,yaw)-.5f;
+    float cy = (spring+foot)/2, half = (spring-foot)/2;
+    int start = b->nv;
+    box_add(RG_KEEP, MT_FLAG, x, cy, z, .59f, half, .58f, yaw, true);
+    for (int j = -1; j <= 1; j++)
+      mb_box(b, x-side*.56f+j*.027f, cy, z+j*.36f, .19f, half, .14f, yaw, 4);
+    for (int v = start; v < b->nv; v++) {
+      float light = b->p[3*v+1] > cy ? .64f : .26f;
+      b->c[3*v] = light*.66f, b->c[3*v+1] = light*.72f, b->c[3*v+2] = light;
+    }
+    mb_box(b, x,spring,z,.86f,.16f,.8f,yaw,4);
+    mb_box(b, x,spring-.32f,z,.77f,.14f,.73f,yaw,4);
+    mb_box(b, x,spring-2.9f,z,.79f,.21f,.74f,yaw,4);
+    if (i == 10 || i == 3 || (side>0 && i == 5)) continue;
+    /* Form the arch in its own plane, then turn the opening outwards. */
+    start = b->nv;
+    arch_rings(b,0,0,0,2.50f,1,.42f);
+    for (int v = start; v < b->nv; v++) {
+      float *p = b->p+3*v, *n = b->n+3*v;
+      float u = p[0], w = p[2], nx = n[0], nz = n[2];
+      p[0] = x+(3-u)*5/67+w;
+      p[1] += spring-(3-u)*8/67;
+      p[2] = z+3-u-w*5/67;
+      n[0] = nz-.0744f*nx;
+      n[2] = -nx-.0744f*nz+.1194f*n[1];
+      float inv = 1/sqrtf(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+      for (int q=0; q<3; q++) n[q] *= inv;
+    }
+  }
+}
+
 static void build_keep(void) {
   const int R = RG_KEEP;
   shrine(R, 58, 212, CW_PI / 2);
+  static const float grove[][3] = {
+    {39,214,1.6f}, {36,207,2}, {42,201,1.41f}, {36,192,1.8f},
+    {43,186,1.72f}, {39,180,1.3f}, {45,173,1.54f}, {41,165,2},
+    {44,155,1.58f}, {40,148,1.86f}, {76,148,1.65f}, {77,175,1.75f}
+  };
+  for (int i=0; i<(int)(sizeof grove/sizeof grove[0]); i++)
+    flora_fixed(R, i%3==1 ? SP_PINE : SP_ASPEN, grove[i][0], grove[i][1], grove[i][2]);
+  court_dial(R, 64, 205, 22, 1.05f, 8);
+  royal_road();
   court_dial(R, 55, 108, 30, 1.38f, 12);
   keep_screen();
   crown_gate(59.86f, 150, 32.2f);
@@ -1846,15 +1941,14 @@ static void build_keep(void) {
   wall(R, MT_STONE_RED, 82, 192, 82, 202, 3.4f, 1.0f);
   dress(R, 50, 216, 8), dress(R, 78, 216, 9);
   /* the long ramp's walls, with a side door back down to the courtyard (opened from above) */
-  wall(R, MT_STONE_RED, 57, 190, 52, 128, 2.2f, 0.8f);
-  wall(R, MT_STONE_RED, 69, 190, 66, 168, 2.2f, 0.8f);
-  wall(R, MT_STONE_RED, 66, 158, 64, 128, 2.2f, 0.8f);
-  barrier(OB_DOOR, R, MT_WOOD, 65.6f, 163, CW_PI / 2 + 0.06f, 3.6f, 3.0f, 0.35f, 0, 8, -1);
+  royal_arcade(-1);
+  royal_arcade(1);
+  barrier(OB_DOOR, R, MT_WOOD, 66.15f, 162.5f, CW_PI / 2 + 0.0745f, 3.2f, 3.0f, 0.35f, 0, 8, -1);
   /* Step the coping up with the causeway. The side door stays clear. */
   for (int i = 0; i < 20; i++) {
-    float z = 129.5f + 3*i, top = 30 - (z - 125)*8/67 + 1.15f;
+    float z = 129.5f + 3*i, top = 30 - (z - 125)*8/67 + 1.48f;
     for (int side = -1; side <= 1; side += 2) {
-      if (side > 0 && z > 157 && z < 169) continue;
+      if (side > 0 && z > 161 && z < 165) continue;
       float x = 58 + (z - 125)*5/67 + side * 5.35f;
       float foot = ground_min(x, z, 0.42f, 1.51f, 0.0745f) - 0.4f;
       if (top <= foot) continue;
@@ -3257,6 +3351,12 @@ void world_colour(float x, float y, float z, float dt) {
   t.density += .005f*court*w[RG_MARSH]/sum;
   float crossing = smooth01(166, 196, z)*(1-court);
   t.expo *= 1+(.16f*crossing-.28f*court)*w[RG_MARSH]/sum;
+  /* Deep shade between the towers and softer bounce on the lower court. */
+  float keep = w[RG_KEEP]/sum*smooth01(120,139,z);
+  float arcade = keep*(1-smooth01(185,201,z));
+  t.amb_e *= 1+.31f*keep+.61f*arcade;
+  t.hemi *= 1+.27f*keep+.57f*arcade;
+  t.expo *= 1+.06f*keep+.09f*arcade;
   float *cf = (float *)&CUR;
   float e = CUR_SET ? 1 - cw_exp(-dt * 1.5f) : 1;
   CUR_SET = true;
