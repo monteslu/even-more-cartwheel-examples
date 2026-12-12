@@ -1297,6 +1297,18 @@ static void cmd_moss(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "]}");
 }
 
+/* A footworn trail from the marsh ramp to the shrine and on to the
+ * chest. Keep the soil and the fern beds on the same winding edge. */
+static float wood_trail(float x, float z) {
+  if (x < 402 || x > 515) return 0;
+  float axis = x < 445 ? 322+(x-445)*18/41 : 322+(x-445)*40/65;
+  if (fabsf(z-axis) > 6) return 0;
+  float bend = 1.02f*cw_sin((x-404)*.31f) + .47f*cw_sin((x-404)*.67f);
+  float width = 1.04f + .76f*vnoise(x/5,z/5,1775);
+  float wear = fabsf(z-axis-bend) + .85f*(fbm(x/2,z/2,1776,2)-.5f);
+  return (1-smooth01(width-.65f,width+.92f,wear))*smooth01(402,406,x)*(1-smooth01(510,515,x));
+}
+
 /* the terrain's samples as the land has them (cw_parallel_for rows: each reads the analytic land only, the same bits on
  * any thread), kept from the shaping to the painting */
 static struct { float *h, oy; int *pt, *rgn, *ov, *bl; } SHAPE;
@@ -1380,6 +1392,11 @@ static void paint_land(void) {
       }
 #undef PATCH
       if (bl[i] > 0) over = ov[i], blend = bl[i]; /* a path's soft edge */
+      if (rgn[i] == RG_WOOD && (base == 5 || base == 0)) {
+        float trail = wood_trail((float)x, (float)z);
+        if (trail > .95f) base = over = 2, blend = 0;
+        else if (trail > .05f) over = 2, blend = (int)(255*trail);
+      }
       /* Ochre dust collects along the canyon road and between the two
        * wheel tracks. Work on the control map after the ramps are laid
        * down so the cuts through the sandstone get the same treatment. */
@@ -3065,6 +3082,11 @@ static void build_spire(void) {
   foe(K_BRUTE, R, 23, 212, 456, 2.2f);
 }
 static float land_slope(float x, float z);
+static t3_vec3 GILLS[8];
+int world_glowcaps(const t3_vec3 **out) {
+  *out = GILLS;
+  return (int)CW_ARRAY_LEN(GILLS);
+}
 static void build_wood(void) {
   const int R = RG_WOOD;
   shrine(R, 448, 322, -CW_PI / 2);
@@ -3076,6 +3098,7 @@ static void build_wood(void) {
     {416,302,1.73f}, {429,323,1.36f}, {444,313,2.12f}, {456,335,1.7f},
     {472,327,1.23f}, {479,353,2.4f}, {496,342,1.8f}, {516,361,1.92f}
   };
+  _Static_assert(CW_ARRAY_LEN(GILLS) == CW_ARRAY_LEN(CLUMPS), "one emitter per glowcap clump");
   for (int i = 0; i < (int)CW_ARRAY_LEN(CLUMPS); i++) {
     float x = CLUMPS[i][0], z = CLUMPS[i][1], s = CLUMPS[i][2];
     flora_fixed(R,SP_GLOWCAP,x,z,s);
@@ -3085,7 +3108,8 @@ static void build_wood(void) {
       if (land_slope(px,pz) < .62f)
         flora_fixed(R,SP_GLOWCAP,px,pz,.13f+.055f*k+.13f*hash01(i,k,881));
     }
-    lantern(R,x,world_height(x,z)+s*2.48f,z,1,.57f,.25f,32*s);
+    GILLS[i] = (t3_vec3){ x, world_height(x,z)+s*2.48f, z };
+    lantern(R,x,GILLS[i].y,z,1,.51f,.21f,18*s);
   }
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
   foe_r(K_RAIDER, R, 24, 482, 346, 2.0f, R_SHIELD);
@@ -3826,7 +3850,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .13f, .29f, .48f }, .0076f, { .59f, .76f, 1 }, 1.69f, { .45f, .69f, 1 }, { .43f, .35f, .47f }, 1.87f, { 1, .71f, .43f }, 3.38f, 1.77f },
+  { { .085f, .195f, .31f }, .006f, { .62f, .76f, 1 }, 1.82f, { .43f, .66f, 1 }, { .47f, .37f, .51f }, 2.06f, { 1, .69f, .4f }, 2.8f, 1.8f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -4259,7 +4283,12 @@ static void build_flora(void) {
       if (!src) continue;
       if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], b->n);
-      if (b->rg == RG_CANYON) {
+      if (b->sp == SP_DEEPWOOD && !part) {
+        t3_material *bark = t3_material_clone(src->materials[0]);
+        bark->color = (t3_color){ .39f,.34f,.31f };
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = bark;
+      } else if (b->rg == RG_CANYON) {
         t3_material *m = t3_material_clone(src->materials[0]);
         /* Amber on the open bank, copper under the high walls.
          * A single tint per grove keeps all three crown LODs in step. */
@@ -4404,6 +4433,7 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
           float u = x-bed[0];
           z = bed[1]+(z-bed[1])*.52f+.29f*u+.62f*cw_sin(u*1.26f+b);
         }
+        if (rg == RG_WOOD && wood_trail(x,z) > .35f) continue;
         int paint;
         land(x, z, &paint, NULL);
         if (paint == 2 || (rg == RG_MEADOW && fabsf(x - 160) < 2) || land_slope(x, z) > 0.64f) continue;
@@ -5130,6 +5160,7 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
         }
         if (w < 0.12f) continue;
       }
+      if (rg == RG_WOOD && wood_trail(x,z) > .28f) continue;
       if (rg == RG_MEADOW) dp += 1.35f + 0.85f * fbm(x / 5, z / 5, 1407, 2);
       float e = dp < 0 ? 0 : dp < 0.6f ? dp / 0.6f : dp < 2.6f ? 1 : dp < 4.5f ? 1 - (dp - 2.6f) / 1.9f : 0; /* a band 0.6 to 2.6 m out from the path's edge */
       float f = cw_clampf((dp - (rg == RG_MEADOW ? 1.5f : 4)) / 6, 0, 1) * (0.5f + 0.5f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */

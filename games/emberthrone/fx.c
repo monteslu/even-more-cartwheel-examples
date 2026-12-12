@@ -17,7 +17,7 @@
 #include "game.h"
 
 int g_fx_level = 2;
-static cw_node FX_SPARK, FX_DUST, FX_RUBBLE, FX_MOTES, FX_BLOOM, FX_EMBER;
+static cw_node FX_SPARK, FX_DUST, FX_RUBBLE, FX_MOTES, FX_BLOOM, FX_EMBER, FX_SPORES;
 #define NIMP 4
 static struct { cw_node node; int tick; float peak; t3_vec3 at; } IMP[NIMP];
 static int imp_next;
@@ -96,6 +96,14 @@ void fx_init(cw_node root) {
   FX_MOTES = pool(w, "FxMotes", 256, 4, 2.2f, 0.5f, 2.0f, 180, (t3_vec3){ 0, 1.2f, 0 }, 0.06f, cw_val_color(0.5f, 1, 1, 1), 6);
   FX_BLOOM = pool(w, "FxBloom", 256, 8, 0.9f, 1, 4, 180, (t3_vec3){ 0, 0.5f, 0 }, 0.09f, cw_val_color(1, 0.4f, 0.55f, 1), 6);
   FX_EMBER = pool(w, "FxEmber", 512, 32, 1.6f, 0.4f, 1.6f, 25, (t3_vec3){ 0, 1.5f, 0 }, 0.05f, cw_val_color(1, 0.55f, 0.15f, 1), 7);
+  FX_SPORES = pool(w, "FxSpores", 768, 32, 3.6f, .24f, 1.75f, 84, (t3_vec3){ .19f, -.16f, .11f }, .068f,
+                   cw_val_color(1, .68f, .23f, 1), 3.1f);
+  cw_node_set(FX_SPORES, "emission_shape", cw_val_enum("BOX"));
+  cw_node_set(FX_SPORES, "emission_extents", cw_val_vec3(1.4f, .22f, 1.4f));
+  cw_node_set(FX_SPORES, "damping", cw_val_float(.24f));
+  cw_node_set(FX_SPORES, "turbulence", cw_val_float(.62f));
+  cw_node_set(FX_SPORES, "camera_fade", cw_val_float(1.6f));
+  cw_node_set(FX_SPORES, "color_ramp", cw_val_string("0 1 1 1 0, 0.18 1 1 1 0.9, 0.65 1 0.8 0.5 0.7, 1 1 0.5 0.3 0"));
   /* the impact lights: a few small warm lights that swell and fade where blows land */
   for (int i = 0; i < NIMP; i++) {
     char nm[16];
@@ -295,6 +303,24 @@ void fx_tick(float t) {
   static float next;
   if (t < next) return;
   next = t + 0.12f;
+  /* Drift down from one nearby cluster at a time. The same pool serves
+   * all players and goes idle when the last spores have faded. */
+  if (g_fx_level > 0 && ((g_world_paged >> RG_WOOD) & 1)) {
+    const t3_vec3 *caps;
+    int count = world_glowcaps(&caps);
+    static int cap;
+    for (int i = 0; i < count; i++) {
+      cap = (cap+1) % count;
+      bool near = false;
+      for (int j = 0; j < MAXP; j++) if (S.a[j].used) {
+        float dx = S.a[j].mv.position.x - caps[cap].x, dz = S.a[j].mv.position.z - caps[cap].z;
+        if (dx*dx + dz*dz < 30*30) near = true;
+      }
+      if (!near) continue;
+      cw_particles_burst(FX_SPORES, caps[cap], (t3_vec3){ 0, -1, 0 });
+      break;
+    }
+  }
   const wprop *p;
   int n = world_props(&p);
   static int k;

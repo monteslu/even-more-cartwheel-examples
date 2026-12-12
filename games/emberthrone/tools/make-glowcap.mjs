@@ -30,26 +30,28 @@ function surfaceMaps(cap) {
       rgb = blend(rgb,[68,30,32],smooth(.52,.87,grain)*.72);
       // Fibres split lengthwise and gather under the overhanging skirt.
       const fibre = smooth(.48,.94,streak)*smooth(.21,.57,grain);
-      const collar = 1-.12*Math.exp(-((v-.59+.08*(cloud-.5))**2)/.0032);
+      const collar = 1-.54*Math.exp(-((v-.59+.08*(cloud-.5))**2)/.0032);
+      const hem = smooth(.61,.65,v)*(1-smooth(.65,.73,v));
+      rgb = blend(rgb,[176,83,43],hem*(.48+.43*streak));
       rgb = blend(rgb,[197,130,70],smooth(.8,1,v)*.68);
-      rgb = rgb.map(c => c*collar*(.8+.32*fibre));
+      rgb = rgb.map(c => c*collar*(.68+.28*fibre));
     } else {
       const skin = smooth(.385,.43,v+.028*(cloud-.5));
       // Primary ribs run all the way to the stipe. A shorter second
       // set of folds fans out as the gap widens near the rim.
-      const angle = tau*(u*32+.24*cloud+.12*v);
+      const angle = tau*(u*24+.14*(cloud-.5)+.11*v);
       const primary = (.5+.5*cos(angle))**3;
       const fork = smooth(.12,.31,v+.1*(cloud-.5))*(.5-.5*cos(angle))**5;
-      const vein = .18+.82*(primary+.86*fork);
-      const occlusion = .22+.78*smooth(.085,.29,v);
+      const vein = .066+.934*(primary+.67*fork);
+      const occlusion = .12+.88*smooth(.085,.29,v);
       const rim = Math.exp(-((v-.39)**2)/.0012);
       const [dist,,seed] = cells(u,v*.8,31,56);
       const spots = (1-smooth(.04,.2,dist)) * smooth(.6,.91,seed)*smooth(.45,.55,v)*(1-smooth(.86,.98,v));
       const mottling = smooth(.27,.8,.68*cloud+.32*grain);
       const top = blend([69,17,41],[200,70,29],mottling);
-      const underside = [62+147*vein,18+88*vein,10+24*vein].map(c=>c*occlusion);
+      const underside = [35+112*vein,12+58*vein,7+18*vein].map(c=>c*occlusion);
       rgb = blend(underside,top,skin);
-      const light = Math.min(1,rim*.77+spots);
+      const light = Math.min(1,rim*.57+spots);
       rgb = blend(rgb,[255,214,117],light);
       const e = clamp((1-skin)*vein*occlusion + light);
       glow.set([255*e,126*e,34*e],offset);
@@ -79,7 +81,8 @@ function position(profile,i,a) {
     r *= 1+wave*.55;
   } else {
     r *= 1+(.11+.19*(1-smooth(.3,1.3,y)))*sin(a*6+.51*y);
-    if (i === 6) y += wave;
+    if (i === 6) y += wave-.065*(1+cos(9*a));
+    if (i === 7) y += .53*wave;
   }
   return [cos(a)*r+.13*sin(1.85*y), y, sin(a)*r+.068*sin(2.6*y)];
 }
@@ -91,7 +94,12 @@ function geometry(profile,segments,rows) {
     const [x,y,z] = sub(position(profile,Math.min(i+1,profile.length-1),a),position(profile,Math.max(i-1,0),a));
     const [u,v,w] = sub(position(profile,i,a+.001),position(profile,i,a-.001));
     const n = [y*w-z*v,z*u-x*w,x*v-y*u], length = Math.hypot(...n);
-    g.pos.push(...position(profile,i,a));
+    const p = position(profile,i,a);
+    // Fold the close underside along the primary gills. Keep the
+    // broad cap normals so the lit edge stays soft in motion.
+    if (profile === cap && segments === 72 && i>0 && i<5)
+      p[1] -= (j%3===0 ? 1 : .12)*[0,.024,.105,.136,.035][i];
+    g.pos.push(...p);
     g.nrm.push(...n.map(k=>k/length));
     g.uv.push(j/segments,profile[i][2]);
     if (i && j) {
@@ -108,7 +116,7 @@ function material(name,isCap) {
   const m = glb.materials[id];
   m.pbrMetallicRoughness.baseColorTexture = {index:glb.tex(surfaceMaps(isCap))};
   if (isCap) {
-    m.emissiveFactor = [1,.85,.6];
+    m.emissiveFactor = [.76,.64,.48];
     m.emissiveTexture = {index:glb.tex(join(gen,'gills.png'))};
   }
   return id;
@@ -121,9 +129,9 @@ function part(name,profile,segments,rows=profile.map((_,i)=>i)) {
   glb.sceneNodes.push(glb.node({name,mesh}));
   console.log(name,g.idx.length/3,'triangles');
 }
-part('Trunk',stem,16);
+part('Trunk',stem,24);
 part('TrunkFar',stem,10,[0,2,4,5,6,7,8,10]);
-part('Crown',cap,36);
+part('Crown',cap,72);
 part('CrownMid',cap,18,[0,1,3,5,7,9,11]);
 part('CrownFar',cap,10,[0,5,8,11]);
 glb.write(join(here,'../assets/models/flora_glowcap.glb'));

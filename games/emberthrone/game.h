@@ -84,6 +84,7 @@ extern bool g_cam_no_framing; /* tests: the lock-on camera without its framing (
 /* grounding: every prop the world placed, its base and footprint radius */
 typedef struct wprop { float x, y, z, r; const char *what; int region; } wprop;
 int world_props(const wprop **out);
+int world_glowcaps(const t3_vec3 **out);
 int world_ground_check(float *worst);
 int world_tree_check(float *worst);
 void world_still(bool on); /* the regions' world matrices kept by the game (on) or by the engine's update */
