@@ -846,16 +846,18 @@ static void render(void *u, double alpha) {
     t += cw_frame_dt();
     int w, h;
     cw_window_size(&w, &h);
+    float focus;
     view_camera(G.camera, (float)alpha, (float)w / (float)h);
     {
       cw_dir_camera dc;
-      bool on = tale_camera(&dc);
+      bool on = tale_camera(&dc, &focus);
       if (on) { cw_node3d_set_position(G.camera, dc.pos); cw_node3d_look_at(G.camera, dc.look, (t3_vec3){ 0, 1, 0 }); }
       cw_node_set(G.camera, "fov", cw_val_float(on ? dc.fov : G.cam_fov));
       if (cw_voice_is_playing(music)) cw_voice_set_volume(music, 0.5f * tale_music_duck());
     }
 #ifdef ADV_AUTOPILOT
     if (GCAM.on) {
+      focus = 0;
       GCAM.x += GCAM.vx, GCAM.z += GCAM.vz;
       t3_vec3 cp = { GCAM.x, GCAM.y, GCAM.z };
       cw_node3d_set_position(G.camera, cp);
@@ -865,6 +867,7 @@ static void render(void *u, double alpha) {
     }
 #endif
     if (sc == CW_SHELL_TITLE || (front_menu && (sc == CW_SHELL_JOIN || sc == CW_SHELL_SETTINGS))) {
+      focus = 0;
       world_page(60,156,RG_KEEP);
       /* Trace a slow oval through the arcade. Follow the slope so the
        * throne stays centred between the menu and the button prompts. */
@@ -873,6 +876,7 @@ static void render(void *u, double alpha) {
       cw_node3d_look_at(G.camera, (t3_vec3){55,51,91}, (t3_vec3){0,1,0});
       cw_node_set(G.camera,"fov",cw_val_float(47));
     }
+    world_portrait_focus(focus);
     view_lod(G.camera, h);
     t3_vec3 p = cw_node3d_position(G.camera);
     if (G.cam_n >= 2 && S.tick > 2 && S.state == GS_PLAY) {

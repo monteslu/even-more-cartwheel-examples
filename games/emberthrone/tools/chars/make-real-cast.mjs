@@ -97,6 +97,46 @@ function compactFace(g) {
   g.targets = g.targets.map(t => ({ pos: select(t.pos, 3), nrm: select(t.nrm, 3) }));
 }
 
+// The jaw morph was transferred vertex by vertex. Even one vertex assigned
+// to the other jaw stretches an incisor across the mouth. Weld UV seams
+// for connectivity only and give each tooth its median jaw displacement.
+function rigidTeeth(g, jaw) {
+  const links = Array.from({ length: g.pos.length / 3 }, () => new Set());
+  const roots = new Map();
+  for (let i = 0; i < links.length; i++) {
+    const key = g.pos.subarray(3*i, 3*i+3).join();
+    if (!roots.has(key)) roots.set(key, i);
+    const root = roots.get(key);
+    links[root].add(i);
+    links[i].add(root);
+  }
+  for (let i = 0; i < g.idx.length; i += 3) {
+    const [a,b,c] = g.idx.subarray(i, i+3);
+    links[a].add(b);
+    links[b].add(c);
+    links[c].add(a);
+  }
+  const seen = new Set();
+  const { pos, nrm } = g.targets[jaw];
+  for (let i = 0; i < links.length; i++) {
+    if (seen.has(i)) continue;
+    const part = new Set([i]);
+    for (const v of part) {
+      seen.add(v);
+      for (const j of links[v]) part.add(j);
+    }
+    // The connected mouth lining spans both jaws and must still bend.
+    const heights = [...part].map(v => g.pos[3*v+1]);
+    if (Math.max(...heights) - Math.min(...heights) > .025) continue;
+    const ids = [...part].sort((a,b) => pos[a*3+1] - pos[b*3+1]);
+    const mid = ids[Math.floor(ids.length / 2)] * 3;
+    for (const v of ids) {
+      pos.copyWithin(3*v, mid, mid+3);
+      nrm.fill(0, 3*v, 3*v+3);
+    }
+  }
+}
+
 // A fan of overlapping locks. Carry the jaw's speech motion down each
 // lock, with the two beard springs taking over from the cheek at the tip.
 function kingBeard(d, hair, face) {
@@ -252,6 +292,7 @@ function emit(name) {
     }
     compactFace(face);
     compactFace(dentalMesh);
+    rigidTeeth(dentalMesh, d.targetNames.indexOf('jawOpen'));
     compactFace(hair);
     if (name === 'emberking') kingBeard(d, hair, face);
   }

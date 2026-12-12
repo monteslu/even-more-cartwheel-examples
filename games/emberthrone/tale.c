@@ -90,6 +90,26 @@ static int cast_npc(int c) {
 
 /* ── the people at the shrines ── */
 static void tale_tint(t3_object *o, t3_color tint);
+/* The Guide stands in direct sunlight against the birches. Keep detail in
+ * the silver hair and account for the lips shading the recessed teeth. */
+static void guide_material(t3_object *o, void *u) {
+  (void)u;
+  if (o->type != T3_MESH && o->type != T3_SKINNED_MESH) return;
+  t3_mesh *m = (t3_mesh *)o;
+  for (int i = 0; i < m->material_count; i++) {
+    t3_material *mt = m->materials[i];
+    if (!mt || !mt->name) continue;
+    if (!strcmp(mt->name, "skin_teeth")) {
+      mt->color = (t3_color){ .55f, .45f, .365f };
+      mt->metalness = 0;
+      mt->roughness = 1.6f;
+      mt->specular_intensity = .1f;
+    }
+    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .72f, .685f, .63f };
+    if (!strcmp(mt->name, "skin_skin")) mt->color = (t3_color){ .87f, .965f, .914f };
+  }
+}
+
 static void npc_add(cw_node root, const char *model, int cast, float x, float z, float yaw, float scale, t3_color tint) {
   if (T.nnpc >= MAXNPC) return;
   cw_res r = cw_res_load(model, CW_RES_GLTF);
@@ -106,6 +126,7 @@ static void npc_add(cw_node root, const char *model, int cast, float x, float z,
   cw_node3d_set_rotation(n->node, (t3_vec3){ 0, yaw, 0 });
   cw_node3d_set_scale(n->node, (t3_vec3){ scale, scale, scale });
   t3_object *o = cw_gltf_instantiate(r);
+  if (cast == C_GUIDE) t3_object_traverse(o, guide_material, NULL);
   /* a keeper's robes in their own colour (cloned materials: the player's figure keeps its own) */
   if (tint.r != 1 || tint.g != 1 || tint.b != 1) tale_tint(o, tint);
   cw_node3d_set_object(n->node, o);
@@ -543,7 +564,17 @@ void tale_tick(float dt) {
   }
 }
 
-bool tale_camera(cw_dir_camera *cam) { if (!T.cam_on) return false; *cam = T.cam; return true; }
+bool tale_camera(cw_dir_camera *cam, float *focus) {
+  *focus = 0;
+  if (!T.cam_on) return false;
+  *cam = T.cam;
+  /* Use the solved shot after collision and shoulder adjustments. */
+  if (cw_story_active(T.st) && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+    float x = cam->pos.x - cam->look.x, y = cam->pos.y - cam->look.y, z = cam->pos.z - cam->look.z;
+    *focus = sqrtf(x*x + y*y + z*z);
+  }
+  return true;
+}
 bool tale_ended(void) { return T.ending_done; }
 int tale_ending(void) { return T.st ? (cw_story_flag(T.st, "ending_frost") ? 2 : cw_story_flag(T.st, "ending_keeper") ? 1 : 0) : 0; }
 float tale_music_duck(void) { return T.sp ? cw_speech_duck(T.sp) : 1; }

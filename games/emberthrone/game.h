@@ -74,6 +74,7 @@ float world_ground(float x, float z, float from_y); /* the highest walkable surf
 int world_region_at(float x, float z);
 void world_obj_state(int i, bool done);      /* show a gate open, a chest open, a wall broken */
 void world_page(float x, float z, int region); /* paging: shows the near regions, hides the far */
+void world_portrait_focus(float metres);
 void world_colour(float x, float y, float z, float dt); /* blends the region's fog, ambient and sun toward where the camera is */
 int world_shrine_obj(int shrine);            /* the object index of shrine n */
 cw_world3d world_phys(void);

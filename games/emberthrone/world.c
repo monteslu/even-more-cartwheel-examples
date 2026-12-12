@@ -50,6 +50,7 @@ int g_world_paged;
 static cw_tree *W_tree;
 static cw_terrain *W_terrain;
 static cw_world3d W_phys;
+static bool portrait_active, no_focus;
 static cw_node W_root, W_env, W_sun, W_sky, W_post, W_haze;
 static cw_node W_region_node[RG_COUNT];
 static bool W_still; /* the regions' world matrices kept here (world_still) */
@@ -3726,6 +3727,8 @@ static void wb_finish(void) {
   if (getenv("ADV_PROBE_NOSHARP")) { cw_node t = cw_node_get(W_root, "World/Terrain"); cw_node_set(t, "blend_sharpness", cw_val_float(0.15f)); for (int k = 5; k <= 7; k++) { char p[32]; snprintf(p, sizeof p, "layer%d_blend_sharpness", k); cw_node_set(t, p, cw_val_float(0)); } }
   if (getenv("ADV_PROBE_NOMACRO")) cw_node_set(cw_node_get(W_root, "World/Terrain"), "macro_tint", cw_val_float(0));
   if (getenv("ADV_PROBE_NOPARALLAX")) cw_node_set(cw_node_get(W_root, "World/Terrain"), "layer6_parallax", cw_val_float(0)); /* (the paving flat, its depth 0: the one layer with a depth, so no parallax is drawn; parallax_distance 0 would not do it, it means the default 30 m) */
+  portrait_active = false;
+  no_focus = getenv("ADV_PROBE_NOFOCUS") != NULL;
   if (getenv("ADV_PROBE_NOTAA")) cw_node_set(W_post, "taa", cw_val_bool(false));
   if (getenv("ADV_PROBE_FXAA")) cw_node_set(W_post, "taa", cw_val_bool(false)), cw_node_set(W_post, "aa", cw_val_enum("FXAA"));
   if (getenv("ADV_PROBE_NOFOG")) cw_node_set(W_env, "fog_mode", cw_val_enum("NONE"));
@@ -3882,6 +3885,20 @@ static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
 static float g_expo_k = 1; /* (ADV_PROBE_AMBK / ADV_PROBE_EXPOK, development: the fill and the exposure scaled, read each frame for tuning) */
 static bool CUR_SET;
+void world_portrait_focus(float metres) {
+  bool on = metres > 0 && !no_focus && g_fx_level >= 2;
+  if (on != portrait_active) {
+    portrait_active = on;
+    cw_node_set(W_post, "dof", cw_val_bool(on));
+    if (on) {
+      cw_node_set(W_post, "dof_focus_range", cw_val_float(.94f));
+      cw_node_set(W_post, "dof_blur", cw_val_float(9));
+      cw_node_set(W_post, "dof_near_blur", cw_val_float(.2f));
+    }
+  }
+  if (on) cw_node_set(W_post, "dof_focus_distance", cw_val_float(metres));
+}
+
 void world_colour(float x, float y, float z, float dt) {
   /* weights: each zone's pull at the point (the strongest zone of each region), softened */
   float w[RG_COUNT] = { 0 };

@@ -14,7 +14,7 @@ void tale_save(void);                      /* the story's state into S.sv.story 
 bool tale_blocking(void);                  /* a scene (or the finisher's shots) holds the rules */
 void tale_events(void);                    /* after each rule tick: the tick's events */
 void tale_tick(float dt);                  /* every tick after view_fixed: the story, faces, the camera */
-bool tale_camera(cw_dir_camera *cam);      /* the director's camera now (false: the game's own) */
+bool tale_camera(cw_dir_camera *cam, float *focus);      /* the director's camera now (false: the game's own) */
 void tale_draw(cw_font font);              /* in the HUD pass: subtitles and choices */
 void tale_settings(cw_shell_setting rows[2]); /* Voices and Subtitles for the Settings screen */
 bool tale_ended(void);                     /* the ending has been told */
