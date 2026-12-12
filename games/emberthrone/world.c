@@ -197,6 +197,25 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float rise = smooth01(181, 204, z) * (1 - smooth01(212, 238, z));
     h += bank * rise * ((x > 160 ? 11 : 7) + 5 * fbm(x / 9, z / 11, 412, 3));
   }
+  /* Windward's ridges run obliquely across the downs. The western
+   * saddle leaves a view through to the highlands as the stair turns. */
+  if (rg == RG_SPIRE && z > 410) {
+    static const float spurs[][5] = { /* centre, radii, relief */
+      { 151, 458, 22, 38, 20 }, { 168, 441, 13, 25, 9 },
+      { 160, 504, 26, 19, 12 }, { 197, 514, 29, 21, 17 },
+      { 224, 498, 14, 21, 7 }, { 249, 481, 23, 37, 26 },
+      { 228, 431, 26, 19, 13 }, { 207, 431, 12, 21, 7 }
+    };
+    float warp = fbm(x/11, z/14, 582, 3) - .5f, lift = 0;
+    for (int k = 0; k < (int)CW_ARRAY_LEN(spurs); k++) {
+      const float *s = spurs[k];
+      float dz = z-s[1], u = (x-s[0]+.34f*dz+warp*6)/s[2], v = dz/s[3];
+      float m = 1-smooth01(.025f, 1, u*u+v*v);
+      lift = fmaxf(lift, m*s[4]);
+    }
+    float outside = smooth01(13, 21, fmaxf(fabsf(x-202), fabsf(z-470)));
+    h += lift * outside * smooth01(410, 424, z) * smooth01(0, .7f, best) * (1 + .56f*warp);
+  }
   if (best < 0.5f) { /* the highlands take the colour of the nearest region: grass, sand, moss, ash */
     static const int HIGH[RG_COUNT] = { 0, 3, 0, 7, 1, 2, 0, 5 }; /* (the canyon's sand and the underway's earth: the rock is the kit's, place_cliffs) */
     float bd = 1e30f;
@@ -2457,7 +2476,7 @@ static const look LOOK[RG_COUNT] = {
   /* the underway: lantern light under the roof */
   { { 0.14f, 0.24f, 0.31f }, 0.011f, { 0.52f, 0.68f, 1 }, 0.38f, { 0.45f, 0.68f, 1 }, { 0.4f, 0.28f, 0.16f }, 0.6f, { 0.7f, 0.85f, 1 }, 1.4f, 0.9f },
   /* the spire's downs: wind, a high clear sky */
-  { { 0.48f, 0.64f, 0.9f }, 0.0018f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.5f, 1.47f },
+  { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
   /* the glowcap wood: deep green under the canopy, teal glow */
   { { 0.1f, 0.26f, 0.31f }, 0.009f, { 0.7f, 0.75f, 1 }, 0.9f, { 0.6f, 0.7f, 0.85f }, { 0.25f, 0.22f, 0.3f }, 0.85f, { 1, 0.92f, 0.8f }, 2.35f, 1.16f },
 };
@@ -2592,7 +2611,7 @@ static const grove GROVE[RG_COUNT] = {
   [RG_KEEP] = { 10, 0.5f, (1u << 7) | (1u << 0), SP_PINE, SP_PINE, 0 },
   [RG_HEIGHTS] = { 9, 0.67f, (1u << 1), SP_FIR, SP_PINE, 0.25f },
   [RG_UNDER] = { 1000, 0, 0, SP_OAK, SP_OAK, 0 },
-  [RG_SPIRE] = { 15, 0.45f, 1u << 0, SP_WINDSWEPT, SP_BIRCH, 0.4f },
+  [RG_SPIRE] = { 7, 0.89f, 1u << 0, SP_WINDSWEPT, SP_BIRCH, 0.32f },
   [RG_WOOD] = { 7, 0.73f, (1u << 5) | (1u << 0), SP_DEEPWOOD, SP_GLOWCAP, 0.5f },
 };
 static bool clear_of_things(float x, float z) {
@@ -2614,6 +2633,7 @@ static bool clear_of_things(float x, float z) {
 static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float phase) {
   if (ntree >= MAXTREE) return;
   if (sp == SP_DEEPWOOD) s *= 1.25f;
+  if (rg == RG_SPIRE) s *= 1.18f + .55f*phase/CW_TAU;
   tree *t = &TREE[ntree++];
   *t = (tree){ x, world_height(x, z) - 0.25f * s, z, yaw, s, phase, sp, rg };
   col_box(rg, x, t->y + 1.5f * s, z, SP_TRUNK[sp] * s, 1.5f * s, SP_TRUNK[sp] * s, 0);
@@ -2683,6 +2703,9 @@ static const rockset ROCKSETS[] = {
   { RG_MEADOW, "outcrop_b", 4, 3.0f, 6.0f, 0.8f, 0.7f, 1.0f, 0.65f },
   { RG_MEADOW, "rock_moss_a", 10, 1.4f, 0.8f, 0.12f, 0.8f, 1.3f, 0.0f },
   { RG_MEADOW, "rock_moss_b", 10, 1.4f, 0.6f, 0.1f, 0.8f, 1.3f, 0.0f },
+  { RG_SPIRE, "outcrop_a", 6, 2.6f, 4.2f, .6f, 1, 1.9f, .38f },
+  { RG_SPIRE, "outcrop_b", 7, 3, 6, .8f, .9f, 1.65f, .42f },
+  { RG_SPIRE, "rock_moss_a", 12, 1.4f, .8f, .12f, .8f, 1.6f, .14f },
 };
 static void place_rocksets(void) {
   for (int k = 0; k < (int)CW_ARRAY_LEN(ROCKSETS); k++) {
