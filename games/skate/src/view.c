@@ -445,7 +445,7 @@ static void set_shadows(t3_object *o) {
 }
 
 /* the sky behind everything: a dome of colour from a deep blue overhead to a pale blue at the horizon, and a few
- * flat-bottomed clouds (the ProceduralSky still lights the park and fills the reflections; its own background is off:
+ * layered marine clouds (the ProceduralSky still lights the park and fills the reflections; its own background is off:
  * a physical sky at this exposure reads grey, and this game's sky is a postcard's) */
 static void sky_dome(cw_node parent, const scenery_mood *md) {
   for (int k = 0; k < MAXP; k++)
@@ -454,7 +454,16 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
   /* the dome is unlit: it holds its brightness whatever the park's exposure, a bright sky over a darker ground */
   float sk = 2.5f * cw_pow(2.0f, -md->exposure), ck = sk * 1.1f;
   sk /= 1.0f - DITHER_K; /* (the dither's mean, given back) */
-  const int AZ = 48, EL = 40;
+  /* Match the ProceduralSky latitude and declination so the scattering
+   * lobe sits above the same part of the coast as the sun's reflection. */
+  float sh, ch, sl, cl, sd, cd, so, co;
+  cw_sincos((md->time - 12)*PI_F/12, &sh, &ch);
+  cw_sincos(34*PI_F/180, &sl, &cl);
+  cw_sincos(18*PI_F/180, &sd, &cd);
+  cw_sincos(md->north*PI_F/180, &so, &co);
+  float east = -cd*sh, south = cd*ch*sl - sd*cl;
+  v3 sun = V(east*co+south*so, sd*sl+cd*ch*cl, south*co-east*so);
+  const int AZ = 80, EL = 40;
   const float R = 380;
   for (int j = 0; j <= EL; j++) {
     float e = -0.12f + (PI_F * 0.5f + 0.12f) * (float)j / EL, se, ce;
@@ -462,7 +471,7 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
     float k = clampf(se, 0, 1);
     /* horizon pale, zenith deep; a warm whisper at the very bottom */
     /* the mood's horizon up to its zenith, quickly: most of the sky is near the zenith's colour */
-    float kk = cw_pow(k, 0.35f); /* a thin band of the horizon's colour, the rest the zenith's */
+    float kk = cw_pow(k, 0.29f); /* a thin band of the horizon's colour, the rest the zenith's */
     float r = md->horizon[0] + (md->zenith[0] - md->horizon[0]) * kk, g = md->horizon[1] + (md->zenith[1] - md->horizon[1]) * kk, bl = md->horizon[2] + (md->zenith[2] - md->horizon[2]) * kk;
     if (se < 0) r = md->fog[0], g = md->fog[1], bl = md->fog[2];
     t3_color c = lin(r, g, bl);
@@ -471,7 +480,9 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
       cw_sincos(a, &sa, &ca);
       v3 p = V(ca * ce * R, se * R, sa * ce * R);
       int v = mb_vert(&b, p, vmul(vnorm(p), -1), (float)i / AZ * 72, (e + 0.12f) / (PI_F * 0.5f + 0.12f) * 20); /* (the dither's texels: finer than a pixel) */
-      mb_color(&b, v, c.r * sk, c.g * sk, c.b * sk);
+      float d = 1-clampf(vdot(vmul(p,1/R),sun),0,1);
+      float glow = (.42f/(1+21*d) + 1.85f/(1+530*d)) * clampf(1.25f-2*sun.y,0,1);
+      mb_color(&b, v, (c.r+glow)*sk, (c.g+.54f*glow)*sk, (c.b+.18f*glow)*sk);
     }
   }
   for (int j = 0; j < EL; j++)
@@ -487,7 +498,7 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
     h = h * 1664525u + 1013904223u;
     float az = (float)(h >> 8) / 16777216.0f * 2 * PI_F;
     h = h * 1664525u + 1013904223u;
-    float el = 0.07f + 0.3f * (float)(h >> 8) / 16777216.0f;
+    float el = 0.02f + 0.26f * (float)(h >> 8) / 16777216.0f;
     for (int p = 0; p < 2; p++) {
       h = h * 1664525u + 1013904223u;
       float da = ((float)(h >> 8) / 16777216.0f - 0.5f) * 0.22f, de = ((float)((h >> 4) & 255) / 255.0f) * 0.03f;
@@ -496,12 +507,12 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
       float R = 300 - (float)p * 4;
       v3 cen = V(ca * ce * R, se * R, sa * ce * R);
       v3 fw = vnorm(vmul(cen, -1)), right = vnorm(vcross(fw, V(0, 1, 0))), up = vcross(right, fw);
-      float wx = 34 + 26 * (float)((h >> 12) & 255) / 255.0f, wy = wx * 0.42f;
+      float wx = 64 + 48 * (float)((h >> 12) & 255) / 255.0f, wy = wx * (p ? .14f : .26f);
       v3 P[4] = { vsub(cen, vmul(right, wx)), vadd(cen, vmul(right, wx)), vadd(vadd(cen, vmul(right, wx)), vmul(up, wy * 2)), vadd(vsub(cen, vmul(right, wx)), vmul(up, wy * 2)) };
       static const float UV[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
       int v[4];
-      float k = ck * (0.9f + 0.1f * (float)p);
-      for (int i = 0; i < 4; i++) v[i] = mb_vert(&cb, P[i], fw, (p & 1) ? 1 - UV[i][0] : UV[i][0], UV[i][1]), mb_color(&cb, v[i], tint.r * k, tint.g * k, tint.b * k);
+      float k = ck * (0.75f + 0.49f * (float)p);
+      for (int i = 0; i < 4; i++) v[i] = mb_vert(&cb, P[i], fw, (p & 1) ? 1 - UV[i][0] : UV[i][0], (UV[i][1]+p)*.5f), mb_color(&cb, v[i], tint.r * k, tint.g * k, tint.b * k);
       mb_quad(&cb, v[0], v[1], v[2], v[3]);
     }
   }
@@ -775,7 +786,9 @@ static void park_decals(const park *k) {
   }
   /* skids and wax smears on the ground near the obstacles */
   for (int tries = 0; tries < 600 && placed < 110; tries++) {
-    v3 p = V(k->lo.x + (k->hi.x - k->lo.x) * DRND(), k->hi.y + 1, k->lo.z + (k->hi.z - k->lo.z) * DRND());
+    float rx = DRND();
+    float rz = DRND();
+    v3 p = V(k->lo.x + (k->hi.x - k->lo.x) * rx, k->hi.y + 1, k->lo.z + (k->hi.z - k->lo.z) * rz);
     phit h;
     if (!park_ground(k, p, 0, k->hi.y - k->lo.y + 2, &h) || h.fn.y < 0.98f) continue;
     const ptri *t = &k->t[h.tri];
