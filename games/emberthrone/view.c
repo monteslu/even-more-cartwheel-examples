@@ -111,8 +111,9 @@ static const cw_ragdoll_part PARTS[] = {
 
 /* the scale each model was generated at (tools/chars/make-characters.mjs SPECS scale): ragdoll radii follow it */
 static const float GEN_SCALE[K_KINDS] = { 1.02f, 1.06f, 1.0f, 1.3f, 1.08f, 1.75f, 1.5f, 1.95f };
-/* the ankle above the sole at that scale's 1 (tools/chars/out/cc0/<name>.json, FootL): the feet sit on the ground */
-static const float ANKLE[K_KINDS] = { 0.068f, 0.086f, 0.085f, 0.086f, 0.088f, 0.086f, 0.068f, 0.086f };
+/* the ankle above the sole at that scale's 1 (tools/chars/out/real/<name>.json, ankle: the boots' soles on the ground):
+ * the feet sit on the ground */
+static const float ANKLE[K_KINDS] = { 0.078f, 0.087f, 0.086f, 0.087f, 0.088f, 0.087f, 0.080f, 0.087f };
 
 static void shadows(t3_object *o) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) o->cast_shadow = !(o->name && !strncmp(o->name, "Hair", 4)), o->receive_shadow = true;
@@ -268,7 +269,7 @@ static t3_vec3 cape_point(int i, const cw_pose *p, int chest, bool *ok) {
  * them) that lag behind the head on a turn, a start or a stop, sway and settle back to the pose the clips give them.
  * Each group is one SpringBone3D after the look (modifiers run in child order), kept out of the body by capsules on its
  * bones (SWING_SHAPE: the skull, the jaw, the neck and the tops of the shoulders for the hair, the neck for a beard; the
- * figures' own skin measured in Blender, scaled with each figure). The springs run on the figures near the camera; a
+ * figures' own skin measured on the MakeHuman heads, whose head joint sits at the mouth's height, scaled with each figure). The springs run on the figures near the camera; a
  * far one's hang as animated (a spring that comes back on starts from the animated pose: no whip). The lancers' coats
  * are garments: five chains of three bones round the coat's sides and back, from a seam at the waist clear of the
  * thighs, linked across into one cloth (cartwheel's skirt mode, OPEN) that a stride spreads (it stretches up to twice
@@ -298,8 +299,8 @@ static const swing_def SWING[K_KINDS][SWING_MAXG] = {
  * mesh: a robe's surface keeps out of them, the feet below its hem too); the shoulders' ends are the upper arms' joints drawn a quarter in, the capsule's top at the tops of the shoulders. The
  * springs and the recorder use the same shapes. */
 static const struct { const char *name, *bone, *to; t3_vec3 a, b; float r; } SWING_SHAPE[HS_N] = {
-  [HS_SKULL] = { "Skull", "Head", NULL, { 0, 0.10f, -0.016f }, { 0, 0.10f, 0.023f }, 0.088f },
-  [HS_JAW] = { "Jaw", "Head", NULL, { 0, -0.005f, 0 }, { 0, -0.005f, 0.05f }, 0.052f },
+  [HS_SKULL] = { "Skull", "Head", NULL, { 0, 0.05f, -0.005f }, { 0, 0.05f, 0.025f }, 0.078f },
+  [HS_JAW] = { "Jaw", "Head", NULL, { 0, -0.03f, 0 }, { 0, -0.03f, 0.05f }, 0.045f },
   [HS_NECK] = { "Neck", "Neck", "Head", { 0, 0, 0 }, { 0, 0, 0 }, 0.05f },
   [HS_SHOULDERS] = { "Shoulders", "Chest", NULL, { 0, 0, 0 }, { 0, 0, 0 }, 0.045f },
   [HS_THIGH_L] = { "ThighL", "UpperLegL", "LowerLegL", { 0, -0.06f, 0 }, { 0, 0, 0 }, 0.085f },

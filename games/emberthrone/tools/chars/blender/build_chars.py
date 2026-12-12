@@ -619,6 +619,8 @@ def swing_chains(o, FJ, sp, key, src, parent):
         sec = hair & (np.abs(wrap(az - c['az'])) < half)
         zr = c['root']
         zh = float(np.percentile(Q[sec & (Q[:, 2] < zr), 2], 2))  # the ends (the lowest hair, a few strays left out)
+        if 'end' in c:  # (a chain may stop short of the ends: the hair below it hangs from its last bone)
+            zh = max(zh, c['end'])
         nb = c.get('bones', 3)
         J = []
         for k in range(nb + 1):
