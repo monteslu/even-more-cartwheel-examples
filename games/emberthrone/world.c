@@ -3477,7 +3477,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 3.14f, 1.77f },
+  { { .13f, .29f, .48f }, .0076f, { .59f, .76f, 1 }, 1.69f, { .45f, .69f, 1 }, { .43f, .35f, .47f }, 1.87f, { 1, .71f, .43f }, 3.38f, 1.77f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -3546,7 +3546,7 @@ void world_colour(float x, float y, float z, float dt) {
   /* Open country needs a firmer black point under the broad skylight.
    * Follow the same feathered region weights as the light. */
   static float grade;
-  float target = .67f+(.33f*w[RG_MEADOW]+.12f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
+  float target = .67f+(.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
                        (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));

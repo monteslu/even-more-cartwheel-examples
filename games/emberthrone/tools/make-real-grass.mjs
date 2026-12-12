@@ -20,7 +20,12 @@ const MOD = join(HERE, '..', 'assets', 'models');
 
 function card(src, size) { // the card resized, alpha kept
   const out = join(TMP, `${src.split('/').pop().replace('.png', '')}-${size}.png`);
-  execFileSync('magick', [src, '-resize', `${size}x${size / 2}!`, '-strip', out]);
+  // Retain the scan's dark blade veins under the meadow's cool sky fill.
+  // Lift the shaded end of the green card while rolling off the dry tips.
+  const grade = src.includes('_green_') ? [
+    '-channel', 'RGB', '-gamma', '1.54', '-evaluate', 'multiply', '0.86', '+channel'
+  ] : [];
+  execFileSync('magick', [src, '-resize', `${size}x${size / 2}!`, ...grade, '-strip', out]);
   return out;
 }
 function tuft(file, tex, o) {

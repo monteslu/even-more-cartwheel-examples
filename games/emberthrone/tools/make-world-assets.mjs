@@ -486,7 +486,13 @@ if (want('luts')) {
   for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
     let c = [r / (N - 1), g / (N - 1), b / (N - 1)].map((x) => Math.max(0, (x - 0.06) / 0.94)).map((x) => x * 0.1 + curve(x) * 0.9); // a black point under the fog and the sky fill, then the S-curve
     const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    c = c.map((x) => Math.min(1, Math.max(0, l + (x - l) * 0.82)));
+    // Add depth according to luminance so a copper or blue edge keeps its hue.
+    // Taper both colour washes toward paper white and true black.
+    const split = Math.tanh(5 * (l - 0.41));
+    const strength = 4 * l * (1 - l);
+    const wash = [0.014, 0, -0.032];
+    c = c.map((x, i) => Math.min(1, Math.max(0,
+      l + (x - l) * 0.79 + strength * split * (0.043 + wash[i]))));
     lines.push(c.map((x) => x.toFixed(5)).join(' '));
   }
   writeFileSync(join(ROOT, 'grade', 'contrast.cube'), lines.join('\n') + '\n');
