@@ -5365,56 +5365,64 @@ static void build_ranges(cw_node world) {
   if (relief) t3_release(relief);
 }
 
-/* ── the landmarks: grand shapes on the horizon, so every view has a focal point. North of the hollow, past the
- * mountains at the world's edge, a colossal ring of weathered stone (an ancient gate of the old kingdom, 166 m across)
- * stands half sunk behind the peaks, broken near its crown; the haze takes it back into the air by its distance.
- * Drawn only (nothing reaches it), in the hollow's stone at a giant's scale. */
-static void ring_landmark(cw_node world, float cx, float cy, float cz, float yaw, float R, float r, float gap_at, float gap)
-{
-  enum { NA = 160, NC = 10 };
-  int nv = (NA + 1) * (NC + 1), ni = NA * NC * 6;
-  float *p = malloc(sizeof(float) * 3 * (size_t)nv), *n = malloc(sizeof(float) * 3 * (size_t)nv), *uv = malloc(sizeof(float) * 2 * (size_t)nv);
-  uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
-  const float cyw = cw_cos(yaw), syw = cw_sin(yaw);
-  for (int i = 0; i <= NA; i++) {
-    float t = (float)i / NA, th = -0.25f * CW_PI + t * (CW_TAU - gap), a = th + gap_at + gap; /* (the arc from past the gap round to it) */
-    float ca = cw_cos(a), sa = cw_sin(a);
-    for (int j = 0; j <= NC; j++) {
-      float ph = (float)j / NC * CW_TAU, cp = cw_cos(ph), sp = cw_sin(ph);
-      /* a weathered section: a rounded square, eaten by noise, thinner toward the broken ends */
-      float end = cw_smoothstep(0, 0.04f, t) * cw_smoothstep(1, 0.96f, t);
-      float sq = 1.0f / fmaxf(fabsf(cp), fabsf(sp)) * 0.35f + 0.65f;
-      float w = r * sq * (0.55f + 0.45f * end) * (0.85f + 0.3f * fbm(a * 9, ph * 2, 1400, 3));
-      float rr = R + cp * w, y = sp * w * 1.2f;
-      float lx = ca * rr, ly = sa * rr, lz = y;
-      int v = i * (NC + 1) + j;
-      p[v * 3] = cx + lx * cyw + lz * syw, p[v * 3 + 1] = cy + ly, p[v * 3 + 2] = cz - lx * syw + lz * cyw;
-      float nx = ca * cp, ny = sa * cp, nz = sp;
-      n[v * 3] = nx * cyw + nz * syw, n[v * 3 + 1] = ny, n[v * 3 + 2] = -nx * syw + nz * cyw;
-      uv[v * 2] = t * (CW_TAU - gap) * R / 14, uv[v * 2 + 1] = (float)j / NC * CW_TAU * r / 14;
+/* The north gate seen beyond the peaks. Shape each voussoir in a
+ * tangent frame, then wrap its two ends onto the circle. One material
+ * and one mesh for the stone, the two gilt courses and the sun rays. */
+static void ring_block(mbuf *b, float angle, float span, float radius, float h, float depth, float taper, float light, bool gilt) {
+  const float c = cw_cos(.38f), s = cw_sin(.38f);
+  int first = b->nv;
+  mb_box(b,0,0,0,1,1,1,0,.87f);
+  for (int v=first; v<b->nv; v++) {
+    float *p=b->p+3*v, *n=b->n+3*v, *col=b->c+3*v;
+    float x=p[0], y=p[1], z=p[2], r=radius+y*h;
+    float a=angle+x*span*(y>0 ? taper : 1);
+    float sa=cw_sin(a), ca=cw_cos(a);
+    p[0]=164 + sa*r*c + z*depth*s;
+    p[1]=13 + ca*r;
+    p[2]=-38 - sa*r*s + z*depth*c;
+    float nx=n[0]*ca+n[1]*sa, ny=n[1]*ca-n[0]*sa, nz=n[2];
+    n[0]=nx*c+nz*s, n[1]=ny, n[2]=-nx*s+nz*c;
+    float l=light*(y>0 ? 1 : .48f);
+    col[0]=l, col[1]=l*(gilt ? .42f : .74f), col[2]=l*(gilt ? .096f : .55f);
+  }
+}
+static void build_landmarks(cw_node world) {
+  mbuf b={0};
+  /* A few stones short of a complete arch. At the break the outer
+   * band ends one course short and the innermost stone hangs over. */
+  const float pitch=.075f;
+  for (int side=-1; side<=1; side+=2) {
+    int start=side<0 ? 1 : 2;
+    for (int i=start; i<28; i++) {
+      float a=(i+.5f)*pitch*side;
+      float wear=hash01(i,side,1411);
+      float h=i==start ? 3.6f : 5.1f+wear*1.1f;
+      ring_block(&b,a,pitch*.5f,83,h,4.9f+wear*1.5f,1,.058f+.103f*wear,false);
+      if (i!=start || side>0)
+        ring_block(&b,a,pitch*.483f,79.6f,.73f,6.55f,1,.39f+wear*.18f,true);
+      if (i==start) continue;
+      if (wear>.17f)
+        ring_block(&b,a,pitch*.49f,87.9f,1.06f,6.7f,1,.27f+wear*.17f,true);
+      if (i%4==2) {
+        ring_block(&b,a,pitch*.57f,84,7.9f,7.7f,.74f,.119f,false);
+        float ray=3.4f+5*wear;
+        ring_block(&b,a,pitch*.39f,91+ray,ray,2.5f,.03f,.45f,true);
+      }
     }
   }
-  int k = 0;
-  for (int i = 0; i < NA; i++)
-    for (int j = 0; j < NC; j++) {
-      uint32_t a0 = (uint32_t)(i * (NC + 1) + j), b0 = a0 + NC + 1;
-      ix[k++] = a0, ix[k++] = b0, ix[k++] = a0 + 1, ix[k++] = a0 + 1, ix[k++] = b0, ix[k++] = b0 + 1;
-    }
   t3_geometry *g = t3_geometry_new();
-  t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, nv, 3));
-  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, n, nv, 3));
-  t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, nv, 2));
-  t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, ni, 1));
-  free(p), free(n), free(uv), free(ix);
-  t3_mesh *mesh = t3_mesh_new(g, world_material(MT_STONE, 1));
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, b.p, b.nv, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, b.n, b.nv, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, b.uv, b.nv, 2));
+  t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, b.c, b.nv, 3));
+  t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, b.ix, b.ni, 1));
+  free(b.p), free(b.n), free(b.uv), free(b.c), free(b.ix);
+  t3_mesh *mesh = t3_mesh_new(g, world_material_vc(MT_MARBLE));
   mesh->base.cast_shadow = false, mesh->base.receive_shadow = false;
   cw_node node = cw_node_new("MeshInstance3D", "Landmark");
   cw_node_add_child(world, node);
   cw_mesh3d_set_procedural(node, mesh);
   t3_release(mesh), t3_release(g);
-}
-static void build_landmarks(cw_node world) {
-  ring_landmark(world, 164, 10, -38, 0.38f, 83, 6, 0.68f * CW_PI, 0.22f); /* north of the hollow */
 }
 
 /* ── the foliage's density maps: tall grass and flowers along the paths' edges, bushes, ferns and flowers out in the
