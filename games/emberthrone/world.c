@@ -4209,6 +4209,7 @@ static void build_flora(void) {
         }
   memcpy(TREE, SORTED, sizeof(tree) * (size_t)k);
   bool nocrown = getenv("ADV_PROBE_NOCROWNSHADOW") != NULL;
+  bool separate = getenv("ADV_PROBE_FOLLOW_ALL") != NULL;
   for (int f = 0; f < nfb; f++) {
     fbatch *b = &FB[f];
     t3_object *o = prop_obj(SP_FILE[b->sp]);
@@ -4252,11 +4253,19 @@ static void build_flora(void) {
       /* The distant branches and leaves are beyond the 40 m shadow range. */
       im->mesh.base.cast_shadow = part == 0 || ((part == 1 || part == 3) && !nocrown), im->mesh.base.receive_shadow = true;
       im->instance_matrix->usage = part == 1 || part == 3 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
-      for (int i = 0; i < b->n; i++) {
-        t3_mat4 m;
-        const tree *tr = &TREE[b->first+i];
-        crown_matrix(tr, 0, 0, &m);
-        t3_instanced_mesh_set_matrix_at(im, i, &m);
+      /* Far leaves stand still with the trunk. Both closer crowns sway
+       * around the same pivot and only one is drawn at a time. Follow
+       * each placement buffer once, including while the tile is hidden. */
+      t3_instanced_mesh *source = part == 2 ? b->trunk : part == 3 ? b->crown : NULL;
+      if (source && !separate) {
+        t3_release(im->instance_matrix);
+        im->instance_matrix = t3_retain(source->instance_matrix);
+      } else {
+        for (int i = 0; i < b->n; i++) {
+          t3_mat4 m;
+          crown_matrix(&TREE[b->first+i], 0, 0, &m);
+          t3_instanced_mesh_set_matrix_at(im, i, &m);
+        }
       }
       cw_node mn = cw_node_new("MeshInstance3D", part == 0 ? "Trunks" : part == 1 ? "Crowns" : part == 2 ? "FarCrowns" : "MidCrowns");
       cw_node_add_child(b->node, mn);
@@ -4264,7 +4273,7 @@ static void build_flora(void) {
       /* on the land as drawn: past the finest terrain level's reach the coarser levels draw a slope up to metres off
        * the height lookup each tree stands on, so a far tree on a hillside would float; the terrain moves every
        * instance by the drawn surface's offset under it (none near, where the crowns sway) */
-      if (W_terrain && !getenv("ADV_PROBE_TREES_NOFOLLOW")) cw_terrain_follow(W_terrain, &im->mesh.base);
+      if ((!source || separate) && W_terrain && !getenv("ADV_PROBE_TREES_NOFOLLOW")) cw_terrain_follow(W_terrain, &im->mesh.base);
       if (part == 0) {
         b->trunk = im;
         /* The cached glTF retains the full bark. Let the shadow map and
