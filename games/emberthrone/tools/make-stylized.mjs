@@ -23,7 +23,7 @@ const TMP = join(ROOT, 'out', 'stylized-tmp');
 mkdirSync(TMP, { recursive: true });
 const NATURE = join(SRC, 'nature', 'glTF'), VILLAGE_TEX = join(SRC, 'village', 'Textures'), VILLAGE = join(SRC, 'village', 'glTF'), PROPS = join(SRC, 'props', 'Exports', 'glTF');
 const only = process.argv.slice(2);
-if (!only.length || only.some(name => name !== "flora_glowcap")) {
+if (!only.length || only.some(name => name !== "flora_glowcap" && name !== "reeds")) {
   for (const d of [NATURE, VILLAGE_TEX, VILLAGE, PROPS]) if (!existsSync(d)) throw new Error(`${d} missing: unzip the Quaternius packs into ${SRC}/{nature,village} first`);
 }
 
@@ -277,6 +277,66 @@ const ROCK_GRADE = { modulate: [122, 70, 98] };
 // the cliffs a little darker and warmer than the boulders: big faces of a sandy grey stone under the grass
 const CLIFF_GRADE = { modulate: [82, 75, 96] };
 const PROP_MAT = { size: 1024, nsize: 512, rough: 0.8 };
+// Three fans of folded marsh leaves and a seed spike. Keep them in
+// one wind-driven mesh. Vertex colours are linear, darkest at the roots.
+function reeds() {
+  const o = new Out()
+  const p = { pos: [], nrm: [], uv: [], col: [], colN: 3, idx: [], mat: { name: 'Sedge', doubleSided: true } }
+  function vertex(x, y, z, nx, ny, nz, rgb, light) {
+    const l = Math.hypot(nx, ny, nz)
+    p.pos.push(x, y, z)
+    p.nrm.push(nx/l, ny/l, nz/l)
+    p.col.push(...rgb.map(v => v*light))
+  }
+  for (const [x, z, scale, phase] of [[0, 0, 1, 0], [.26, -.12, .74, 2], [-.22, .18, .84, 4]]) {
+    for (let i = 0; i < 9; i++) {
+      const a = phase + i*2.4, c = Math.cos(a), s = Math.sin(a)
+      const reach = (.14 + i*.047)*scale, h = (1.24 - i*.072 + .08*Math.sin(5*a))*scale
+      const green = i%4 === 0 ? [.21, .24, .056] : i%3 === 0 ? [.048, .19, .108] : [.083, .24, .095]
+      for (const t of [0, .46, .79, 1]) {
+        const r = .066 + reach*t*t, y = h*(t + .28*t*(1-t))
+        const w = scale*(t === 1 ? .002 : t > .7 ? .021 : .036)
+        const k = p.pos.length/3
+        for (const side of [-1, 1]) {
+          p.uv.push(.5+side*.48, .02+.96*t)
+          vertex(x+c*r-s*w*side, y, z+s*r+c*w*side, -c-side*.44*s, .26+t*reach*2, -s+side*.44*c,
+                 green, (.12 + .76*t)*(1+side*.17))
+        }
+        if (t) p.idx.push(k-2,k-1,k, k,k-1,k+1)
+      }
+    }
+  }
+  {
+    const x = .02, z = -.02, bend = .094, h = 1.48
+    for (const [t,r,tone] of [[0,.013,.16],[.81,.01,.78],[.83,.031,.64],[.97,.029,1],[1,.005,1.6]]) {
+      const k = p.pos.length/3
+      for (let j = 0; j < 5; j++) {
+        const c = Math.cos(j*Math.PI*.4), s = Math.sin(j*Math.PI*.4)
+        p.uv.push(.03+j*.23, .02+.96*t)
+        vertex(x+bend*t*t+c*r, h*t, z+s*r, c, t === 1 ? 1 : .13, s,
+               t <= .81 ? [.24,.28,.062] : [.27,.075,.017], tone)
+        const u = k+j, v = k+(j+1)%5
+        if (t) p.idx.push(u-5,u,v-5, v-5,u,v)
+      }
+    }
+  }
+  // Long fibres and a pale central vein across the curved blades.
+  const tex = join(TMP, 'sedge.ppm')
+  const rgb = Buffer.alloc(64*128*3)
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+    const d = Math.abs(x-31.5 + Math.sin(y*.056))
+    const vein = d < 1.5 || d > 29 ? 34 : 0
+    const fibre = 13*Math.cos(x*1.9+y*.012) + 11*Math.sin(x*.54-y*.025)
+    const v = 194 + fibre + vein
+    rgb.set([v, v+5, v-9], (y*64+x)*3)
+  }
+  writeFileSync(tex, Buffer.concat([Buffer.from('P6\n64 128\n255\n'), rgb]))
+  p.img = tex
+  o.node('reeds', [{ p, mat: o.material(p) }])
+  rmSync(tex)
+  o.write(join(MOD, 'reeds.glb'))
+}
+
 const MODELS = {
   // the meadow's oaks and birches (the old species' heights: 7 and 7.7 m)
   flora_oak: () => tree('oak', 'CommonTree_1', 7.0, { modulate: [104, 95, 100] }),
@@ -300,8 +360,7 @@ const MODELS = {
   // the Pebbles scatter's stone: the kit's round pebble in its painted path-rock grey-brown, darker than the sand and the
   // paths it lies on (the old pale one read as a hole in the sand), in the old pebble's box (the scatter scales it)
   pebble: () => rockFit('pebble', 'Pebble_Round_2', [-0.77, -0.25, -0.59], [0.85, 0.55, 0.62], false, NATURE, { size: 256, rough: 0.9, grade: { modulate: [72, 70, 100] } }),
-  // the marsh's reeds (the Reeds scatter and the reed props): the kit's wispy grass grown 1.3 m tall, graded to an olive teal
-  reeds: () => plain('reeds', 'Grass_Wispy_Tall', 0.8, { size: 256, rough: 0.9, cutoff: 0.35, base: true, grade: { all: { modulate: [72, 62, 112] } } }),
+  reeds,
   village: () => village(),
   flora_glowcap: () => execFileSync(process.execPath, [join(HERE, 'make-glowcap.mjs')], { stdio: 'inherit' }),
   cleaver: () => weaponFit('cleaver', 'Axe_Bronze', 0.82, -0.14),

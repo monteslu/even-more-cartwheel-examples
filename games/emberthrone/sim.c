@@ -261,13 +261,22 @@ static void camera_step(const input *in) {
   bool stick = fabsf(cx) > 0.15f || fabsf(cy) > 0.15f;
   S.cam_idle = stick ? 0 : S.cam_idle + 1;
   const actor *t = p->target >= 0 ? &S.a[p->target] : NULL;
+  bool reframe = false;
   if (t && alive(t)) {
     /* locked: behind the player, looking past them at the target */
     float b = bearing(p, t) + CW_PI; /* the camera's yaw points the view along the bearing */
     /* Ease past alternating light wells and the sunlit canyon fins. */
     int region = world_region_at(c.x, c.z);
     float rate = region == RG_UNDER ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
-    S.cam_yaw = turn_to(S.cam_yaw, b, rate * dt);
+    /* A reverse lock on the Tidecaller can put the lens between
+     * the two actors looking at the floor. Cut to the fitted pair
+     * on acquisition, then ease small corrections during combat. */
+    if (t->kind == K_TIDE) {
+      float angle = fabsf(wrapf(b - S.cam_yaw));
+      reframe = S.cam_lock == 0 && angle > 1.8f && !g_cam_no_framing;
+      rate = fminf(2.4f, 5.5f * angle);
+    }
+    S.cam_yaw = reframe ? b : turn_to(S.cam_yaw, b, rate * dt);
     float want_p = -0.22f - 0.1f * (scale_of(t) - 1);
     S.cam_pitch += (want_p - S.cam_pitch) * 0.08f;
   } else {
@@ -304,6 +313,7 @@ static void camera_step(const input *in) {
   {
     bool lk = t && alive(t) && !g_cam_no_framing;
     S.cam_lock += ((lk ? 1.0f : 0.0f) - S.cam_lock) * 0.1f;
+    if (reframe) S.cam_lock = 1;
     if (S.cam_lock < 0.002f) S.cam_lock = 0;
     const float SIDE = 0.5f;
     if (!lk) S.cam_lock_of = -1; /* (taken again later: fitted afresh) */
@@ -390,6 +400,7 @@ static void camera_step(const input *in) {
     }
     if (fabsf(room[1] - room[0]) > 0.1f) S.cam_yaw = wrapf(S.cam_yaw + (room[1] > room[0] ? 1 : -1) * 1.1f * dt);
   }
+  if (reframe) S.cam_dist = want;
   if (allowed < S.cam_dist) S.cam_clip_t += allowed < want, S.cam_dist = allowed; /* (a wall; a nearer framing is followed, not counted) */
   else S.cam_dist = fminf(allowed, S.cam_dist + 3.5f * dt);
   S.cam_clip = want - S.cam_dist;
@@ -412,7 +423,7 @@ static void camera_step(const input *in) {
     t3_vec3 d3 = { cp3.x - tgt.x, cp3.y - tgt.y, cp3.z - tgt.z };
     if (cw_world3d_raycast(world_phys(), tgt, d3, &f, &rh) && rh.fraction < 0.999f) S.cam_blocked++;
   }
-  if (S.tick == 0 || dist2(S.cam_pos_prev.x, S.cam_pos_prev.z, cp3.x, cp3.z) > 400) S.cam_pos_prev = cp3, S.cam_target_prev = look;
+  if (reframe || S.tick == 0 || dist2(S.cam_pos_prev.x, S.cam_pos_prev.z, cp3.x, cp3.z) > 400) S.cam_pos_prev = cp3, S.cam_target_prev = look;
 }
 
 /* the stick in the world: up the screen is away from the camera */

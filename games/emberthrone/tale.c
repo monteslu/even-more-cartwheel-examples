@@ -63,7 +63,8 @@ static struct {
   uint32_t bark_key;
   float jaw_max;
   cw_dir_camera cam;
-  bool cam_on, king_portrait;
+  bool cam_on;
+  int portrait;
 } T;
 
 static int cast_actor(int c) {
@@ -184,7 +185,7 @@ static int map_subject[C_N];
 static void on_shot(const cw_story_shot *s, void *u) {
   (void)u;
   if (!T.dir) return;
-  T.king_portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 && s->subj[0] == C_KING;
+  T.portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 ? s->subj[0] : -1;
   if (s->type == CW_SHOT_RELEASE) { back_to_play(); return; }
   /* In close quarters the low reverse angle on the wanderer can be
    * inside the king's cape. Cut to the wanderer's face from eye height. */
@@ -335,7 +336,12 @@ void tale_events(void) {
       bark(p);
       if (T.dir && !cw_story_active(T.st)) {
         int c = a->kind == K_THORN ? C_THORN : a->kind == K_TIDE ? C_TIDE : C_KING;
-        cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_REACT, .subj = { c, C_WANDERER }, .nsubj = 2 });
+        /* The Tidecaller rises from a deep crouch. Leave room for
+         * the crown and raised arms throughout the roar. */
+        if (c == C_TIDE)
+          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_HERO, .subj = { c }, .nsubj = 1, .dist = 3.7f, .height = 1.4f, .fov = 38 });
+        else
+          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_REACT, .subj = { c, C_WANDERER }, .nsubj = 2 });
         T.react_t = 52, T.dbg_reacts++;
       }
       break;
@@ -509,16 +515,18 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
-  /* The king can turn while the dolly moves. Keep the lens on the open
-   * shoulder so the camera never crosses the cloak during the line. */
-  if (T.cam_on && T.king_portrait && cw_story_active(T.st)) {
-    int ai = cast_actor(C_KING);
+  /* Stay on the open shoulder during the push, clear of the king's
+   * cloak and on the side of the Tidecaller's uncovered eye. */
+  if (T.cam_on && (T.portrait == C_KING || T.portrait == C_TIDE) && cw_story_active(T.st)) {
+    int ai = cast_actor(T.portrait);
     t3_vec3 b[5]; float yaw;
     if (ai >= 0 && view_subject(ai, b, &yaw)) {
       float dx = T.cam.pos.x - b[0].x, dz = T.cam.pos.z - b[0].z;
-      float d = 2.95f + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
-      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(yaw - .38f), b[0].y - .22f, b[0].z + d*cw_cos(yaw - .38f) };
-      T.cam.look = (t3_vec3){ b[0].x, b[0].y - .15f, b[0].z };
+      bool tide = T.portrait == C_TIDE;
+      float angle = yaw + (tide ? .54f : -.38f);
+      float d = (tide ? 1.92f : 2.95f) + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
+      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(angle), b[0].y - (tide ? .08f : .22f), b[0].z + d*cw_cos(angle) };
+      T.cam.look = (t3_vec3){ b[0].x, b[0].y - (tide ? .04f : .15f), b[0].z };
       T.cam.fov = 30;
     }
   }

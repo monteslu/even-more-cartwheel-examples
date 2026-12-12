@@ -172,9 +172,9 @@ static void tint_outfit(t3_object *o, int kind, int region) {
  * colour. Per material: the file's materials are shared by every instance of a kind (and the foes' tinted clones),
  * so each gets its rim once. */
 static void rim(t3_object *o, int kind) {
-  /* The king's animated head and hands can leave their bind-pose bounds
+  /* Animated heads and hands can leave their bind-pose bounds
    * in a portrait. The rig already has a distance visibility check. */
-  if (kind == K_EMBER && o->type == T3_SKINNED_MESH) o->frustum_culled = false;
+  if ((kind == K_EMBER || kind == K_TIDE) && o->type == T3_SKINNED_MESH) o->frustum_culled = false;
   static const t3_color C[K_KINDS] = { { 1, 0.82f, 0.55f }, { 1, 0.82f, 0.55f }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 },
                                        { 0.6f, 0.85f, 0.45f }, { 0.75f, 0.6f, 1 }, { 1, 0.55f, 0.25f } };
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) {
@@ -185,6 +185,13 @@ static void rim(t3_object *o, int kind) {
       /* Leave headroom in the sunlit skin texture across the brow and cheeks. */
       if (kind == K_WAYFARER && mat->name && !strcmp(mat->name, "skin_skin")) {
         mat->color.r *= .70f, mat->color.g *= .57f, mat->color.b *= .49f;
+      }
+      /* The Tidecaller's silver hair and skin sit in the open court's
+       * reflected skylight. Preserve the face against the pale arch. */
+      if (kind == K_TIDE && mat->name) {
+        if (!strcmp(mat->name, "skin_skin")) mat->color = (t3_color){ .34f, .25f, .18f };
+        if (!strcmp(mat->name, "hair_hair")) mat->color = (t3_color){ .16f, .21f, .24f };
+        if (!strcmp(mat->name, "robe_robe")) mat->color = (t3_color){ 1, .87f, .39f };
       }
       /* Broad plate catches the entire sky. Keep separation between the
        * embossed border and the crown even at noon, once per shared material. */
@@ -563,11 +570,14 @@ static void rig_make(int i, int kind) {
     cw_node_add_child(V_world, r->trail);
     bool boss = IS_BOSS(kind);
     cw_node_set(r->trail, "length", cw_val_int(boss ? 12 : 10));
-    cw_node_set(r->trail, "width", cw_val_float(boss ? 0.45f : 0.22f)); /* (round the tip's path) */
-    /* a soft arc, not a sheet: thin at the head, half its light gone a third of the way back, warm, and dim enough over
-     * bright sand that the added light never reads as a white wedge (it did at energy 1.8 with the head at 0.8) */
-    cw_node_set(r->trail, "color_ramp", cw_val_string(boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" : "0 1 0.9 0.7 0.45, 0.3 1 0.72 0.4 0.18, 1 1 0.55 0.25 0"));
-    cw_node_set(r->trail, "energy", cw_val_float(boss ? 0.9f : 0.8f));
+    cw_node_set(r->trail, "width", cw_val_float(kind == K_TIDE ? .20f : boss ? 0.45f : 0.22f)); /* (round the tip's path) */
+    /* The warm arcs fade over bright sand. A narrow silver-blue
+     * crest follows the Tidecaller's swing over the pale court. */
+    const char *ramp = kind == K_TIDE ? "0 0.55 0.88 1 0.3, 0.24 0.24 0.62 0.9 0.16, 1 0.16 0.43 0.8 0" :
+                       boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" :
+                              "0 1 0.9 0.7 0.45, 0.3 1 0.72 0.4 0.18, 1 1 0.55 0.25 0";
+    cw_node_set(r->trail, "color_ramp", cw_val_string(ramp));
+    cw_node_set(r->trail, "energy", cw_val_float(kind == K_TIDE ? .53f : boss ? 0.9f : 0.8f));
     cw_node_set(r->trail, "emitting", cw_val_bool(false));
   }
   /* a shield bearer's shield: held up in front of it */

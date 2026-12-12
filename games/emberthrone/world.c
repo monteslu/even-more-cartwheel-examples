@@ -22,6 +22,7 @@
 #include <time.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/gpu.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/physics_nodes.h"
 #include "cartwheel/profile.h"
@@ -338,11 +339,19 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float rh;
     float w = ramp_w(&RAMPS[i], x, z, &rh, NULL);
     if (w <= 0) continue;
-    if (RAMPS[i].ax == 248 && RAMPS[i].az == 144) {
+    bool crossing = RAMPS[i].ax == 248 && RAMPS[i].az == 144;
+    if (crossing) {
       float edge = fbm(x/6,z/7,586,3)-.5f;
       w = cw_clampf(w+1.3f*edge*w*(1-w),0,1);
     }
-    h = h + (rh - h) * w;
+    h += (rh-h)*w;
+    if (crossing) {
+      /* Gravel gives way to patches of silt under the water. */
+      float depth = smooth01(-.30f, .18f, MARSH_WATER-h);
+      float silt = fbm(x/3, z/4, 732, 3);
+      float verge = fabsf(x-248-(z-144)*22/94+.64f*cw_sin(z*.52f));
+      w *= (1-.52f*smooth01(.4f, 2.9f, verge))*(1-depth*(.3f+.7f*smooth01(.23f, .72f, silt)));
+    }
     /* Let the worn strip wander inside the level road bed. */
     if (rg == RG_MEADOW && RAMPS[i].ax == 160 && RAMPS[i].bx == 160 && z >= 211 && z <= 300 && RAMPS[i].az >= 252) {
       float bend = 1.6f * (vnoise(0, z / 9, 419) - 0.5f);
@@ -1593,6 +1602,8 @@ static void build_marsh(void) {
     prop(R, "reeds", x, z, (float)i, 1.0f, 0, 0.05f, false);
   }
   water_lilies();
+  mbuf *quay = &MB[R][MT_MARBLE];
+  int masonry = quay->nv;
   tide_temple();
   lotus_court();
   for (int k = 0; k < 10; k++) {
@@ -1602,6 +1613,14 @@ static void build_marsh(void) {
   wall(R, MT_MARBLE, 257, 262, 257, 290, 1.2f, 0.8f);
   wall(R, MT_MARBLE, 295, 262, 295, 290, 1.2f, 0.8f);
   wall(R, MT_MARBLE, 257, 292, 295, 292, 2.4f, 0.8f);
+  /* Water-darkened stone along the quay. Keep the upper moon
+   * pale against the bronze ribs and leave the lilies untouched. */
+  for (int j = masonry; j < quay->nv; j++) {
+    float patina = .23f + .35f*smooth01(9, 21, quay->p[3*j+1]);
+    quay->c[3*j] *= .66f*patina;
+    quay->c[3*j+1] *= .91f*patina;
+    quay->c[3*j+2] *= patina;
+  }
   pickup(R, 300, 188, IT_CHARM, 6);
   /* the shortcut: a door in a wall across the passage west, its lever on the marsh side */
   for (int sd = -1; sd <= 1; sd += 2) box_add(R, MT_STONE, 224, ground_min(224, 219 + (float)sd * 3.0f, 0.7f, 0.7f, 0) + 2.5f, 219 + (float)sd * 3.0f, 0.7f, 3.2f, 0.7f, 0.19f, true);
@@ -2752,6 +2771,11 @@ static void wb_setup(cw_tree *tree) {
   W_tree = tree;
   W_root = cw_tree_root(tree);
   W_haze = cw_node_get(W_root, "World/Haze");
+  /* The WebGPU fog jitter produces a bright horizontal band once
+   * per 16 samples over the court. Sample the centres of the fog
+   * cells on that backend. Keep the volume, shadows and scene TAA. */
+  if (cw_gpu_backend() == CW_GPU_WEBGPU)
+    cw_node_set(W_haze, "volumetric_temporal", cw_val_float(0));
   W_env = cw_node_get(W_root, "World/Env"), W_sun = cw_node_get(W_root, "World/Sun"), W_sky = cw_node_get(W_root, "World/Sky");
   W_post = cw_node_get(W_root, "World/Post");
   { CW_PROFILE_SCOPE("world.terrain_of"); W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain")); }
@@ -3226,6 +3250,13 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.39f*high;
   t.sun_e *= 1-.33f*high;
   t.hemi *= 1-.19f*high;
+  /* Ease down out of the willow shade into the open, reflective court. */
+  float court = smooth01(228, 260, z);
+  /* Mist over the pool separates the arcade from the cliff beyond
+   * it, especially when the camera pans through the white pillars. */
+  t.density += .005f*court*w[RG_MARSH]/sum;
+  float crossing = smooth01(166, 196, z)*(1-court);
+  t.expo *= 1+(.16f*crossing-.28f*court)*w[RG_MARSH]/sum;
   float *cf = (float *)&CUR;
   float e = CUR_SET ? 1 - cw_exp(-dt * 1.5f) : 1;
   CUR_SET = true;
@@ -3250,7 +3281,7 @@ void world_colour(float x, float y, float z, float dt) {
    * Follow the same feathered region weights as the light. */
   static float grade;
   float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
-                       .33f*w[RG_MARSH]+.1f*w[RG_KEEP])/sum;
+                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
@@ -4362,7 +4393,17 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       if (!clear || land_slope(x, z) > 0.6f) continue;
       if (rg == RG_MARSH) { /* reeds in a band from the shallows to just over the water line; the rest only on the dry humps */
         float h = land(x, z, NULL, NULL), w = h - MARSH_WATER;
-        if (dp > -0.4f && w > -0.83f && w < 0.57f) reeds[j * (R + 1) + 1 + i] = (uint8_t)(cw_clampf(0.45f + 0.55f * fbm(x / 9, z / 9, 1411, 3), 0, 1) * 255);
+        if (dp > -0.4f && w > -0.83f && w < 0.57f) {
+          /* Leave pools between beds, tapering into deeper water. */
+          float bed = fbm((x-.38f*z)/4.6f, z/6.3f, 1411, 3);
+          float fringe = smooth01(-.83f, -.36f, w) * (1-smooth01(.19f, .57f, w));
+          /* The crossing runs from (256,175) to (268,225). Don't
+           * let either water's edge trace a ruler-straight line. */
+          float offset = x - 256 - .24f*(z-175);
+          float margin = 1.5f + 4.4f*vnoise(x/8, z/3.8f, 532);
+          float bank = smooth01(margin-1, margin+.7f, fabsf(offset));
+          reeds[j * (R + 1) + 1 + i] = (uint8_t)(255 * fringe * smooth01(.44f, .68f, bed) * bank);
+        }
         if (w < 0.12f) continue;
       }
       if (rg == RG_MEADOW) dp += 1.35f + 0.85f * fbm(x / 5, z / 5, 1407, 2);
