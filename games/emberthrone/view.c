@@ -37,6 +37,7 @@ typedef struct rig {
   bool made;
   int kind, region; /* region: the foe's colours (tint_outfit) */
   cw_node root, model, anim, tree, feet, light, flask, trail, shield, look[3], cape, swing[3];
+  float court_pose;
   bool hair_on;      /* its springs (hair, beard: view.c SWING) running (near the camera) */
   int role;
   t3_object *inst;
@@ -205,7 +206,7 @@ static void rim(t3_object *o, int kind) {
       /* Broad plate catches the entire sky. Keep separation between the
        * embossed border and the crown even at noon, once per shared material. */
       if (mat->name && !strcmp(mat->name, "metal_metal")) {
-        mat->color = kind == K_EMBER ? (t3_color){ .22f, .16f, .12f } : (t3_color){ .44f, .47f, .52f };
+        mat->color = kind == K_EMBER ? (t3_color){ .36f, .258f, .18f } : (t3_color){ .44f, .47f, .52f };
         mat->metalness = .68f;
         mat->roughness = 1.23f;
       }
@@ -276,7 +277,7 @@ static t3_object *weapon_obj(const char *name) {
  * Matte wool: no sheen to speak of. Sizes in the figure's own metres (the kind's scale applied). */
 static const struct { bool on; float w, h, back; t3_color c; } CAPE[K_KINDS] = {
   /* (the heroes wear none: the lock-on camera sits at their shoulder, where a cape would fill the view) */
-  [K_EMBER] = { true, 0.47f, 0.91f, 0.19f, { 0.155f, 0.009f, 0.015f } },
+  [K_EMBER] = { true, 0.35f, 0.81f, 0.225f, { 0.155f, 0.009f, 0.015f } },
 };
 static void cape_free(rig *r) {
   if (r->cape.id && cw_node_valid(r->cape)) cw_node_free(r->cape);
@@ -291,7 +292,7 @@ static void cape_make(rig *r) {
   float g = GEN_SCALE[kind], w = CAPE[spec].w * g;
   r->cape = cw_node_new("Cloth3D", "Cape");
   cw_node_add_child(r->root, r->cape);
-  cw_node3d_set_position(r->cape, (t3_vec3){ -w / 2, r->cape_at.y * g, (r->cape_at.z - CAPE[spec].back) * g });
+  cw_node3d_set_position(r->cape, (t3_vec3){ -w / 2, (r->cape_at.y - .18f) * g, (r->cape_at.z - CAPE[spec].back) * g });
   cw_node_set(r->cape, "width", cw_val_float(w));
   cw_node_set(r->cape, "height", cw_val_float(CAPE[spec].h * g));
   cw_node_set(r->cape, "columns", cw_val_int(8));
@@ -1068,6 +1069,13 @@ static void tree_make(rig *r, int kind) {
     cw_blend_id shot = ACT_CLIP[kind][k] = cw_animtree_clip(t, ACTS[k]); /* its rate set as it fires (act_play) */
     base = ACT_NODE[kind][k] = cw_animtree_oneshot(t, base, shot, ACTS[k], in, out);
   }
+  /* Leave the head, chest and free hand expressive while the king
+   * speaks. Keep his right arm at rest clear of the lens. */
+  if (kind == K_EMBER) {
+    static const char *const ARM[] = { "ShoulderR+" };
+    base = cw_animtree_layer(t, base, cw_animtree_clip(t, "idle"), "court_pose");
+    cw_animtree_set_filter(t, base, ARM, 1);
+  }
   cw_animtree_set_root(t, base);
   cw_animtree_set_param(t, "rate", 1);
   r->act = -1, r->armed = -1;
@@ -1799,6 +1807,11 @@ void view_fixed(void) {
       float gw = r->armed * (facing ? 1 : cw_clampf((r->gv[1] - r->bs) / fmaxf(0.5f, r->gv[1] - r->gv[0]), 0, 1));
       r->guard += (gw - r->guard) * 0.1f;
       cw_animtree_set_param(t, "guard", r->guard);
+      if (a->kind == K_EMBER) {
+        float target = tale_king_portrait() ? 1 : 0;
+        r->court_pose += cw_clampf(target - r->court_pose, -.08f, .08f);
+        cw_animtree_set_param(t, "court_pose", r->court_pose);
+      }
       cw_animtree_set_param(t, "resting", resting ? 1 : 0);
       cw_animtree_set_param(t, "lying", lying ? 1 : 0);
       /* the leans: into a turn by its sideways pull (speed x turn rate), forward into a start and back into a stop */

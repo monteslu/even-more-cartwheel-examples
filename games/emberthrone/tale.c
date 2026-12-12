@@ -47,6 +47,8 @@ static struct {
   cw_story *st;
   cw_speech *sp;
   cw_director *dir;
+  cw_node court_fill;
+  bool court_portrait;
   int cast[C_N];               /* the script's index of each */
   npc npc[MAXNPC];
   int nnpc, guide;             /* the guide's npc index */
@@ -216,6 +218,7 @@ static void on_shot(const cw_story_shot *s, void *u) {
   const char *scene = cw_story_scene(T.st);
   if (scene && !strcmp(scene, "king_intro") && s->type == CW_SHOT_HERO) {
     cw_story_shot reaction = *s;
+    T.portrait = C_WANDERER;
     reaction.type = CW_SHOT_REACT;
     reaction.dist = 1.1f;
     cw_director_cut_story(T.dir, &reaction, map_subject);
@@ -310,6 +313,12 @@ void tale_build(cw_node root) {
   if (T.built) return;
   T.built = true;
   npcs_build(root);
+  T.court_fill = cw_node_new("OmniLight3D", "CourtBounce");
+  cw_node_add_child(root, T.court_fill);
+  cw_node_set(T.court_fill, "color", cw_val_color(.51f, .73f, 1, 1));
+  cw_node_set(T.court_fill, "range", cw_val_float(3.6f));
+  cw_node_set(T.court_fill, "energy", cw_val_float(3.6f));
+  cw_node_set(T.court_fill, "visible", cw_val_bool(false));
 }
 void tale_settings(cw_shell_setting rows[2]) { cw_speech_settings(rows); }
 
@@ -334,6 +343,7 @@ void tale_save(void) {
   if (n > sizeof S.sv.story) cw_error("tale: the story's save needs %zu bytes (save_data.story holds %zu)", n, sizeof S.sv.story);
 }
 
+bool tale_king_portrait(void) { return T.court_portrait && T.portrait == C_KING; }
 bool tale_blocking(void) { return T.st && (cw_story_active(T.st) || T.finisher_t > 0 || PENDING[0]); }
 
 /* the rules' events of this tick: scenes, barks, shots */
@@ -541,6 +551,7 @@ void tale_tick(float dt) {
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
   /* Leave room for the hem of the Guide's mantle during the push. */
   if (T.cam_on && T.portrait == C_GUIDE && cw_story_active(T.st)) T.cam.look.y -= .062f;
+  bool fill = false;
   /* Stay on the open shoulder during the push, clear of the king's
    * cloak and on the side of the Tidecaller's uncovered eye. */
   if (T.cam_on && (T.portrait == C_KING || T.portrait == C_TIDE) && cw_story_active(T.st)) {
@@ -549,12 +560,41 @@ void tale_tick(float dt) {
     if (ai >= 0 && view_subject(ai, b, &yaw)) {
       float dx = T.cam.pos.x - b[0].x, dz = T.cam.pos.z - b[0].z;
       bool tide = T.portrait == C_TIDE;
-      float angle = yaw + (tide ? .54f : -.38f);
-      float d = (tide ? 1.92f : 2.95f) + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
-      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(angle), b[0].y - (tide ? .08f : .22f), b[0].z + d*cw_cos(angle) };
-      T.cam.look = (t3_vec3){ b[0].x, b[0].y - (tide ? .04f : .15f), b[0].z };
+      float angle = yaw + (tide ? .54f : -.42f);
+      float d = (tide ? 1.92f : 2.23f) + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
+      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(angle), b[0].y - (tide ? .08f : .16f), b[0].z + d*cw_cos(angle) };
+      T.cam.look = (t3_vec3){ b[0].x, b[0].y - (tide ? .04f : .085f), b[0].z };
       T.cam.fov = 30;
+      /* Cool reflected light from the open side of the court, below
+       * the crown and opposite the setting sun. */
+      if (!tide && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+        fill = true;
+        cw_node3d_set_position(T.court_fill, (t3_vec3){
+          b[0].x + 1.5f*cw_sin(yaw-.78f), b[0].y + .38f, b[0].z + 1.5f*cw_cos(yaw-.78f) });
+      }
     }
+  }
+  /* Keep the same soft sky reflection across the cut. Offset the light
+   * to camera right on the reverse and bring the eyes above centre. */
+  if (T.cam_on && T.portrait == C_WANDERER && cw_story_active(T.st) &&
+      cw_director_solved_type(T.dir) == CW_SHOT_REACT) {
+    /* Swing past the banner tangent while preserving the solved shot
+     * when a nearby wall would block the new angle. */
+    float x = T.cam.pos.x - T.cam.look.x, z = T.cam.pos.z - T.cam.look.z;
+    float yaw = cw_atan2(x, z), radius = sqrtf(x*x + z*z), hit;
+    t3_vec3 side = { T.cam.look.x + radius*cw_sin(yaw+.36f), T.cam.pos.y, T.cam.look.z + radius*cw_cos(yaw+.36f) };
+    if (!world_ray(T.cam.look, side, &hit, NULL)) {
+      T.cam.pos = side;
+      yaw += .36f;
+    }
+    fill = true;
+    cw_node3d_set_position(T.court_fill, (t3_vec3){
+      T.cam.look.x + 1.7f*cw_sin(yaw+.72f), T.cam.look.y + .68f, T.cam.look.z + 1.7f*cw_cos(yaw+.72f) });
+    T.cam.look.y -= .044f;
+  }
+  if (fill != T.court_portrait) {
+    T.court_portrait = fill;
+    cw_node_set(T.court_fill, "visible", cw_val_bool(fill));
   }
   { /* the log names each frame a measure counts (what to look at when a gate fails) */
     static float last[4];
@@ -569,7 +609,7 @@ bool tale_camera(cw_dir_camera *cam, float *focus) {
   if (!T.cam_on) return false;
   *cam = T.cam;
   /* Use the solved shot after collision and shoulder adjustments. */
-  if (cw_story_active(T.st) && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+  if (cw_story_active(T.st) && (cw_director_solved_type(T.dir) == CW_SHOT_PUSH || T.court_portrait)) {
     float x = cam->pos.x - cam->look.x, y = cam->pos.y - cam->look.y, z = cam->pos.z - cam->look.z;
     *focus = sqrtf(x*x + y*y + z*z);
   }

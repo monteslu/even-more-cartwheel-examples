@@ -36,3 +36,26 @@ for (const [quality, skip] of [[3, false], [3, true], [2, false]]) {
     console.log(gpu, quality, skip ? 'skip' : 'cut', 'passed')
   } finally { await h.close() }
 }
+
+// The king's reverse shot stays focused until control returns to the player.
+const court = await openCart('emberthrone_auto', {
+  gpu, seed: 1, tag: 'court', load: { firstCommand: 'env ADV_STORY=1 ADV_QUALITY=3 ADV_GOD=1 -- test_run' }
+})
+try {
+  assert.equal(court.gpu, gpu)
+  await court.command('from 183')
+  await court.step(300)
+  assert.equal((await court.command('tale scene king_intro')).scene, 1)
+  for (const [stage, frames, expected] of [
+    ['king', 140, true], ['wanderer', 160, true], ['fight', 280, false]
+  ]) {
+    await court.step(frames)
+    const pass = (await court.command('pipeline')).passes.find(p => p.name === 'dof')
+    assert.equal(pass?.ran, expected, stage)
+    const ticks = await court.read('tale.scene_ticks')
+    await court.step(2)
+    assert.equal(await court.read('tale.scene_ticks'), ticks + (expected ? 2 : 0), stage)
+  }
+  assert.equal(await court.read('tale.mouth_ok'), 1)
+  console.log(gpu, 'court passed')
+} finally { await court.close() }

@@ -11,6 +11,7 @@ void tale_figures_update(void);  /* the shown people's world matrices brought up
 void tale_build(cw_node root);             /* once the world is built: the guide and the keepers */
 void tale_start(bool fresh);               /* a journey starts (fresh) or is loaded from S.sv */
 void tale_save(void);                      /* the story's state into S.sv.story */
+bool tale_king_portrait(void);
 bool tale_blocking(void);                  /* a scene (or the finisher's shots) holds the rules */
 void tale_events(void);                    /* after each rule tick: the tick's events */
 void tale_tick(float dt);                  /* every tick after view_fixed: the story, faces, the camera */
