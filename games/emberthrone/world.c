@@ -4824,6 +4824,15 @@ static void build_flora(void) {
           m->color = part ? (t3_color){ .61f,.765f,.70f } : (t3_color){ .72f,.59f,.46f };
         t3_release(im->mesh.materials[0]);
         im->mesh.materials[0] = m;
+      } else if (b->rg == RG_KEEP && (b->sp == SP_OAK || b->sp == SP_FIR)) {
+        /* Copper crowns catch the key above the shaded evergreen bank.
+         * Give the bark the same value at every distance. */
+        t3_material *m = t3_material_clone(src->materials[0]);
+        m->color = !part ? (t3_color){ .34f,.255f,.19f } :
+          b->sp == SP_OAK ? (t3_color){ 1.62f,.218f,.052f } :
+          (t3_color){ .56f,.82f,.91f };
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = m;
       } else if (b->rg == RG_MEADOW) {
         /* Keep the shaded orchard copper and open up to gold by the stair.
          * Sample the tile once so crown detail changes never shift hue. */
@@ -5711,7 +5720,8 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       int rg = -1;
       land(x, z, NULL, &rg);
       float verge = cutting_edge(x,z);
-      if (verge >= 8 && (rg < 0 || !FOLIAGE_IN[rg])) continue;
+      bool climb = rg==RG_KEEP && x>78 && x<101 && z>211 && z<236;
+      if (!climb && verge >= 8 && (rg < 0 || !FOLIAGE_IN[rg])) continue;
       if (rg == RG_CANYON && x>198 && x<218 && z>96 && z<111) continue;
       /* the nearest path or stair edge (negative inside it) */
       float dp = 1e9f;
@@ -5761,6 +5771,13 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       if (rg == RG_MEADOW && e > 0) {
         float patch = fbm(x/4.8f,z/3.6f,2317,3);
         e *= .025f+.975f*smooth01(.45f,.66f,patch);
+      }
+      if (climb) {
+        float bank = fabsf((97-x)*.727f-(232-z)*.687f);
+        float clump = fbm(x/4.f,z/5.f,3210,3);
+        float cover = smooth01(2.7f,4.4f,bank)*(1-smooth01(6,9,bank));
+        e = cover*smooth01(.43f,.69f,clump);
+        f = cover*smooth01(.23f,.58f,clump);
       }
       edge[j * (R + 1) + 1 + i] = (uint8_t)(e * 255), field[j * (R + 1) + 1 + i] = (uint8_t)(f * 255);
     }
