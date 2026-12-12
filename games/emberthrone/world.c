@@ -5077,19 +5077,40 @@ static void attach_flora(void) {
  * CLIFF_NEAR (each rock seated for the terrain levels that draw the land out to its class's distance) */
 #define CLIFF_NEAR 120.0f
 #define CLIFF_FAR 300.0f
-typedef struct cbatch { int kind, rg, first, n, far; float cx, cz, r; cw_node node; bool shown; } cbatch;
+typedef struct cbatch {
+  int kind, rg, first, n, far;
+  float cx, cz, r;
+  cw_node node;
+  bool shown;
+  t3_mesh *mesh;
+  t3_geometry **level; /* borrowed from the cached cliffs glTF */
+} cbatch;
 #define MAXCB 2048
 static cbatch CB[MAXCB];
 static int ncb;
 struct cw_terrain *world_terrain(void) { return W_terrain; }
-void world_flora_lod(float x, float z) {
+static void tile_geometry(t3_mesh *m, t3_geometry *g) {
+  if (m->geometry == g) return;
+  t3_retain(g);
+  t3_release(m->geometry);
+  m->geometry = g;
+}
+void world_flora_lod(float x, float y, float z) {
   static int off = -1;
   if (off < 0) off = getenv("ADV_PROBE_NOTREES") != NULL;
-  if (off) return;
+  bool full = cw_test_env("ADV_PROBE_FULLCLIFFS") != NULL;
+  /* A high camera looks across the valley at exposed ridges. Keep their
+   * silhouettes longer as the player climbs above the forest canopy. */
+  float reach = lerpf(45, 145, smooth01(25, 42, y));
   for (int c = 0; c < ncb; c++) {
-    bool on = sqrtf(dist2(x, z, CB[c].cx, CB[c].cz)) - CB[c].r < (CB[c].far ? CLIFF_FAR : CLIFF_NEAR);
-    if (on != CB[c].shown) cw_node_set(CB[c].node, "visible", cw_val_bool(on)), CB[c].shown = on;
+    cbatch *b = &CB[c];
+    float d = sqrtf(dist2(x, z, b->cx, b->cz)) - b->r;
+    bool on = d < (b->far ? CLIFF_FAR : CLIFF_NEAR);
+    /* The closest edge of the tile protects nearby ledges and their shadows. */
+    if (on && b->mesh) tile_geometry(b->mesh, b->level[full || d < reach ? 0 : d < 2*reach ? 1 : 2]);
+    if (on != b->shown) cw_node_set(b->node, "visible", cw_val_bool(on)), b->shown = on;
   }
+  if (off) return;
   for (int f = 0; f < nfb; f++) {
     fbatch *b = &FB[f];
     float d = sqrtf(dist2(x, z, b->cx, b->cz)) - b->r;
@@ -5099,12 +5120,7 @@ void world_flora_lod(float x, float z) {
     cw_node_set(b->node, "visible", cw_val_bool(lod < 3));
     if (b->trunk && b->trunk->mesh.shadow_geometry && lod < 3) {
       t3_mesh *m = &b->trunk->mesh;
-      t3_geometry *g = lod ? m->shadow_geometry : b->bark;
-      if (m->geometry != g) {
-        t3_retain(g);
-        t3_release(m->geometry);
-        m->geometry = g;
-      }
+      tile_geometry(m, lod ? m->shadow_geometry : b->bark);
     }
     if (b->crown_n.id) cw_node_set(b->crown_n, "visible", cw_val_bool(lod == 0));
     if (b->mid_n.id) cw_node_set(b->mid_n, "visible", cw_val_bool(lod == 1));
@@ -5528,6 +5544,10 @@ static bool build_cliffs_batch(void) {
   for (int i = 0; i < ncl; i++) sorted[CL[i].original] = i;
   for (int i = 0; i < nlg; i++) LG[i].rock = sorted[LG[i].rock];
   qsort(LG, (size_t)nlg, sizeof(ledge), ledge_key);
+  /* Each tile of a given rock shares all three index buffers. Query a temporary
+   * instance once per piece. The prop cache keeps its geometries alive. */
+  static t3_geometry *levels[NPIECE][3];
+  memset(levels, 0, sizeof levels);
   ncb = 0;
   for (int pass = 0; pass < 2; pass++) {
     int n = pass ? nlg : ncl;
@@ -5536,7 +5556,7 @@ static bool build_cliffs_batch(void) {
       while (j < n && (pass ? ledge_key(&LG[i], &LG[j]) : cliff_key(&CL[i], &CL[j])) == 0) j++;
       if (ncb >= MAXCB) break;
       cbatch *c = &CB[ncb];
-      *c = (cbatch){ pass ? LP_COUNT * 0 + 100 + LG[i].kind : CL[i].piece, pass ? LG[i].rg : CL[i].rg, i, j - i, pass ? 0 : CL[i].far, 0, 0, 0, { 0 }, true };
+      *c = (cbatch){ pass ? LP_COUNT * 0 + 100 + LG[i].kind : CL[i].piece, pass ? LG[i].rg : CL[i].rg, i, j - i, pass ? 0 : CL[i].far, .shown = true };
       for (int k = i; k < j; k++) c->cx += pass ? LG[k].x : CL[k].x, c->cz += pass ? LG[k].z : CL[k].z;
       c->cx /= (float)c->n, c->cz /= (float)c->n;
       for (int k = i; k < j; k++) c->r = fmaxf(c->r, sqrtf(dist2(pass ? LG[k].x : CL[k].x, pass ? LG[k].z : CL[k].z, c->cx, c->cz)) + (pass ? 2 : fmaxf(CL[k].sx, CL[k].sz)));
@@ -5545,6 +5565,17 @@ static bool build_cliffs_batch(void) {
       t3_mesh *src = first_mesh(pass || !o ? o : t3_object_get_by_name(o, FILE_OF[CL[i].piece]));
       if (!src) { if (o) t3_release(o); i = j; continue; }
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], c->n);
+      if (!pass) {
+        c->mesh = &im->mesh;
+        c->level = levels[c->kind];
+        if (!c->level[0]) {
+          c->level[0] = src->geometry;
+          for (int l = 1; l < 3; l++) {
+            cw_gltf_instance_set_lod(o, l);
+            c->level[l] = src->geometry;
+          }
+        }
+      }
       im->mesh.base.cast_shadow = !pass, im->mesh.base.receive_shadow = true;
       for (int k = 0; k < c->n; k++) {
         t3_mat4 m;

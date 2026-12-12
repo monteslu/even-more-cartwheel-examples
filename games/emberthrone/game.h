@@ -90,7 +90,7 @@ int world_ground_check(float *worst);
 int world_tree_check(float *worst);
 void world_still(bool on); /* the regions' world matrices kept by the game (on) or by the engine's update */
 void world_wind(float t);
-void world_flora_lod(float x, float z);
+void world_flora_lod(float x, float y, float z);
 struct cw_terrain *world_terrain(void);
 void world_sky(t3_vec3 cam, float t);
 int world_box_count(void);
