@@ -430,6 +430,15 @@ static void camera_step(const input *in) {
     }
   }
   S.cam_pos = cp3, S.cam_target = look;
+  /* In the open canyon a lock can frame two actors ten metres apart.
+   * The lens pulls back gradually. Slide the aim toward the midpoint
+   * as that room becomes available, keeping the hero in the shot. */
+  if (np == 1 && S.region == RG_CANYON && S.cam_lock > 0) {
+    float fit = cw_smoothstep(CAM_DIST, fmaxf(want,CAM_DIST+1), S.cam_dist);
+    S.cam_target.x = lerpf(hx,look.x,fit);
+    S.cam_target.y = lerpf(hy,look.y,fit);
+    S.cam_target.z = lerpf(hz,look.z,fit);
+  }
   if (road > 0 && S.cam_lock > 0) {
     float close = road*S.cam_lock*cw_clampf(1-S.cam_dist/want,0,1);
     S.cam_target.x = lerpf(look.x,hx,.36f*close);

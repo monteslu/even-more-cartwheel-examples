@@ -94,7 +94,7 @@ static const zone ZONES[] = {
   { 0, 160, 252, 72, 62, 12, 26, 2.2f, RG_MEADOW, 0 },     /* the meadow bowl (rolling: its paths are laid flat by their ramps) */
   { 1, 160, 132, 44, 46, 20, 7, 0.5f, RG_CANYON, 3 },      /* the canyon floor */
   { 0, 160, 70, 19, 19, 27, 4, 0.0f, RG_CANYON, 6 },       /* the Thornwarden's ring */
-  { 1, 207, 104, 12, 11, 26, 3, 0.2f, RG_CANYON, 3 },      /* the terrace with the chest */
+  { 1, 207, 104, 12, 11, 26, 12, 0.2f, RG_CANYON, 3 },      /* spread the 6 m rise around the chest over 12 m for dodges */
   { 1, 121, 112, 6, 8, 25, 3, 0.0f, RG_CANYON, 3 },        /* the west ledge (a heart) */
   { 0, 268, 212, 46, 88, 7.4f, 18, 1.5f, RG_MARSH, 5 },    /* the marsh basin */
   { 0, 249, 142, 6, 6, 9.2f, 4, 0.0f, RG_MARSH, 0 },       /* the marsh shrine's knoll */
@@ -117,7 +117,7 @@ typedef struct ramp { float ax, az, ah, bx, bz, bh, hw, edge; int paint; } ramp;
 static const ramp RAMPS[] = {
   { 160, 211, 12.2f, 160, 178, 19.65f, 3.2f, 3, 2 },       /* meadow to canyon (stairs) */
   { 160, 103, 19.65f, 160, 86, 26.65f, 3.2f, 3, 2 },       /* canyon to the ring (stairs) */
-  { 180, 126, 20, 199, 108, 26, 3.2f, 3, 3 },              /* canyon to the terrace */
+  { 180, 126, 20, 199, 108, 26, 3.2f, 4.5f, 3 },              /* canyon to the terrace */
   { 133, 142, 19.65f, 124, 121, 24.65f, 2.2f, 2, 3 },      /* canyon to the west ledge (stairs) */
   { 198, 136, 20, 244, 141, 9.2f, 3.2f, 4, 2 },            /* canyon to the marsh (the passage) */
   { 272, 246, 7.6f, 274, 259, 11, 3.5f, 3, 2 },            /* marsh to the temple court */
@@ -1349,8 +1349,11 @@ static void paint_land(void) {
         else if (s > 0) over = 2, blend = (int)(s * 220);
         else {
           float m = fbm(fx / 14, fz / 14, 719, 3);
-          if (m < 0.4f) base = 2, over = 2, blend = 0;
-          else if (m < 0.49f) over = 2, blend = (int)(cw_clampf((0.49f - m) / 0.09f, 0, 1) * 220);
+          /* Break the broad dark patches with fingers of sandy grass. */
+          float bank = smooth01(5,12,fabsf(fx-162));
+          m += bank*(.08f+.26f*(fbm(fx/4,fz/4,720,2)-.34f));
+          if (m < .4f) base = 2, over = 2, blend = 0;
+          else if (m < .49f) over = 2, blend = (int)(cw_clampf((.49f-m)/.09f,0,1)*220);
         }
       }
       else if (base == 5 && rgn[i] == RG_WOOD) { base = 0, over = 0; n = 1 - n; PATCH(0.58f, 0.64f, 5); } /* the wood: grass, moss in the hollows */
@@ -1640,8 +1643,13 @@ static void build_canyon(void) {
   /* sandstone outcrops and columns of rock */
   static const float SPIRES[][4] = { { 132, 160, 0.3f, 1.3f }, { 188, 160, 1.1f, 1.5f }, { 140, 104, 2.2f, 1.2f }, { 184, 98, 0.8f, 1.4f }, { 125, 128, 1.7f, 1.1f }, { 196, 150, 2.9f, 1.2f } };
   for (int i = 0; i < 6; i++) prop_solid(R, "rock_tall", SPIRES[i][0], SPIRES[i][1], SPIRES[i][2], SPIRES[i][3], 0.8f, 0.4f, 0.9f * SPIRES[i][3], 3.4f * SPIRES[i][3]);
-  static const float GOLD[][2] = { { 145, 145 }, { 176, 168 }, { 168, 118 }, { 136, 120 }, { 205, 98 } };
-  for (int i = 0; i < 5; i++) flora_fixed(R, SP_ASPEN, GOLD[i][0], GOLD[i][1], 1.1f);
+  /* Low spreading crowns break the straight line where the rock meets
+   * the grass. Keep the stair clear between the two largest trees. */
+  static const float GOLD[][3] = {
+    {143,144,1.19f}, {176,168,1.04f}, {182,113,.93f}, {149,115,1.19f}, {205,98,.9f}
+  };
+  for (int i = 0; i < (int)CW_ARRAY_LEN(GOLD); i++)
+    flora_fixed(R, SP_OAK, GOLD[i][0], GOLD[i][1], GOLD[i][2]);
   /* stairs: up to the ring (with buttresses), up to the west ledge */
   stairs(R, MT_FLAG, 160, 103, 19.65f, 160, 86, 27.0f, 6.0f, true);
   stairs(R, MT_STONE, 133, 142, 19.8f, 124, 121, 25.0f, 3.6f, false);
@@ -3100,6 +3108,9 @@ static void stones_rows(int j0, int j1, int worker, void *ctx) {
       int rg = -1;
       land(cx, cz, NULL, &rg);
       uint8_t v = step > 0.85f ? 0 : 255; /* a rise of 0.85 m in 1.2 m (35 degrees) within 3 m */
+      /* Leave the walk from the terrace ramp to the chest clear on
+       * both stone layers, including the return along the lower lip. */
+      if (dist2(cx,cz,202,105) < 11*11) v = 0;
       raw[j * (R + 1) + 1 + i] = v, kept += v != 0;
       canyon[j * (R + 1) + 1 + i] = rg == RG_CANYON ? v : 0, kept_canyon += rg == RG_CANYON && v;
     }
@@ -3673,7 +3684,14 @@ void world_colour(float x, float y, float z, float dt) {
   float pass = w[RG_CANYON]/sum*smooth01(98,110,z)*(1-smooth01(128,shade_end,z));
   t.amb_e *= 1+.44f*pass;
   t.hemi *= 1+.31f*pass;
-  t.expo *= 1+.14f*ring-.245f*east+.075f*w[RG_CANYON]/sum*(1-smooth01(114,130,z))+.126f*pass;
+  t.expo *= 1+.14f*ring-.245f*east+.075f*w[RG_CANYON]/sum*(1-smooth01(114,130,z))+.055f*pass;
+  /* Warm light scattered from the sandstone under the canopy. */
+  float wood = w[RG_CANYON]/sum*smooth01(98,113,z)*(1-smooth01(149,172,z));
+  t.amb_e *= 1+.255f*wood;
+  t.hemi *= 1+.32f*wood;
+  float landing = w[RG_CANYON]/sum*smooth01(86,96,z)*(1-smooth01(108,123,z));
+  t.expo *= 1+.065f*wood+.096f*landing;
+  t.sun_e *= 1-.18f*wood*smooth01(120,136,z);
   /* Give the guide and the trees behind her some headroom in the morning light. */
   float grove = smooth01(249,275,z)*w[RG_MEADOW]/sum;
   t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.355f*grove;
@@ -3841,6 +3859,16 @@ static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float
 static void place_trees(void) {
   ntree = 0;
   for (int i = 0; i < nfixed; i++) add_tree(FIXED[i].rg, FIXED[i].sp, FIXED[i].x, FIXED[i].z, FIXED[i].s, hash01(i, 1, 770) * CW_TAU, hash01(i, 2, 770) * CW_TAU);
+  /* Keep the original fixed-tree indices stable for the other forests. */
+  static const float canyon[][3] = {
+    {139,141,.72f}, {141,151,1.07f}, {148,135,.68f},
+    {144,120,.85f}, {150,110,.63f}, {151,121,.54f},
+    {175,158,.96f}, {179,153,.69f}, {188,143,1.16f},
+    {186,140,.59f}, {200,127,1.12f}, {193,124,.86f}
+  };
+  for (int i=0; i<(int)CW_ARRAY_LEN(canyon); i++)
+    add_tree(RG_CANYON,SP_OAK,canyon[i][0],canyon[i][1],canyon[i][2],
+             hash01(i,1,793)*CW_TAU,hash01(i,2,793)*CW_TAU);
   for (int rg = 0; rg < RG_COUNT; rg++) {
     const grove *g = &GROVE[rg];
     if (g->chance <= 0) continue;
@@ -3855,6 +3883,9 @@ static void place_trees(void) {
         if (zr != rg || !((g->paints >> paint) & 1) || blend > 40) continue;
         float h0 = world_height(x, z), dx = world_height(x + 1.5f, z) - world_height(x - 1.5f, z), dz = world_height(x, z + 1.5f) - world_height(x, z - 1.5f);
         if (sqrtf(dx * dx + dz * dz) / 3 > 0.45f) continue;
+        /* The lower court has its own groves. Keep stray trunks out
+         * of the clearing and the view between the two fire bowls. */
+        if (rg == RG_CANYON && dist2(x,z,161,135)<31*31) continue;
         /* Keep the shrine approach and the duel on the return under open sky. */
         if (rg == RG_WOOD && dist2(x, z, 433, 316) < 7 * 7) continue;
         if (rg == RG_WOOD && dist2(x, z, 482, 346) < 11 * 11) continue;
@@ -3896,6 +3927,17 @@ static void crown_matrix(const tree *t, float sway_x, float sway_z, t3_mat4 *m) 
   float piv[3] = { 0, SP_PIVOT[t->sp] * t->s, 0 }, rp[3];
   qrot(qs, piv, rp);
   t3_vec3 pos = { t->x + piv[0] - rp[0], t->y + piv[1] - rp[1], t->z + piv[2] - rp[2] };
+  if (t->rg == RG_CANYON && t->sp == SP_OAK) {
+    /* The prevailing wind sets the whole tree at a slight angle.
+     * Rotate the swaying crown and the trunk about the same root. */
+    float a = .012f+.052f*t->phase/CW_TAU;
+    float lean[4] = { 0,0,a,sqrtf(1-a*a) }, turned[4];
+    qmul(lean,q,turned);
+    memcpy(q,turned,sizeof q);
+    float x = pos.x-t->x, y = pos.y-t->y;
+    pos.x -= 2*a*(a*x+lean[3]*y);
+    pos.y += 2*a*(lean[3]*x-a*y);
+  }
   t3_mat4_compose(m, pos, (t3_quat){ q[0], q[1], q[2], q[3] }, (t3_vec3){ t->s, t->s, t->s });
 }
 /* ── the open ground broken up: big rock outcrops (Poly Haven scans, tools/make-scans.sh) out toward a region's rim and
@@ -3994,7 +4036,17 @@ static void build_flora(void) {
       if (!src) continue;
       if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], b->n);
-      if (part && b->rg == RG_MEADOW) {
+      if (b->rg == RG_CANYON) {
+        t3_material *m = t3_material_clone(src->materials[0]);
+        /* Amber on the open bank, copper under the high walls.
+         * A single tint per grove keeps all three crown LODs in step. */
+        float amber = smooth01(112,158,b->cz);
+        m->color = !part ? (t3_color){ .415f,.32f,.24f } :
+          b->sp == SP_OAK ? (t3_color){ 1.73f,.315f+.195f*amber,.085f+.055f*amber } :
+          (t3_color){ 1.65f,.71f,.12f };
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = m;
+      } else if (part && b->rg == RG_MEADOW) {
         t3_material *leaf = t3_material_clone(src->materials[0]);
         leaf->color = b->sp == SP_OAK ? (t3_color){ 2.1f, 0.61f, 0.1f } : (t3_color){ 1.95f, 0.95f, 0.21f };
         t3_release(im->mesh.materials[0]);
@@ -4009,7 +4061,8 @@ static void build_flora(void) {
       im->instance_matrix->usage = part == 1 || part == 3 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
       for (int i = 0; i < b->n; i++) {
         t3_mat4 m;
-        crown_matrix(&TREE[b->first + i], 0, 0, &m);
+        const tree *tr = &TREE[b->first+i];
+        crown_matrix(tr, 0, 0, &m);
         t3_instanced_mesh_set_matrix_at(im, i, &m);
       }
       cw_node mn = cw_node_new("MeshInstance3D", part == 0 ? "Trunks" : part == 1 ? "Crowns" : part == 2 ? "FarCrowns" : "MidCrowns");
@@ -4502,7 +4555,11 @@ static bool place_cliffs_step(void) {
     {178, 100, 10, 21, -0.65f}, {188, 95, 11, 32, -0.3f},
     {122, 81, 13, 58, 0.6f}, {130, 72, 10, 46, 0.12f},
     {185, 65, 10, 35, -0.3f}, {194, 73, 14, 52, -0.55f},
-    {139, 40, 13, 54, 0.18f}, {173, 38, 10, 42, -0.3f}
+    {139, 40, 13, 54, 0.18f}, {173, 38, 10, 42, -0.3f},
+    /* Broken, lower shelves between the free-standing fins. */
+    {139,154,6,6,.48f}, {142,139,5,5,-.31f}, {138,125,7,9,.7f},
+    {183,149,7,7,-.37f}, {192,144,5,6,.25f}, {200,127,8,11,-.6f},
+    {180,109,6,6,.47f}, {174,111,4,4,-.32f}
   };
   for (int j = 0; j < (int)CW_ARRAY_LEN(fins); j++) {
     float x = fins[j][0], z = fins[j][1], w = fins[j][2], h = fins[j][3], yaw = fins[j][4];
