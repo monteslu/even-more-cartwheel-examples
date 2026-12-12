@@ -523,6 +523,7 @@ static float g_kit_cx, g_kit_cz, g_kit_top;
 static void kit_wall(int rg, float cx, float cz, float len, float thick, float yaw, float lo, float top);
 static void wall_trim(int rg, int mt, float cx, float cz, float len, float thick, float yaw, float lo, float hi, float h) {
   float c = cw_cos(yaw), s = cw_sin(yaw), foot = hi - h;
+  if (g_kit && g_kit_top) return;
   if (g_kit) { /* a house's wall: only quoins, closing the ends of the kit's modules (their brick and plaster are two faces) */
     if (len > 0.9f)
       for (int e = -1; e <= 1; e += 2) {
@@ -596,12 +597,126 @@ static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float
       }
     }
 }
+/* Local facade coordinates: x across the bay, y above sea level, z toward the street.
+ * The same merged, weathered material batches as the surrounding garden walls. */
+typedef struct facade { int rg; float x, z, yaw, c, s; } facade;
+enum { OAK, LIME, FOOT, PANE, SHUTTER, CLAY };
+static void joinery(facade f, int finish, float x, float y, float z, float w, float h, float d, float lean) {
+  static const int mat[] = { MT_WOOD, MT_MARBLE, MT_STONE, MT_MARBLE, MT_WOOD, MT_MARBLE };
+  static const float stain[][3] = {
+    { .54f,.50f,.48f }, { .35f,.206f,.119f }, { .62f,.54f,.43f },
+    { 1.38f,.508f,.099f }, { .21f,1.32f,1.63f }, { .55f,.18f,.07f }
+  };
+  mbuf *b = &MB[f.rg][mat[finish]];
+  float cx = f.x+x*f.c+z*f.s, cz = f.z-x*f.s+z*f.c;
+  int start = b->nv;
+  mb_box(b,cx,y,cz,w/2,h/2,d/2,f.yaw,finish==LIME ? 2.05f : 2.25f);
+  float c = cw_cos(lean), s = cw_sin(lean);
+  for (int i=start; i<b->nv; i++) {
+    for (int a=0; a<3; a++) b->c[3*i+a] *= stain[finish][a];
+    if (finish==PANE) {
+      /* Sample a single patch of limewash for the translucent amber colour.
+       * The upper panes fall into the lintel's shadow. */
+      b->uv[2*i]=.174f+.021f*(b->p[3*i]-cx+b->p[3*i+2]-cz);
+      b->uv[2*i+1]=.482f+.021f*(b->p[3*i+1]-y);
+      float light = b->p[3*i+1]>y ? .22f : .94f;
+      for (int a=0; a<3; a++) b->c[3*i+a]*=light;
+    }
+    if (!lean) continue;
+    float *p=b->p+3*i, *n=b->n+3*i;
+    float u=(p[0]-cx)*f.c-(p[2]-cz)*f.s, v=p[1]-y, du=u*(c-1)+v*s;
+    p[0]+=du*f.c, p[2]-=du*f.s, p[1]=y+v*c-u*s;
+    u=n[0]*f.c-n[2]*f.s, v=n[1], du=u*(c-1)+v*s;
+    n[0]+=du*f.c, n[2]-=du*f.s, n[1]=v*c-u*s;
+  }
+}
+
+static void cottage_wall(facade f, float len, float lo, float top) {
+  float base = world_height(f.x,f.z)+.69f, h=top-base;
+  int count = CW_MAX(1,(int)roundf(len/2.5f));
+  float bay = len/count;
+  joinery(f,FOOT,0,(lo+base)/2,0,len+.04f,base-lo,.59f,0);
+  joinery(f,OAK,0,base,0,len+.09f,.17f,.64f,0);
+  joinery(f,OAK,0,top-.066f,0,len+.13f,.24f,.71f,0);
+  for (int i=0; i<=count; i++) {
+    float x = (i-count*.5f)*(len-.19f)/count;
+    joinery(f,OAK,x,(top+base)/2,0,.19f,h-.08f,.603f,0);
+  }
+  for (int i=0; i<count; i++) {
+    float x = (i+.5f-count*.5f)*bay;
+    if (count==1 || h<1.55f || (count==3 && i==1)) {
+      float rail=base+.31f*h;
+      joinery(f,OAK,x,rail,.251f,bay-.072f,.14f,.115f,0);
+      joinery(f,LIME,x,base+h/2,0,bay-.025f,h-.05f,.49f,0);
+      for (int e=-1; e<=1; e+=2) {
+        float dx=bay*.5f-.18f, dy=top-.113f-rail;
+        joinery(f,OAK,x+e*(bay*.5f-.16f-dx*.5f),top-.113f-dy*.5f,.246f,
+                .132f,sqrtf(dx*dx+dy*dy),.086f,e*cw_atan2(dx,dy));
+      }
+      continue;
+    }
+    float high=fminf(base+1.62f+.18f*(h-1.8f),top-.38f), low=fmaxf(base+.21f,high-1.28f), mid=(high+low)/2;
+    joinery(f,LIME,x,(top+high)/2,0,bay-.02f,top-high,.49f,0);
+    joinery(f,LIME,x,(base+low)/2,0,bay-.02f,low-base,.49f,0);
+    for (int e=-1; e<=1; e+=2) {
+      joinery(f,LIME,x+e*(bay+.91f)*.25f,mid,0,(bay-.96f)*.5f,high-low,.49f,0);
+      joinery(f,OAK,x+e*.473f,mid,.04f,.114f,high-low+.09f,.52f,0);
+      joinery(f,SHUTTER,x+e*.75f,mid,.299f,.377f,high-low,.087f,e*.035f);
+      for (int k=-1; k<=1; k+=2)
+        joinery(f,OAK,x+e*.75f,mid+k*(high-low)*.34f,.35f,.39f,.066f,.043f,0);
+    }
+    joinery(f,PANE,x,mid,.054f,.847f,high-low,.065f,0);
+    joinery(f,OAK,x,mid,.054f,.058f,high-low,.175f,0);
+    for (int j=-1; j<=1; j+=2)
+      joinery(f,OAK,x,mid+j*(high-low)*.17f,.054f,.87f,.042f,.148f,0);
+    for (int e=-1; e<=1; e+=2) {
+      float rise=(high-low)/3, angle=cw_atan2(.42f,rise);
+      for (int k=-1; k<=1; k++) {
+        float tilt=k==0 ? angle : -angle;
+        joinery(f,OAK,x+e*.215f,mid+k*rise,.054f,.018f,sqrtf(.42f*.42f+rise*rise),.114f,e*tilt);
+      }
+    }
+    joinery(f,OAK,x,high,.102f,1.23f,.13f,.515f,0);
+    joinery(f,FOOT,x,low,.112f,1.26f,.123f,.66f,0);
+  }
+}
+
+/* Keep the interior flags close to the walkable grade even on the hillside.
+ * Stop the edge under the walls and bed the threshold into the slope. */
+static void cottage_floor(int rg, float cx, float cz, float w, float d) {
+  mbuf *b=&MB[rg][MT_FLAG];
+  int cols=(int)(w*2), rows=(int)(d*2);
+  mb_reserve(b,(cols+1)*(rows+1),cols*rows*6);
+  for (int j=0; j<=rows; j++)
+    for (int i=0; i<=cols; i++) {
+      int v=b->nv++;
+      float x=cx+i*.5f-w/2, z=cz+j*.5f-d/2;
+      b->p[3*v]=x, b->p[3*v+1]=world_height(x,z)+.034f, b->p[3*v+2]=z;
+      b->n[3*v]=0, b->n[3*v+1]=1, b->n[3*v+2]=0;
+      b->uv[2*v]=i*.17f, b->uv[2*v+1]=j*.17f;
+      float a=i==0 || j==0 || i==cols || j==rows ? .43f : .92f;
+      b->c[3*v]=a, b->c[3*v+1]=a*.76f, b->c[3*v+2]=a*.52f;
+      if (i && j) {
+        int prev=v-cols-1;
+        b->ix[b->ni++]=prev-1, b->ix[b->ni++]=v-1, b->ix[b->ni++]=v;
+        b->ix[b->ni++]=prev-1, b->ix[b->ni++]=v, b->ix[b->ni++]=prev;
+      }
+    }
+}
+
+/* The terrain pass and building pass share footprints so turf ends at the foundation. */
+enum { MILL, LODGE, CROFT, BOTHY };
+static const struct cottage { float x,z,w,d,h; int door; } cottages[] = {
+  [MILL]={136,252,8,6,3.2f,1}, [LODGE]={178,268,6,5,3,2},
+  [CROFT]={124,234,5,5,2.4f,1}, [BOTHY]={226,455,6,6,2,3}
+};
+
 /* a ruined house: four walls with a door gap toward `door` (0 south, 1 east, 2 north, 3 west), a broken top */
 static void kit_add(int kind, int rg, float x, float y, float z, float yaw, float sx, float sy, float sz);
 enum { KB_WALL, KB_WINDOW, KB_ROOF, KB_GABLE, KB_COUNT };
 static void house(int rg, float cx, float cz, float w, float d, float h, int door, bool roofed) {
   float x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
-  /* the village kit's walls over the boxes (a roofed house's drawn up to its eaves), its round-tiled roof and gables */
+  /* The ruins use open wall modules. Intact cottages share the roof and gables over framed walls. */
   g_kit = true, g_kit_cx = cx, g_kit_cz = cz, g_kit_top = roofed ? ground_max(cx, cz, w / 2, d / 2, 0) + h : 0;
   float gap = 1.6f;
   /* south (z1), east (x1), north (z0), west (x0); the door side in two pieces */
@@ -620,34 +735,55 @@ static void house(int rg, float cx, float cz, float w, float d, float h, int doo
     kit_add(KB_ROOF, rg, cx, top, cz, yaw, k, k * 0.8f, run / 8);
     for (int e = -1; e <= 1; e += 2) {
       float o = (float)e * (run / 2 + 0.25f);
-      kit_add(KB_GABLE, rg, cx + (w <= d ? 0 : o), top, cz + (w <= d ? o : 0), yaw + (e < 0 ? CW_PI : 0), k, k * 0.8f, 0.5f / 0.25f);
+      kit_add(KB_GABLE, rg, cx + (w <= d ? 0 : o), top, cz + (w <= d ? o : 0), yaw + (e < 0 ? CW_PI : 0), k, k * 0.8f, run / 16);
     }
-  }
-  if (0) { /* (the old slate slabs) */
-    float top = ground_max(cx, cz, w / 2, d / 2, 0) + h;
-    for (int sd = -1; sd <= 1; sd += 2) {
-      float pitch = 0.5f;
-      float hz = d / 4 + 0.4f, cz2 = cz + (float)sd * d / 4;
-      sbox b = { cx, top + d / 4 * 0.55f, cz2, w / 2 + 0.4f, 0.12f, hz / cw_cos(pitch) * 0.98f, 0, rg, MT_SLATE };
-      /* a pitched slab is a box turned about x: drawn only (the walls carry it) */
-      mbuf *m = &MB[rg][MT_SLATE];
-      int v0 = m->nv;
-      mb_box(m, b.cx, b.cy, b.cz, b.hx, b.hy, b.hz, 0, 3.6f);
-      float s = cw_sin(-(float)sd * pitch), c = cw_cos(pitch); /* the outer edge down: an A, not a V */
-      for (int v = v0; v < m->nv; v++) { /* rotate about the slab's centre line */
-        float *p = m->p + 3 * v, *n = m->n + 3 * v;
-        float y = p[1] - b.cy, z = p[2] - b.cz;
-        p[1] = b.cy + y * c + z * s, p[2] = b.cz - y * s + z * c;
-        float ny = n[1], nz = n[2];
-        n[1] = ny * c + nz * s, n[2] = -ny * s + nz * c;
+    cottage_floor(rg,cx,cz,w,d);
+    /* Chimney through one roof slope. The two pots sit just above the ridge. */
+    facade roof = { rg,cx,cz,yaw,cw_cos(yaw),cw_sin(yaw) };
+    float stack = (door==2 ? 1 : -1)*span*.16f, end = (door==2 ? -1 : 1)*run*.32f;
+    joinery(roof,FOOT,stack,top+2.48f*k,end,.74f,3.52f*k,.94f,0);
+    joinery(roof,CLAY,stack,top+3.95f*k,end,.81f,.13f,1.03f,0);
+    joinery(roof,FOOT,stack,top+4.24f*k,end,.92f,.18f,1.12f,0);
+    for (int e=-1; e<=1; e+=2) {
+      float y = top+4.24f*k, z=end+e*.216f, pot=e<0?.53f:.39f;
+      joinery(roof,CLAY,stack,y+pot/2,z,.28f,pot,.28f,0);
+      joinery(roof,CLAY,stack,y+pot,z,.34f,.1f,.34f,0);
+    }
+    for (int ix=-1; ix<=1; ix+=2)
+      for (int iz=-1; iz<=1; iz+=2) {
+        float x=ix*(span/2+.106f), z=iz*(run/2+.106f);
+        float floor=world_height(cx+roof.c*x+roof.s*z,cz-roof.s*x+roof.c*z);
+        joinery(roof,OAK,x,(top+floor)/2,z,.264f,top-floor+.132f,.264f,0);
+        joinery(roof,FOOT,x,floor+.24f,z,.385f,.92f,.385f,0);
       }
+    float a = door*CW_PI/2, depth = door%2 ? w : d;
+    facade entry = { rg,cx+cw_sin(a)*depth/2,cz+cw_cos(a)*depth/2,a,cw_cos(a),cw_sin(a) };
+    joinery(entry,OAK,0,top-.1f,0,1.89f,.28f,.77f,0);
+    if (h>=3) {
+      facade hood = { rg,entry.x,entry.z,a-CW_PI/2,entry.s,-entry.c };
+      joinery(hood,CLAY,.692f,top-.385f,0,1.13f,.136f,2.55f,.32f);
+      joinery(entry,OAK,0,top-.61f,1.135f,2.57f,.131f,.167f,0);
+      for (int e=-1; e<=1; e+=2) {
+        joinery(entry,OAK,e*.951f,top-.658f,.717f,.166f,.173f,1.03f,0);
+        joinery(hood,OAK,.668f,top-.937f,e*.951f,.138f,.874f,.128f,.93f);
+      }
+    }
+    for (int e=-1; e<=1; e+=2) {
+      float foot=ground_min(entry.x+e*.86f*entry.c,entry.z-e*.86f*entry.s,.09f,.34f,a)-.13f;
+      joinery(entry,OAK,e*.86f,(top+foot)/2,0,.18f,top-foot,.68f,0);
+      joinery(entry,OAK,e*.58f,top-.4f,.295f,.139f,.84f,.126f,-e*.77f);
     }
   }
 }
 
+static void cottage_build(int rg, int id) {
+  const struct cottage *c=&cottages[id];
+  house(rg,c->x,c->z,c->w,c->d,c->h,c->door,true);
+}
+
 /* the village kit's building pieces (village.glb, tools/make-stylized.mjs: a straight wall and a windowed wall, each a
  * 2 m module of brick outside, plaster inside and a beam along its top; a round-tiled roof for a 6 by 8 m house; a gable),
- * drawn instanced per piece and region (build_kit). A house's wall box is filled with modules side by side, each
+ * drawn instanced per piece and region (build_kit). A ruined house's wall box is filled with modules side by side, each
  * stretched to the box's length, height and thickness, the brick outward; the box still collides and is what the
  * grounding check reads (the modules stand on the box's sunk foot). Drawn only. */
 typedef struct kitb { float x, y, z, yaw, sx, sy, sz; int kind, rg; } kitb;
@@ -661,6 +797,10 @@ static void kit_wall(int rg, float cx, float cz, float len, float thick, float y
   float c = cw_cos(yaw), s = cw_sin(yaw);
   /* the house's outside: the side of the box away from its middle */
   float side = ((g_kit_cx - cx) * s + (g_kit_cz - cz) * c) > 0 ? -1.f : 1.f;
+  if (g_kit_top) {
+    cottage_wall((facade){ rg,cx,cz,yaw+(side<0 ? CW_PI : 0),c*side,s*side },len,lo,top);
+    return;
+  }
   int n = CW_MAX(1, (int)roundf(len / 2.2f));
   if (fabsf(s) > 0.5f) lo += 0.009f, top += 0.009f; /* (walls meeting at a corner: the beams of the two ways 9 mm apart in height) */
   for (int i = 0; i < n; i++) {
@@ -1236,6 +1376,12 @@ static void paint_land(void) {
       if (slope > rock1) base = 4, blend = 0;
       /* no uv rotation or scale step: the engine takes both from the nearest control texel unblended, so a change between
        * neighbours is a straight seam (it was a 4 m grid of them); its stochastic tiling already breaks the repeat */
+      if (base==0 || over==0)
+        for (int k=0; k<CW_ARRAY_LEN(cottages); k++) {
+          const struct cottage *c=&cottages[k];
+          if (fabsf(x-c->x)<=c->w*.5f+.65f && fabsf(z-c->z)<=c->d*.5f+.65f)
+            base=over=2, blend=0;
+        }
       ctl[i] = cw_terrain_control(base, over, blend, 0, 0, false);
       PAINT[i] = (uint8_t)(blend == 0 && rgn[i] == RG_MEADOW ? base + 1 : 0); /* (the moss command: whole texels of the meadow) */
     }
@@ -1295,10 +1441,10 @@ static void arch_rings(mbuf *b, float cx, float z, float spring, float radius, i
 static void build_meadow(void) {
   const int R = RG_MEADOW;
   shrine(R, 160, 279, 0);
-  house(R, 136, 252, 8, 6, 3.2f, 1, true);
+  cottage_build(R,MILL);
   house(R, 186, 246, 7, 7, 2.6f, 3, false);
   house(R, 147, 226, 6, 5, 2.2f, 0, false);
-  house(R, 178, 268, 6, 5, 3.0f, 2, true);
+  cottage_build(R,LODGE);
   dress(R, 141.5f, 256, 1), dress(R, 190.5f, 250.5f, 2), dress(R, 150, 222, 3), dress(R, 174, 272, 4);
   lamp_post(R, 156, 270, 0.4f), lamp_post(R, 165, 246, 2.8f), lamp_post(R, 155, 222, 0.2f);
   /* Uneven groups along the verges frame the gap to the pass. */
@@ -1319,7 +1465,7 @@ static void build_meadow(void) {
   box_add(R, MT_STONE, 204, ground_min(204, 262, 2, 2, 0) + 3, 262, 2, 3.6f, 2, 0, true);
   box_add(R, MT_STONE, 204, ground_min(204, 262, 2, 2, 0) + 6.8f, 262, 2.4f, 0.4f, 2.4f, 0, true);
   /* the cellar with a heart, walled up behind cracked stone */
-  house(R, 124, 234, 5, 5, 2.4f, 1, true);
+  cottage_build(R,CROFT);
   barrier(OB_CRACKED, R, MT_STONE, 126.5f, 234, CW_PI / 2, 1.8f, 2.2f, 0.5f, 0, 1, 0);
   pickup(R, 123.5f, 234, IT_HEART, 2);
   aqueduct(160, 217, 20, 6.4f);
@@ -2574,7 +2720,7 @@ static void build_spire(void) {
   chest_at(R, SPIRE_X - 1.45f * ca, top, SPIRE_Z - 1.45f * sa, CW_PI / 2 - la, IT_HEART, 12);
   lantern(R, SPIRE_X, top + 2.2f, SPIRE_Z, 1, 0.8f, 0.5f, 20);
   house(R, 176, 488, 7, 5, 2.4f, 1, false);
-  house(R, 226, 455, 6, 6, 2.0f, 3, true);
+  cottage_build(R,BOTHY);
   dress(R, 172, 484, 5), dress(R, 230.5f, 459, 6);
   lamp_post(R, 196, 448, 0.0f);
   foe(K_RAIDER, R, 22, 188, 460, 0.2f);
