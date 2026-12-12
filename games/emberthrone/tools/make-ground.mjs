@@ -195,4 +195,3 @@ const only = process.argv.slice(2);
 let bad = 0;
 for (const [name, L] of Object.entries(LAYERS)) if (!only.length || only.includes(name)) if (!(await make(name, L))) bad++;
 if (bad) { console.log(`${bad} layer(s) do not tile`); process.exit(1); }
-
