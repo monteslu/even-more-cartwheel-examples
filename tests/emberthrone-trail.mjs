@@ -64,7 +64,8 @@ const judge = (r) => {
 // the control on the same cart (debug "trail lag 2": the ribbon placed where the tip was two ticks before), run unless --control <cart dir> names another build or
 // --no-control skips it
 const CONTROL_CMD = process.env.EMBER_CONTROL_CMD || 'trail lag 2';
-const [, , cart, out, ...rest] = process.argv;
+const [, , cart, outputDir, ...rest] = process.argv;
+const out = resolve(outputDir); // Romdev records and screenshots require absolute paths.
 const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
 const gpu = opt('--gpu') || 'gl';
 const res = { run: judge(await run(cart, join(out, 'run'), gpu)) };
