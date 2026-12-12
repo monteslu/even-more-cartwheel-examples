@@ -4608,6 +4608,7 @@ static int ntree;
  * hidden from that far), and past FLORA_FAR none. TrunkFar shares the bark vertices and drops fine twigs past FLORA_MID;
  * each tile is one instanced draw per part, culled by its own bounds */
 #define FLORA_TILE 48
+#define WOOD_TILE 24
 #define FLORA_MID 40.0f /* past the sun's shadow range: the cards of a crown seen most (CrownMid) still sway, and hide the rest */
 #define FLORA_NEAR 70.0f
 #define FLORA_FAR 190.0f
@@ -4810,14 +4811,17 @@ static void build_flora(void) {
   /* Bucket once by region, species and tile. Prepending in reverse
    * preserves placement order, including the order of the float sums
    * used for the LOD centres. Zero terminates each one-based list. */
-  enum { NT = WORLD_N / FLORA_TILE + 1, GROUPS = RG_COUNT * SP_COUNT * NT * NT };
+  enum { NT = WORLD_N / WOOD_TILE + 1, GROUPS = RG_COUNT * SP_COUNT * NT * NT };
   static tree SORTED[MAXTREE];
   static uint16_t head[GROUPS], next[MAXTREE];
   _Static_assert(MAXTREE <= UINT16_MAX, "tree indices must fit in the tile lists");
   memset(head, 0, sizeof head);
   for (int i = ntree - 1; i >= 0; i--) {
     const tree *t = &TREE[i];
-    int tx = (int)(t->x / FLORA_TILE), tz = (int)(t->z / FLORA_TILE);
+    /* Split the winding forest into smaller groups. A single nearby trunk
+     * otherwise keeps the entire hillside at its closest detail level. */
+    int edge = t->rg == RG_WOOD ? WOOD_TILE : FLORA_TILE;
+    int tx = (int)(t->x / edge), tz = (int)(t->z / edge);
     if ((unsigned)tx >= NT || (unsigned)tz >= NT) continue;
     int group = ((t->rg * SP_COUNT + t->sp) * NT + tz) * NT + tx;
     next[i] = head[group];
@@ -5553,11 +5557,16 @@ static void cliffs_drop_kind(bool rocks, bool ledges) {
   ncb = k;
 }
 /* the rocks' and plants' tiles */
+static int cliff_tile(const cliff *p) {
+  /* Cull the far side of a bend independently of the near wall. Keep
+   * the wider tiles on open slopes to limit the number of draws. */
+  enum { SIDE = WORLD_N / 32 + 1 };
+  int edge = p->rg == RG_WOOD ? 32 : 64;
+  int group = (p->rg * NPIECE + p->piece) * 2 + p->far;
+  return (group * SIDE + (int)(p->z / edge)) * SIDE + (int)(p->x / edge);
+}
 static int cliff_key(const void *a, const void *b) {
-  const cliff *p = a, *q = b;
-  int kp = ((p->rg * NPIECE + p->piece) * 2 + p->far) * 256 + (int)(p->z / 64) * 16 + (int)(p->x / 64);
-  int kq = ((q->rg * NPIECE + q->piece) * 2 + q->far) * 256 + (int)(q->z / 64) * 16 + (int)(q->x / 64);
-  return kp - kq;
+  return cliff_tile(a) - cliff_tile(b);
 }
 static int ledge_key(const void *a, const void *b) {
   const ledge *p = a, *q = b;
