@@ -617,6 +617,69 @@ static void wall(int rg, int mt, float x0, float z0, float x1, float z1, float h
     box_add(rg, mt, rx, g + 0.12f, rz, 0.3f, 0.16f, 0.25f, yaw + 0.4f, true);
   }
 }
+/* The meadow stair faces south. Use individual worn faces from the limestone
+ * sheet, with a short bevel between the riser and the walkable surface. */
+static void meadow_tread(int row, float x, float y, float z, float width, float depth, float rise) {
+  static const float face[][4] = {
+    { .29f,.021f,.53f,.071f }, { .18f,.105f,.38f,.167f },
+    { .41f,.105f,.61f,.157f }, { .30f,.207f,.53f,.257f },
+    { .27f,.304f,.56f,.362f }, { .61f,.311f,.83f,.36f },
+    { .40f,.412f,.55f,.48f }, { .41f,.688f,.65f,.731f }
+  };
+  mbuf *b = &MB[RG_MEADOW][MT_MARBLE];
+  float edge = width * .5f;
+  float joints[] = { -edge, -edge+.39f, -1.48f, 0, 1.48f, edge-.39f, edge };
+  for (int i=2; i<=4; i++) joints[i] += .44f*(hash01(row,i,831)-.5f);
+  for (int col=0; col<6; col++) {
+    bool border = col==0 || col==5;
+    float wear = hash01(row,col,832), bevel = .027f + wear*.024f;
+    const float *uv = face[(row*5+col*3)%8];
+    float light = (border ? .208f : .39f) + wear*.081f;
+    float front = z + depth*.5f + .02f;
+    float height[] = { y-rise-.04f, y-bevel, y, y };
+    float at[] = { front, front, front-bevel, z-depth*.5f-.012f };
+    float shade[] = { .27f, .67f, 1.04f, .61f };
+    mb_reserve(b,12,18);
+    for (int f=0; f<3; f++) {
+      int start = b->nv;
+      for (int k=0; k<4; k++) {
+        int right = k==1 || k==2, j=f+(k>=2);
+        int v=b->nv++;
+        b->p[v*3] = x+joints[col+right]+(right ? -.008f : .008f);
+        b->p[v*3+1] = height[j];
+        b->p[v*3+2] = at[j];
+        b->n[v*3] = 0;
+        b->n[v*3+1] = f==1 ? .707107f : (f==2);
+        b->n[v*3+2] = f==1 ? .707107f : (f==0);
+        b->uv[v*2] = uv[2*(right ^ (row & 1))];
+        b->uv[v*2+1] = uv[k>=2 ? 1 : 3];
+        float a = light*shade[j];
+        b->c[v*3]=a, b->c[v*3+1]=a*.695f, b->c[v*3+2]=a*.475f;
+      }
+      uint32_t q[] = { start,start+1,start+2,start,start+2,start+3 };
+      memcpy(b->ix+b->ni,q,sizeof q);
+      b->ni += 6;
+    }
+    /* Ochre lozenges on the two outer stones echo the sun gate. */
+    if (border) {
+      float cx = x+(joints[col]+joints[col+1])*.5f;
+      static const float cut[][2] = { {0,.43f},{.132f,0},{0,-.43f},{-.132f,0} };
+      mb_reserve(b,4,6);
+      int base=b->nv;
+      for (int k=0; k<4; k++) {
+        int v=b->nv++;
+        b->p[3*v]=cx+cut[k][0], b->p[3*v+1]=y+.012f, b->p[3*v+2]=z+cut[k][1];
+        b->n[3*v]=0, b->n[3*v+1]=1, b->n[3*v+2]=0;
+        b->uv[2*v]=.42f+cut[k][0]*.35f, b->uv[2*v+1]=.044f+cut[k][1]*.05f;
+        b->c[3*v]=.54f, b->c[3*v+1]=.235f, b->c[3*v+2]=.071f;
+      }
+      uint32_t q[] = { base,base+1,base+2,base,base+2,base+3 };
+      memcpy(b->ix+b->ni,q,sizeof q);
+      b->ni+=6;
+    }
+  }
+}
+
 /* a flight of stairs up from a to b (the steps are solid blocks down into the ground), with low side walls */
 static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float bz, float by, float width, bool sides) {
   float dx = bx - ax, dz = bz - az, run = sqrtf(dx * dx + dz * dz), yaw = cw_atan2(dx, dz);
@@ -626,7 +689,17 @@ static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float
     float t = ((float)i + 0.5f) / (float)n, cx = ax + dx * t, cz = az + dz * t, top = ay + rise * (float)(i + 1);
     float lo = ground_min(cx, cz, width / 2, depth / 2, yaw) - 0.5f;
     if (lo > top - 0.3f) lo = top - 0.3f;
+    bool hidden = g_nodraw;
+    g_nodraw = hidden || rg==RG_MEADOW;
     box_add(rg, mt, cx, (lo + top) / 2, cz, width / 2, (top - lo) / 2, depth / 2 + 0.02f, yaw, true);
+    g_nodraw = hidden;
+    if (!hidden && rg==RG_MEADOW) {
+      mbuf *bed = &MB[rg][MT_FLAG];
+      int start = bed->nv;
+      mb_box(bed,cx,(lo+top-.064f)/2,cz,width/2,(top-lo-.064f)/2,depth/2-.018f,yaw,3);
+      for (int v=start*3; v<bed->nv*3; v++) bed->c[v] *= .24f;
+      meadow_tread(i,cx,top,cz,width,depth,rise);
+    }
   }
   if (sides)
     for (int sd = -1; sd <= 1; sd += 2) {
@@ -634,7 +707,20 @@ static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float
       for (int i = 0; i < n; i += 3) {
         float t = ((float)i + 1.5f) / (float)n, cx = ax + dx * t + ox, cz = az + dz * t + oz, top = ay + rise * (float)(i + 2) + 0.9f;
         float lo = ground_min(cx, cz, 0.3f, depth * 1.5f, yaw) - 0.5f;
+        int wall_start = MB[rg][MT_STONE].nv;
         box_add(rg, MT_STONE, cx, (lo + top) / 2, cz, 0.3f, (top - lo) / 2, depth * 1.5f + 0.01f, yaw, true);
+        if (rg==RG_MEADOW) {
+          mbuf *wall = &MB[rg][MT_STONE], *cap = &MB[rg][MT_MARBLE];
+          for (int v=wall_start; v<wall->nv; v++) {
+            wall->c[3*v]*=.69f, wall->c[3*v+1]*=.53f, wall->c[3*v+2]*=.37f;
+          }
+          int start=cap->nv;
+          mb_box(cap,cx,top+.063f,cz,.364f,.084f,depth*1.5f-.012f,yaw,3.4f);
+          mb_box(cap,cx,top+.172f,cz,.322f,.039f,depth*1.5f-.025f,yaw,3.4f);
+          for (int v=start; v<cap->nv; v++) {
+            cap->c[3*v]*=.34f, cap->c[3*v+1]*=.226f, cap->c[3*v+2]*=.139f;
+          }
+        }
         if (rg==RG_CANYON) {
           mb_box(&MB[rg][MT_STONE_RED],cx,top+.078f,cz,.41f,.101f,depth*1.49f,yaw,3);
           mb_box(&MB[rg][MT_FLAG],cx,top+.202f,cz,.34f,.049f,depth*1.45f,yaw,4);
