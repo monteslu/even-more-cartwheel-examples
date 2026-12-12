@@ -108,7 +108,7 @@ function cutFrom(json, ref, accessorIds) {
 }
 const save = (file, json, ref) => { json.buffers[0].byteLength = ref.bin.length + ((4 - (ref.bin.length % 4)) % 4); writeGlb(file, json, ref.bin); };
 
-for (const name of ['bush', 'bush_flowers']) {
+for (const name of []) { // (the bushes are Poly Haven scans now, tools/make-scans.sh: the engine's own levels)
   const file = join(MODELS, `${name}.glb`);
   const g = readGlb(file), json = g.json, ref = { bin: g.bin };
   cutFrom(json, ref, json.meshes.flatMap((m) => m.primitives.flatMap((p) => ((p.extras && p.extras.cw_lods) || []).map((l) => l.indices))));

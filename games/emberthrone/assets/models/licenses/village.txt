@@ -1,0 +1,1 @@
+village.glb: the shapes from Quaternius "Medieval Village MegaKit" (CC0 1.0); its surfaces Poly Haven stone_wall_04, worn_mossy_plasterwall, weathered_brown_planks, clay_roof_tiles_02 (CC0 1.0, https://polyhaven.com/license), by tools/make-real-village.mjs.

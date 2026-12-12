@@ -21,9 +21,9 @@
 
 /* the play camera: 4 m behind, looking at the shoulders from a little above (before 0.72: 5.6 m back, at the head, the
  * figure a quarter of the frame; now about two fifths, so the character reads). Locked on, the framing decides (below). */
-#define CAM_DIST 4.0f
-#define CAM_PITCH -0.22f
-#define CAM_LOOK_H 1.38f
+#define CAM_DIST 3.4f
+#define CAM_PITCH -0.15f
+#define CAM_LOOK_H 1.45f
 
 sim S;
 

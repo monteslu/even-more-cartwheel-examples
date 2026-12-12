@@ -1,0 +1,97 @@
+{
+  "name": "eztree-snag",
+  "species": "dead bare snag (weathered silver-grey, twisted, leafless)",
+  "height": 8,
+  "preset": "Oak Small",
+  "options": {
+    "seed": 666,
+    "type": "deciduous",
+    "branch": {
+      "levels": 3,
+      "children": {
+        "0": 5,
+        "1": 3,
+        "2": 2
+      },
+      "angle": {
+        "1": 38,
+        "2": 42,
+        "3": 40
+      },
+      "start": {
+        "1": 0.35,
+        "2": 0.3,
+        "3": 0.3
+      },
+      "length": {
+        "0": 24,
+        "1": 12,
+        "2": 6,
+        "3": 3
+      },
+      "radius": {
+        "0": 1.3,
+        "1": 0.6,
+        "2": 0.6,
+        "3": 0.6
+      },
+      "sections": {
+        "0": 10,
+        "1": 6,
+        "2": 4,
+        "3": 3
+      },
+      "segments": {
+        "0": 8,
+        "1": 5,
+        "2": 4,
+        "3": 3
+      },
+      "taper": {
+        "0": 0.75,
+        "1": 0.7,
+        "2": 0.75,
+        "3": 0.8
+      },
+      "gnarliness": {
+        "0": 0.12,
+        "1": 0.3,
+        "2": 0.35,
+        "3": 0.3
+      },
+      "twist": {
+        "0": 0.15,
+        "1": -0.25,
+        "2": 0.1,
+        "3": 0
+      },
+      "force": {
+        "direction": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "strength": 0.005
+      }
+    },
+    "leaves": {
+      "count": 0
+    }
+  },
+  "bark": {
+    "texture": "../../../../../out/eztree-tex/Bark004/Bark004_1K-JPG_Color.jpg",
+    "tileMeters": 0.8,
+    "grade": {
+      "sat": 0.35,
+      "tint": [
+        1.02,
+        0.98,
+        0.92
+      ],
+      "gain": 1
+    }
+  },
+  "credits": [
+    "Bark: ambientCG Bark004 (CC0) https://ambientcg.com/view?id=Bark004 ; ambientCG licence https://docs.ambientcg.com/license/"
+  ]
+}

@@ -1,0 +1,6 @@
+cliffs.glb cliff_a: Poly Haven "rock_face_01" (https://polyhaven.com/a/rock_face_01), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.
+cliffs.glb cliff_b: Poly Haven "rock_face_02" (https://polyhaven.com/a/rock_face_02), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.
+cliffs.glb cliff_c: Poly Haven "mountainside" (https://polyhaven.com/a/mountainside), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.
+cliffs.glb crag_a: Poly Haven "namaqualand_cliff_01" (https://polyhaven.com/a/namaqualand_cliff_01), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.
+cliffs.glb crag_b: Poly Haven "namaqualand_cliff_02" (https://polyhaven.com/a/namaqualand_cliff_02), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.
+cliffs.glb crag_c: Poly Haven "namaqualand_boulders_01" (https://polyhaven.com/a/namaqualand_boulders_01), CC0 1.0 (https://polyhaven.com/license). A metre unit, by tools/make-scans.sh.

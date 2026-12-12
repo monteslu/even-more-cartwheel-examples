@@ -1,0 +1,10 @@
+{
+  "name": "eztree-canyon-gen",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@dgreenheck/ez-tree": "^1.1.0",
+    "sharp": "^0.35.5",
+    "three": "^0.183.1"
+  }
+}

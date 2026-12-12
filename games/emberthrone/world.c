@@ -89,7 +89,7 @@ typedef struct zone { int rect; float cx, cz, rx, rz, h, fall, noise; int region
 /* paint: the terrain layer the zone's flat ground takes (0 grass, 1 meadow flowers, 2 path, 3 sand, 4 rock, 5 mud,
  * 6 cobble, 7 ash) */
 static const zone ZONES[] = {
-  { 0, 160, 252, 72, 62, 12, 26, 1.6f, RG_MEADOW, 0 },     /* the meadow bowl */
+  { 0, 160, 252, 72, 62, 12, 26, 2.2f, RG_MEADOW, 0 },     /* the meadow bowl (rolling: its paths are laid flat by their ramps) */
   { 1, 160, 132, 44, 46, 20, 7, 0.5f, RG_CANYON, 3 },      /* the canyon floor */
   { 0, 160, 70, 19, 19, 27, 4, 0.0f, RG_CANYON, 6 },       /* the Thornwarden's ring */
   { 1, 207, 104, 12, 11, 26, 3, 0.2f, RG_CANYON, 3 },      /* the terrace with the chest */
@@ -1652,6 +1652,7 @@ static void build_cliffs_batch(void);
 static void cliffs_drop(void);
 static void cliffs_drop_kind(bool rocks, bool ledges);
 static void build_ranges(cw_node world);
+static void build_landmarks(cw_node world);
 static void foliage_maps(void);
 int world_cliff_check(float *worst);
 /* the meadow's grass layer drawn with another mesh (the probes below). A new layer takes the old one's place (made
@@ -1722,7 +1723,7 @@ static void wb_part(int i) {
   case 8: build_route(); break;
   case WB_FLORA: build_flora(); break;
   case 10: build_kit(); break;
-  case 11: build_ranges(world); break;
+  case 11: build_ranges(world), build_landmarks(world); break;
   case 12: build_sky(world); break;
   case 13: scatter_bodies(); break;
   case 14:
@@ -2089,9 +2090,9 @@ void world_page(float x, float z, int region) {
 /* ── colour: each region's light, blended as the camera moves between them ── */
 typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi, sun[3], sun_e, expo; } look;
 static const look LOOK[RG_COUNT] = {
-  /* the meadow: a warm gold morning sun and a cool blue fill from the sky (the shade reads blue, not grey), a light haze
-   * that leaves the hills their shapes and fades the far ranges into the sky */
-  { { 0.56f, 0.7f, 0.92f }, 0.0018f, { 0.66f, 0.8f, 1 }, 0.46f, { 0.52f, 0.7f, 1 }, { 0.46f, 0.52f, 0.24f }, 0.82f, { 1, 0.86f, 0.66f }, 4.2f, 0.96f },
+  /* the meadow: a low gold afternoon sun and a cool blue fill from the sky (the shade reads blue, not grey), a warm haze
+   * that lays the hollow out in planes of depth and fades the far ranges into the light */
+  { { 0.8f, 0.74f, 0.64f }, 0.003f, { 0.62f, 0.74f, 1 }, 0.42f, { 0.55f, 0.7f, 1 }, { 0.42f, 0.4f, 0.22f }, 0.75f, { 1, 0.8f, 0.56f }, 4.6f, 0.98f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
   /* the marsh: teal and violet, a thicker cool mist */
@@ -2196,8 +2197,14 @@ int world_ground_check(float *worst_out) {
  * Each species glb has a Trunk and a Crown (leaf cards, alpha-tested). A tree stands where its region's ground is
  * the kind it grows on, not on a path, a building, a prop, an object or the bot's way; it gets a trunk to bump
  * into and a crown the camera stops at. The crowns turn a little about the top of the trunk every frame. */
-static const float SP_PIVOT[SP_COUNT] = { 3.4f, 4.0f, 3.0f, 3.0f, 1.0f, 1.0f, 2.2f, 6.0f, 3.4f }; /* where the crown hinges */
-static const float SP_SWAY[SP_COUNT] = { 0.03f, 0.04f, 0.045f, 0.035f, 0.02f, 0.02f, 0.035f, 0.02f, 0.008f };
+static const float SP_PIVOT[SP_COUNT] = { 5.0f, 7.0f, 6.0f, 4.0f, 8.0f, 6.0f, 3.0f, 10.0f, 3.4f }; /* where the crown hinges (tools/make-real-trees.mjs: the grown trees' forks) */
+/* the leaf cards hang on branches the trunk mesh draws (EZ-Tree): a small sway, so no card leaves its twig */
+static const float SP_SWAY[SP_COUNT] = { 0.01f, 0.014f, 0.014f, 0.014f, 0.007f, 0.007f, 0.012f, 0.005f, 0.008f };
+/* per species (at scale 1): the trunk's half width at the foot, and the crown box the camera stops at (half width, half
+ * height, its centre's height), from the grown trees' bounds */
+static const float SP_TRUNK[SP_COUNT] = { 0.45f, 0.25f, 0.25f, 0.4f, 0.35f, 0.35f, 0.3f, 0.8f, 0.32f };
+static const float SP_CROWN[SP_COUNT][3] = { { 3.0f, 3.0f, 7.5f }, { 2.0f, 3.0f, 9.5f }, { 1.4f, 2.5f, 7.5f }, { 3.0f, 2.5f, 5.5f }, { 2.0f, 3.5f, 10.5f },
+  { 2.5f, 3.0f, 6.0f }, { 2.5f, 2.0f, 5.0f }, { 4.5f, 5.0f, 14.0f }, { 1.9f, 1.3f, 4.1f } };
 typedef struct tree { float x, y, z, yaw, s, phase; int sp, rg; } tree;
 #define MAXTREE 4096
 static tree TREE[MAXTREE];
@@ -2251,17 +2258,8 @@ static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float
   if (sp == SP_DEEPWOOD) s *= 1.25f;
   tree *t = &TREE[ntree++];
   *t = (tree){ x, world_height(x, z) - 0.25f * s, z, yaw, s, phase, sp, rg };
-  col_box(rg, x, t->y + 1.5f * s, z, 0.32f * s, 1.5f * s, 0.32f * s, 0);
-  if (sp == SP_PINE || sp == SP_FIR) { /* the conifers' tiers run from 1.4 m to 6.2 m and are widest at the bottom
-    * (tools/make-world-assets.mjs): a wide box for the low tiers, a narrow one for the top, so the camera never stops
-    * inside the needles */
-    crown(rg, x, t->y, z, 2.5f * s, 1.2f * s, 2.4f * s);
-    crown(rg, x, t->y, z, 1.4f * s, 1.5f * s, 5.0f * s);
-    return;
-  }
-  float cr = sp == SP_GLOWCAP ? 1.9f : sp == SP_DEEPWOOD ? 3.0f : 2.0f;
-  float cy = sp == SP_DEEPWOOD ? 8.0f : sp == SP_GLOWCAP ? 4.1f : SP_PIVOT[sp] + 1.4f;
-  crown(rg, x, t->y, z, cr * s, 1.3f * s, cy * s);
+  col_box(rg, x, t->y + 1.5f * s, z, SP_TRUNK[sp] * s, 1.5f * s, SP_TRUNK[sp] * s, 0);
+  crown(rg, x, t->y, z, SP_CROWN[sp][0] * s, SP_CROWN[sp][1] * s, SP_CROWN[sp][2] * s);
 }
 static void place_trees(void) {
   ntree = 0;
@@ -2318,7 +2316,50 @@ static void crown_matrix(const tree *t, float sway_x, float sway_z, t3_mat4 *m) 
   t3_vec3 pos = { t->x + piv[0] - rp[0], t->y + piv[1] - rp[1], t->z + piv[2] - rp[2] };
   t3_mat4_compose(m, pos, (t3_quat){ q[0], q[1], q[2], q[3] }, (t3_vec3){ t->s, t->s, t->s });
 }
+/* ── the open ground broken up: big rock outcrops (Poly Haven scans, tools/make-scans.sh) out toward a region's rim and
+ * mossy rock clusters through it, each seated on the lowest ground under it and sunk a little (no edge floats), with a
+ * body, never on a path, a building, an object or the bot's way. Placed before the trees, which keep clear of them. */
+typedef struct rockset { int rg; const char *file; int n; float hr, h, sink, scale_lo, scale_hi, rim_lo; } rockset;
+static const rockset ROCKSETS[] = {
+  { RG_MEADOW, "outcrop_a", 5, 2.6f, 4.2f, 0.6f, 0.8f, 1.15f, 0.55f },
+  { RG_MEADOW, "outcrop_b", 4, 3.0f, 6.0f, 0.8f, 0.7f, 1.0f, 0.65f },
+  { RG_MEADOW, "rock_moss_a", 10, 1.4f, 0.8f, 0.12f, 0.8f, 1.3f, 0.0f },
+  { RG_MEADOW, "rock_moss_b", 10, 1.4f, 0.6f, 0.1f, 0.8f, 1.3f, 0.0f },
+};
+static void place_rocksets(void) {
+  for (int k = 0; k < (int)CW_ARRAY_LEN(ROCKSETS); k++) {
+    const rockset *R = &ROCKSETS[k];
+    const zone *zn = NULL;
+    for (int i = 0; i < NZONES && !zn; i++) if (ZONES[i].region == R->rg) zn = &ZONES[i]; /* the region's first zone: its bowl */
+    int placed = 0;
+    for (int t = 0; t < 400 && placed < R->n; t++) {
+      float a = hash01(k, t, 880) * CW_TAU, d = R->rim_lo + (1.05f - R->rim_lo) * hash01(k, t, 881);
+      float x = zn->cx + cw_cos(a) * zn->rx * d, z = zn->cz + cw_sin(a) * zn->rz * d;
+      int paint = 0, over = 0, blend = 0, zr = -1;
+      land_ex(x, z, &paint, &zr, &over, &blend);
+      if (zr != R->rg || paint == 2 || paint == 6 || blend > 20) continue;
+      float s = R->scale_lo + (R->scale_hi - R->scale_lo) * hash01(k, t, 882), r = R->hr * s;
+      bool ok = true;
+      for (int i = 0; i < NRAMPS && ok; i++) { float rh; if (ramp_w(&RAMPS[i], x, z, &rh, NULL) > 0 || ramp_w(&RAMPS[i], x + r, z, &rh, NULL) > 0 || ramp_w(&RAMPS[i], x - r, z, &rh, NULL) > 0 || ramp_w(&RAMPS[i], x, z + r, &rh, NULL) > 0 || ramp_w(&RAMPS[i], x, z - r, &rh, NULL) > 0) ok = false; }
+      if (!ok) continue;
+      for (int i = 0; i < nbox && ok; i++) { const sbox *b = &BOX[i]; float rr = fmaxf(b->hx, b->hz) + r + 2.0f; if (dist2(x, z, b->cx, b->cz) < rr * rr) ok = false; }
+      for (int i = 0; i < nprop && ok; i++) if (dist2(x, z, PROP[i].x, PROP[i].z) < (PROP[i].r + r + 1.5f) * (PROP[i].r + r + 1.5f)) ok = false;
+      for (int i = 0; i < g_nobj && ok; i++) if (dist2(x, z, g_obj[i].x, g_obj[i].z) < (r + 5) * (r + 5)) ok = false;
+      for (int i = 0; i < g_nfoe && ok; i++) if (dist2(x, z, g_foe[i].x, g_foe[i].z) < (r + 4) * (r + 4)) ok = false;
+      for (int i = 0; i + 1 < g_nroute && ok; i++) {
+        float ax = g_route[i].x, az = g_route[i].z, ex = g_route[i + 1].x - ax, ez = g_route[i + 1].z - az, l2 = ex * ex + ez * ez + 1e-6f;
+        float u = cw_clampf(((x - ax) * ex + (z - az) * ez) / l2, 0, 1), qx = ax + ex * u - x, qz = az + ez * u - z;
+        if (qx * qx + qz * qz < (r + 3.5f) * (r + 3.5f)) ok = false;
+      }
+      if (!ok) continue;
+      prop_solid(R->rg, R->file, x, z, hash01(k, t, 883) * CW_TAU, s, r, R->sink * s, r * 0.8f, R->h * s);
+      placed++;
+    }
+    cw_info("emberthrone: %d of %d %s", placed, R->n, R->file);
+  }
+}
 static void build_flora(void) {
+  place_rocksets();
   place_trees();
   /* the trees in batch order (region, species, tile; placement order inside a batch) */
   static tree SORTED[MAXTREE];
@@ -2814,42 +2855,59 @@ int world_cliff_check(float *worst) {
   return bad;
 }
 
-/* ── the far ranges: five rings of painted mountains round the world, past the terrain's own hills ─────────────
+/* ── the far ranges: five rings of mountains round the world, past the terrain's own hills ─────────────
  * Each a curtain of peaks (a ridged noise along the ring) from under the horizon to its silhouette, unlit and unfogged,
- * painted in vertex colour: a slate blue under the sky's haze, the farthest palest, so the distance reads in layers of
- * colour (aerial perspective) the way the fog cannot this far out (it has everything past 300 m). */
+ * in vertex colour: rock lit warm where its slope faces the low sun and a cool blue in its own shade, darker in the
+ * gullies toward its foot, snow on the high peaks, and every colour carried toward the haze with distance (the farthest
+ * palest: aerial perspective in layers, the way the fog cannot this far out, as it has everything past 300 m). */
 static void build_ranges(cw_node world) {
-  static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 30, 55, 80, 105, 130 }, AMP[5] = { 70, 95, 120, 150, 185 };
-  enum { SEG = 384 };
+  static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 30, 55, 80, 105, 130 }, AMP[5] = { 80, 110, 140, 175, 210 };
+  enum { SEG = 768, ROWS = 8 };
+  const float sun_az = 4.1f; /* the low sun's bearing round the ring (radians, the ring's angle) */
   for (int L = 0; L < 5; L++) {
-    int nv = (SEG + 1) * 2, ni = SEG * 6;
-    float *p = malloc(sizeof(float) * 3 * (size_t)nv), *c = malloc(sizeof(float) * 3 * (size_t)nv);
+    int nv = (SEG + 1) * (ROWS + 1), ni = SEG * ROWS * 6;
+    float *p = malloc(sizeof(float) * 3 * (size_t)nv), *c = malloc(sizeof(float) * 3 * (size_t)nv), *hs = malloc(sizeof(float) * (SEG + 1));
     uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float nx = ca * 6 + 50 * (float)L, nz = sa * 6;
-      float n = fbm(nx, nz, 1300 + (uint32_t)L, 4), ridge = 1 - fabsf(2 * n - 1), h = BASE[L] + AMP[L] * ridge * (0.6f + 0.4f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)); /* (rounded ridges: soft, not paper-cut spikes) */
+      float n = fbm(nx, nz, 1300 + (uint32_t)L, 5), ridge = 1 - fabsf(2 * n - 1);
+      hs[s] = BASE[L] + AMP[L] * ridge * ridge * (0.55f + 0.45f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)) + 6 * fbm(nx * 4, nz * 4, 1320 + (uint32_t)L, 3);
+    }
+    static const float LIT[3] = { 0.62f, 0.52f, 0.42f }, SHD[3] = { 0.16f, 0.2f, 0.3f }, SNOW[3] = { 0.92f, 0.9f, 0.88f }, SNOWSH[3] = { 0.5f, 0.58f, 0.75f };
+    static const float HAZE[3] = { 0.78f, 0.74f, 0.7f }, K[5] = { 0.3f, 0.45f, 0.58f, 0.7f, 0.8f };
+    for (int s = 0; s <= SEG; s++) {
+      float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float x = 320 + ca * RAD[L], z = 320 + sa * RAD[L];
-      p[s * 6] = x, p[s * 6 + 1] = -60, p[s * 6 + 2] = z;
-      p[s * 6 + 3] = x, p[s * 6 + 4] = h, p[s * 6 + 5] = z;
-      /* the hollow's slate blue under its haze, the farther the paler (aerial perspective), lighter toward the haze at the
-       * foot; the far peaks' tips snow */
-      static const float RNG[3] = { 0.14f, 0.24f, 0.4f }, HAZE[3] = { 0.46f, 0.6f, 0.86f }, K[5] = { 0.22f, 0.38f, 0.52f, 0.66f, 0.78f };
-      for (int k = 0; k < 3; k++) {
-        float col = lerpf(RNG[k], HAZE[k], K[L]);
-        c[s * 6 + k] = HAZE[k], c[s * 6 + 3 + k] = col; /* (the foot the haze itself: each ridge fades down into the air) */
+      /* the slope along the ring and how it faces the sun: the ring's tangent, signed by which side of the sun it is */
+      float dh = (hs[s < SEG ? s + 1 : 1] - hs[s > 0 ? s - 1 : SEG - 1]) / (2 * CW_TAU * RAD[L] / SEG);
+      float face = cw_sin(a - sun_az), lit = cw_clampf(0.5f + 1.6f * dh * face + 0.35f * cw_cos(a - sun_az), 0, 1);
+      for (int r = 0; r <= ROWS; r++) {
+        float t = (float)r / ROWS, h = -60 + (hs[s] + 60) * t;
+        int v = s * (ROWS + 1) + r;
+        p[v * 3] = x, p[v * 3 + 1] = h, p[v * 3 + 2] = z;
+        float gully = 0.55f + 0.45f * t; /* darker toward the foot */
+        float snow = L >= 1 ? cw_smoothstep(0.62f, 0.72f, (h - BASE[L]) / AMP[L] + 0.12f * fbm(x * 0.05f, h * 0.05f, 1330, 2)) : 0;
+        float haze_foot = cw_smoothstep(0.35f, 0, t); /* the foot fades into the air */
+        for (int k = 0; k < 3; k++) {
+          float rock = lerpf(SHD[k], LIT[k], lit) * gully, sn = lerpf(SNOWSH[k], SNOW[k], lit);
+          float col = lerpf(rock, sn, snow);
+          col = lerpf(col, HAZE[k], fminf(1, K[L] + haze_foot * (1 - K[L])));
+          c[v * 3 + k] = col;
+        }
       }
     }
-    for (int s = 0; s < SEG; s++) {
-      uint32_t a = (uint32_t)s * 2, b = a + 2;
-      uint32_t q[6] = { a, a + 1, b, b, a + 1, b + 1 };
-      memcpy(ix + s * 6, q, sizeof q);
-    }
+    int k = 0;
+    for (int s = 0; s < SEG; s++)
+      for (int r = 0; r < ROWS; r++) {
+        uint32_t a0 = (uint32_t)(s * (ROWS + 1) + r), b0 = a0 + ROWS + 1;
+        ix[k++] = a0, ix[k++] = a0 + 1, ix[k++] = b0, ix[k++] = b0, ix[k++] = a0 + 1, ix[k++] = b0 + 1;
+      }
     t3_geometry *g = t3_geometry_new();
     t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, nv, 3));
     t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, c, nv, 3));
     t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, ni, 1));
-    free(p), free(c), free(ix);
+    free(p), free(c), free(ix), free(hs);
     t3_material *m = t3_mesh_basic_material_new(0xffffff);
     m->vertex_colors = true, m->fog = false, m->side = T3_DOUBLE_SIDE;
     t3_mesh *mesh = t3_mesh_new(g, m);
@@ -2861,6 +2919,58 @@ static void build_ranges(cw_node world) {
     cw_mesh3d_set_procedural(node, mesh);
     t3_release(mesh), t3_release(g);
   }
+}
+
+/* ── the landmarks: grand shapes on the horizon, so every view has a focal point. North of the hollow, past the
+ * mountains at the world's edge, a colossal ring of weathered stone (an ancient gate of the old kingdom, 300 m across)
+ * stands half sunk behind the peaks, broken near its crown; the haze takes it back into the air by its distance.
+ * Drawn only (nothing reaches it), in the hollow's stone at a giant's scale. */
+static void ring_landmark(cw_node world, float cx, float cy, float cz, float yaw, float R, float r, float gap_at, float gap)
+{
+  enum { NA = 160, NC = 10 };
+  int nv = (NA + 1) * (NC + 1), ni = NA * NC * 6;
+  float *p = malloc(sizeof(float) * 3 * (size_t)nv), *n = malloc(sizeof(float) * 3 * (size_t)nv), *uv = malloc(sizeof(float) * 2 * (size_t)nv);
+  uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
+  const float cyw = cw_cos(yaw), syw = cw_sin(yaw);
+  for (int i = 0; i <= NA; i++) {
+    float t = (float)i / NA, th = -0.25f * CW_PI + t * (CW_TAU - gap), a = th + gap_at + gap; /* (the arc from past the gap round to it) */
+    float ca = cw_cos(a), sa = cw_sin(a);
+    for (int j = 0; j <= NC; j++) {
+      float ph = (float)j / NC * CW_TAU, cp = cw_cos(ph), sp = cw_sin(ph);
+      /* a weathered section: a rounded square, eaten by noise, thinner toward the broken ends */
+      float end = cw_smoothstep(0, 0.04f, t) * cw_smoothstep(1, 0.96f, t);
+      float sq = 1.0f / fmaxf(fabsf(cp), fabsf(sp)) * 0.35f + 0.65f;
+      float w = r * sq * (0.55f + 0.45f * end) * (0.85f + 0.3f * fbm(a * 9, ph * 2, 1400, 3));
+      float rr = R + cp * w, y = sp * w * 1.2f;
+      float lx = ca * rr, ly = sa * rr, lz = y;
+      int v = i * (NC + 1) + j;
+      p[v * 3] = cx + lx * cyw + lz * syw, p[v * 3 + 1] = cy + ly, p[v * 3 + 2] = cz - lx * syw + lz * cyw;
+      float nx = ca * cp, ny = sa * cp, nz = sp;
+      n[v * 3] = nx * cyw + nz * syw, n[v * 3 + 1] = ny, n[v * 3 + 2] = -nx * syw + nz * cyw;
+      uv[v * 2] = t * (CW_TAU - gap) * R / 14, uv[v * 2 + 1] = (float)j / NC * CW_TAU * r / 14;
+    }
+  }
+  int k = 0;
+  for (int i = 0; i < NA; i++)
+    for (int j = 0; j < NC; j++) {
+      uint32_t a0 = (uint32_t)(i * (NC + 1) + j), b0 = a0 + NC + 1;
+      ix[k++] = a0, ix[k++] = b0, ix[k++] = a0 + 1, ix[k++] = a0 + 1, ix[k++] = b0, ix[k++] = b0 + 1;
+    }
+  t3_geometry *g = t3_geometry_new();
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, nv, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, n, nv, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, nv, 2));
+  t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, ni, 1));
+  free(p), free(n), free(uv), free(ix);
+  t3_mesh *mesh = t3_mesh_new(g, world_material(MT_STONE, 1));
+  mesh->base.cast_shadow = false, mesh->base.receive_shadow = false;
+  cw_node node = cw_node_new("MeshInstance3D", "Landmark");
+  cw_node_add_child(world, node);
+  cw_mesh3d_set_procedural(node, mesh);
+  t3_release(mesh), t3_release(g);
+}
+static void build_landmarks(cw_node world) {
+  ring_landmark(world, 175, 40, -190, 0.25f, 150, 16, 0.68f * CW_PI, 0.22f); /* north of the hollow */
 }
 
 /* ── the foliage's density maps: tall grass and flowers along the paths' edges, bushes, ferns and flowers out in the

@@ -1,0 +1,1 @@
+rock.glb: Poly Haven "boulder_01" (https://polyhaven.com/a/boulder_01), CC0 1.0 (https://polyhaven.com/license). Decimated and sized by tools/make-scans.sh.

@@ -37,7 +37,35 @@ Motion: the characters' clips, from CC0 motion libraries on the same rig as the 
               with the joints staggered). The result is assets/anim/ual.glb (with the libraries' mannequin to carry the
               rig); the engine's packer retargets it onto each figure (assets/models/*.glb.cwimport).
 
-World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the village props, from CC0 stylized packs
+World (realistic): the ground, rock, plants, trees, sky and the buildings' surfaces, from CC0 photographs and scans
+  sources     Poly Haven (https://polyhaven.com, CC0 1.0: https://polyhaven.com/license):
+                ground layers (tools/make-ground.mjs): leafy_grass, forest_ground_04, coast_sand_rocks_02, rock_face,
+                forest_floor, mossy_cobblestone, burned_ground_01
+                building surfaces (tools/make-masonry.mjs): castle_wall_slates, medieval_blocks_05,
+                white_sandstone_blocks_02, grey_stone_path, old_planks_02, roof_slates_02; and on the village kit's
+                walls, roofs and gables (tools/make-real-village.mjs): stone_wall_04, worn_mossy_plasterwall,
+                weathered_brown_planks, clay_roof_tiles_02
+                scanned rock (tools/make-scans.sh): boulder_01, namaqualand_boulder_03, rock_face_01, rock_face_02,
+                mountainside, namaqualand_cliff_01, namaqualand_cliff_02, namaqualand_boulders_01, rock_moss_set_01,
+                rock_moss_set_02
+                scanned plants (tools/make-scans.sh): fern_02, shrub_02, celandine_01, dandelion_01, grass_medium_02,
+                nettle_plant; and the grass tuft card from grass_medium_01 (tools/real/src, its licence beside it)
+              ambientCG (https://ambientcg.com, CC0 1.0: https://docs.ambientcg.com/license/): Snow006 (the snow layer);
+                the trees' bark (Bark001, Bark011, Bark012 and the sets the configs name) and leaf sets (LeafSet004,
+                LeafSet016, with Poly Haven's searsia_lucida, fir_tree_01 and pine_tree_01 twigs)
+              CC0 asks for nothing; the credit is given anyway.
+  trees       grown by EZ-Tree 1.1 (Daniel Greenheck, MIT: https://github.com/dgreenheck/ez-tree) from the configs in
+              tools/eztree/configs (each names its bark and leaf sources), with the leaf cards cut from the photographs
+              above (tools/eztree/gen.mjs, cards.mjs); tools/make-real-trees.mjs splits each into the trunk and the crown
+              the game sways. The generated meshes are program output.
+  changes     every scan joined, decimated, sized and given one matte material in headless Blender
+              (tools/real/convert_scans.py; Blender is a tool, its output is ours); the ground and building maps graded
+              to each region's palette, their tile-sized patches taken out, checked to tile; the clouds are noise lit
+              by the low sun (tools/make-clouds.mjs); the far ranges and the ring on the northern horizon are built by
+              world.c.
+
+Village kit: the shapes of the houses' walls, roofs and gables, the village props, the raiders' axe, the marsh's reeds,
+the paths' pebbles and the glowcap wood's mushrooms, from CC0 packs
   sources     Quaternius, "Stylized Nature MegaKit" (Standard, free), "Medieval Village MegaKit" (Standard, free) and
               "Fantasy Props MegaKit" (Standard, free), CC0 1.0 Universal (public domain dedication):
                 https://opengameart.org/sites/default/files/stylized_nature_megakitstandard.zip

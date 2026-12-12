@@ -1,0 +1,1 @@
+rock_moss_a.glb: Poly Haven "rock_moss_set_01" (https://polyhaven.com/a/rock_moss_set_01), CC0 1.0 (https://polyhaven.com/license). By tools/make-scans.sh.

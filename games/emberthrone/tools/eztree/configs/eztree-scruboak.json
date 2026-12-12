@@ -1,0 +1,330 @@
+{
+  "name": "eztree-scruboak",
+  "species": "Gambel / scrub oak (multi-stem shrubby small tree, lobed dusty-olive leaves)",
+  "height": 4,
+  "preset": "Oak Small",
+  "options": {
+    "seed": 5150,
+    "type": "deciduous",
+    "branch": {
+      "levels": 3,
+      "children": {
+        "0": 5,
+        "1": 3,
+        "2": 4
+      },
+      "angle": {
+        "1": 28,
+        "2": 45,
+        "3": 50
+      },
+      "start": {
+        "1": 0.1,
+        "2": 0.3,
+        "3": 0.2
+      },
+      "length": {
+        "0": 4,
+        "1": 18,
+        "2": 8,
+        "3": 4
+      },
+      "radius": {
+        "0": 1.1,
+        "1": 0.7,
+        "2": 0.6,
+        "3": 0.6
+      },
+      "sections": {
+        "0": 3,
+        "1": 7,
+        "2": 4,
+        "3": 3
+      },
+      "segments": {
+        "0": 6,
+        "1": 5,
+        "2": 4,
+        "3": 3
+      },
+      "taper": {
+        "0": 0.3,
+        "1": 0.65,
+        "2": 0.7,
+        "3": 0.8
+      },
+      "gnarliness": {
+        "0": 0.1,
+        "1": 0.18,
+        "2": 0.25,
+        "3": 0.2
+      },
+      "twist": {
+        "0": 0.2,
+        "1": 0.1,
+        "2": 0,
+        "3": 0
+      },
+      "force": {
+        "direction": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "strength": 0.02
+      }
+    },
+    "leaves": {
+      "billboard": "double",
+      "count": 5,
+      "start": 0.3,
+      "angle": 45,
+      "size": 3.2,
+      "sizeVariance": 0.3
+    }
+  },
+  "bark": {
+    "texture": "../../../../../out/eztree-tex/Bark001/Bark001_1K-JPG_Color.jpg",
+    "tileMeters": 0.5,
+    "grade": {
+      "sat": 0.8,
+      "tint": [
+        1,
+        0.96,
+        0.9
+      ],
+      "gain": 0.9
+    }
+  },
+  "leafNormalBlend": 0.65,
+  "card": {
+    "size": 1024,
+    "sources": {
+      "oak": {
+        "diff": "../../../../../out/eztree-tex/LeafSet016/LeafSet016_2K-PNG_Color.png",
+        "alpha": "../../../../../out/eztree-tex/LeafSet016/LeafSet016_2K-PNG_Opacity.png"
+      },
+      "twig": {
+        "diff": "../../../../../out/eztree-tex/searsia_lucida_diff_2k.png",
+        "alpha": "../../../../../out/eztree-tex/searsia_lucida_alpha_2k.png"
+      }
+    },
+    "sprites": {
+      "t": {
+        "src": "twig",
+        "rect": [
+          552,
+          1008,
+          400,
+          1040
+        ],
+        "base": [
+          570,
+          2044
+        ],
+        "tip": [
+          687,
+          1012
+        ]
+      },
+      "l0": {
+        "src": "oak",
+        "rect": [
+          72,
+          1144,
+          584,
+          792
+        ],
+        "base": [
+          364,
+          1936
+        ],
+        "tip": [
+          364,
+          1144
+        ]
+      },
+      "l1": {
+        "src": "oak",
+        "rect": [
+          688,
+          96,
+          536,
+          776
+        ],
+        "base": [
+          956,
+          872
+        ],
+        "tip": [
+          956,
+          96
+        ]
+      },
+      "l2": {
+        "src": "oak",
+        "rect": [
+          88,
+          64,
+          456,
+          872
+        ],
+        "base": [
+          316,
+          936
+        ],
+        "tip": [
+          316,
+          64
+        ]
+      },
+      "l3": {
+        "src": "oak",
+        "rect": [
+          776,
+          1168,
+          512,
+          752
+        ],
+        "base": [
+          1032,
+          1920
+        ],
+        "tip": [
+          1032,
+          1168
+        ]
+      },
+      "l4": {
+        "src": "oak",
+        "rect": [
+          1408,
+          1160,
+          480,
+          776
+        ],
+        "base": [
+          1648,
+          1936
+        ],
+        "tip": [
+          1648,
+          1160
+        ]
+      },
+      "l5": {
+        "src": "oak",
+        "rect": [
+          1344,
+          120,
+          576,
+          752
+        ],
+        "base": [
+          1632,
+          872
+        ],
+        "tip": [
+          1632,
+          120
+        ]
+      }
+    },
+    "grade": {
+      "sat": 0.52,
+      "tint": [
+        1,
+        0.97,
+        0.8
+      ],
+      "gain": 0.88
+    },
+    "place": [
+      {
+        "sprite": "t",
+        "at": [
+          0.47,
+          0
+        ],
+        "angle": 4,
+        "len": 0.92,
+        "shade": 0.9
+      },
+      {
+        "scatter": {
+          "sprites": [
+            "l0",
+            "l1",
+            "l2",
+            "l3",
+            "l4",
+            "l5"
+          ],
+          "n": 14,
+          "seed": 31,
+          "x": [
+            0.22,
+            0.78
+          ],
+          "y": [
+            0.12,
+            0.7
+          ],
+          "angle": [
+            -35,
+            35
+          ],
+          "len": [
+            0.17,
+            0.24
+          ],
+          "shade": [
+            0.62,
+            0.82
+          ],
+          "outward": 1
+        }
+      },
+      {
+        "scatter": {
+          "sprites": [
+            "l0",
+            "l1",
+            "l2",
+            "l3",
+            "l4",
+            "l5"
+          ],
+          "n": 16,
+          "seed": 32,
+          "x": [
+            0.2,
+            0.8
+          ],
+          "y": [
+            0.2,
+            0.8
+          ],
+          "angle": [
+            -40,
+            40
+          ],
+          "len": [
+            0.16,
+            0.23
+          ],
+          "shade": [
+            0.85,
+            1.05
+          ],
+          "outward": 1
+        }
+      }
+    ]
+  },
+  "credits": [
+    "Bark: ambientCG Bark001 (CC0) https://ambientcg.com/view?id=Bark001 ; ambientCG licence https://docs.ambientcg.com/license/",
+    "Oak leaves: ambientCG LeafSet016 Color + Opacity (CC0) https://ambientcg.com/view?id=LeafSet016 ; ambientCG licence https://docs.ambientcg.com/license/",
+    "Twig: Poly Haven 'Searsia lucida' diff + alpha (CC0) https://polyhaven.com/a/searsia_lucida by James Ray Cock (modeling) + Jenelle van Heerden (photography); Poly Haven licence https://polyhaven.com/license"
+  ]
+}

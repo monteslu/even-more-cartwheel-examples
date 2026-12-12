@@ -1,0 +1,272 @@
+{
+ "name": "ember-willow",
+ "species": "marsh willow (leaning trunk, drooping crown)",
+ "height": 9,
+ "preset": "Ash Medium",
+ "options": {
+  "seed": 4404,
+  "type": "deciduous",
+  "branch": {
+   "force": {
+    "direction": {
+     "x": 0,
+     "y": -1,
+     "z": 0
+    },
+    "strength": 0.06
+   }
+  },
+  "leaves": {
+   "billboard": "double",
+   "count": 7,
+   "start": 0.25,
+   "angle": 60,
+   "size": 2.6,
+   "sizeVariance": 0.3
+  }
+ },
+ "bark": {
+  "texture": "../../../../../out/eztree-tex/Bark012/Bark012_1K-JPG_Color.jpg",
+  "tileMeters": 0.6,
+  "grade": {
+   "sat": 0.6,
+   "tint": [
+    0.95,
+    1,
+    0.95
+   ],
+   "gain": 0.85
+  }
+ },
+ "leafNormalBlend": 0.65,
+ "card": {
+  "size": 1024,
+  "sources": {
+   "twig": {
+    "diff": "../../../../../out/eztree-tex/searsia_lucida_diff_2k.png",
+    "alpha": "../../../../../out/eztree-tex/searsia_lucida_alpha_2k.png"
+   },
+   "heart": {
+    "diff": "../../../../../out/eztree-tex/LeafSet004/LeafSet004_2K-PNG_Color.png",
+    "alpha": "../../../../../out/eztree-tex/LeafSet004/LeafSet004_2K-PNG_Opacity.png"
+   }
+  },
+  "sprites": {
+   "l0": {
+    "src": "heart",
+    "rect": [
+     224,
+     86,
+     474,
+     908
+    ],
+    "base": [
+     461,
+     994
+    ],
+    "tip": [
+     461,
+     86
+    ]
+   },
+   "l1": {
+    "src": "heart",
+    "rect": [
+     766,
+     89,
+     506,
+     922
+    ],
+    "base": [
+     1019,
+     1011
+    ],
+    "tip": [
+     1019,
+     89
+    ]
+   },
+   "l2": {
+    "src": "heart",
+    "rect": [
+     1322,
+     124,
+     535,
+     834
+    ],
+    "base": [
+     1589,
+     958
+    ],
+    "tip": [
+     1589,
+     124
+    ]
+   },
+   "l3": {
+    "src": "heart",
+    "rect": [
+     256,
+     1084,
+     470,
+     877
+    ],
+    "base": [
+     491,
+     1961
+    ],
+    "tip": [
+     491,
+     1084
+    ]
+   },
+   "l4": {
+    "src": "heart",
+    "rect": [
+     849,
+     1107,
+     436,
+     852
+    ],
+    "base": [
+     1067,
+     1959
+    ],
+    "tip": [
+     1067,
+     1107
+    ]
+   },
+   "l5": {
+    "src": "heart",
+    "rect": [
+     1380,
+     1123,
+     468,
+     830
+    ],
+    "base": [
+     1614,
+     1953
+    ],
+    "tip": [
+     1614,
+     1123
+    ]
+   },
+   "t": {
+    "src": "twig",
+    "rect": [
+     552,
+     1008,
+     400,
+     1040
+    ],
+    "base": [
+     570,
+     2044
+    ],
+    "tip": [
+     687,
+     1012
+    ]
+   }
+  },
+  "grade": {
+   "sat": 0.85,
+   "tint": [
+    0.75,
+    1,
+    0.72
+   ],
+   "gain": 0.82
+  },
+  "place": [
+   {
+    "sprite": "t",
+    "at": [
+     0.47,
+     0
+    ],
+    "angle": 4,
+    "len": 0.92,
+    "shade": 0.9
+   },
+   {
+    "scatter": {
+     "sprites": [
+      "l0",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5"
+     ],
+     "n": 12,
+     "seed": 7202,
+     "x": [
+      0.2,
+      0.8
+     ],
+     "y": [
+      0.12,
+      0.72
+     ],
+     "angle": [
+      -40,
+      40
+     ],
+     "len": [
+      0.2,
+      0.28
+     ],
+     "shade": [
+      0.62,
+      0.8200000000000001
+     ],
+     "outward": 1
+    }
+   },
+   {
+    "scatter": {
+     "sprites": [
+      "l0",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5"
+     ],
+     "n": 14,
+     "seed": 7203,
+     "x": [
+      0.18,
+      0.82
+     ],
+     "y": [
+      0.2,
+      0.82
+     ],
+     "angle": [
+      -45,
+      45
+     ],
+     "len": [
+      0.19,
+      0.27
+     ],
+     "shade": [
+      0.88,
+      1.08
+     ],
+     "outward": 1
+    }
+   }
+  ]
+ },
+ "credits": [
+  "Twig: Poly Haven 'Searsia lucida' diff + alpha (CC0) https://polyhaven.com/a/searsia_lucida by James Ray Cock (modeling) + Jenelle van Heerden (photography); Poly Haven licence https://polyhaven.com/license",
+  "Leaves: ambientCG LeafSet004 Color + Opacity (CC0) https://ambientcg.com/view?id=LeafSet004 ; ambientCG licence https://docs.ambientcg.com/license/",
+  "Bark: ambientCG Bark012 (CC0) https://ambientcg.com/view?id=Bark012 ; ambientCG licence https://docs.ambientcg.com/license/"
+ ]
+}

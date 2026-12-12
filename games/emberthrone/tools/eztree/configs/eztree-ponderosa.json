@@ -1,0 +1,212 @@
+{
+  "name": "eztree-ponderosa",
+  "species": "ponderosa pine (tall, straight, open upper crown, needle tufts)",
+  "height": 16,
+  "preset": "Pine Large",
+  "options": {
+    "seed": 4242,
+    "type": "evergreen",
+    "branch": {
+      "levels": 2,
+      "children": {
+        "0": 26,
+        "1": 4
+      },
+      "angle": {
+        "1": 95,
+        "2": 45
+      },
+      "start": {
+        "1": 0.42,
+        "2": 0.3
+      },
+      "length": {
+        "0": 60,
+        "1": 30,
+        "2": 10
+      },
+      "radius": {
+        "0": 1.6,
+        "1": 0.3,
+        "2": 0.5
+      },
+      "sections": {
+        "0": 10,
+        "1": 5,
+        "2": 3
+      },
+      "segments": {
+        "0": 8,
+        "1": 4,
+        "2": 3
+      },
+      "gnarliness": {
+        "0": 0.03,
+        "1": 0.18,
+        "2": 0.25
+      },
+      "taper": {
+        "0": 0.7,
+        "1": 0.7,
+        "2": 0.7
+      },
+      "twist": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "force": {
+        "direction": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "strength": 0.025
+      }
+    },
+    "leaves": {
+      "billboard": "double",
+      "count": 5,
+      "start": 0.55,
+      "angle": 30,
+      "size": 4.6,
+      "sizeVariance": 0.3
+    }
+  },
+  "bark": {
+    "texture": "../../../../../out/eztree-tex/Bark014/Bark014_1K-JPG_Color.jpg",
+    "tileMeters": 1.2,
+    "grade": {
+      "sat": 1.15,
+      "tint": [
+        1.08,
+        0.98,
+        0.9
+      ],
+      "gain": 1.05
+    }
+  },
+  "leafNormalBlend": 0.6,
+  "card": {
+    "size": 1024,
+    "sources": {
+      "pine": {
+        "diff": "../../../../../out/eztree-tex/pine_tree_01_twig_diff_2k.png",
+        "alpha": "../../../../../out/eztree-tex/pine_tree_01_twig_alpha_2k.png"
+      }
+    },
+    "sprites": {
+      "a": {
+        "src": "pine",
+        "rect": [
+          72,
+          88,
+          376,
+          816
+        ],
+        "base": [
+          280,
+          900
+        ],
+        "tip": [
+          262,
+          100
+        ]
+      },
+      "b": {
+        "src": "pine",
+        "rect": [
+          1328,
+          696,
+          592,
+          368
+        ],
+        "base": [
+          1375,
+          940
+        ],
+        "tip": [
+          1905,
+          740
+        ]
+      }
+    },
+    "grade": {
+      "sat": 0.85,
+      "tint": [
+        1.02,
+        1,
+        0.86
+      ],
+      "gain": 1.18
+    },
+    "place": [
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -62,
+        "len": 0.62,
+        "shade": 0.8
+      },
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 60,
+        "len": 0.6,
+        "flip": true,
+        "shade": 0.8
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -32,
+        "len": 0.85,
+        "shade": 0.9
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 30,
+        "len": 0.85,
+        "flip": true,
+        "shade": 0.92
+      },
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -12,
+        "len": 0.8,
+        "shade": 1
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 4,
+        "len": 0.95,
+        "shade": 1.05
+      }
+    ]
+  },
+  "credits": [
+    "Bark: ambientCG Bark014 (CC0) https://ambientcg.com/view?id=Bark014 ; ambientCG licence https://docs.ambientcg.com/license/",
+    "Needle twigs: Poly Haven 'Pine Tree 01' twig_diff + twig_alpha (CC0) https://polyhaven.com/a/pine_tree_01 by Rob Tuytel (photography) + Rico Cilliers (modeling); Poly Haven licence https://polyhaven.com/license"
+  ]
+}

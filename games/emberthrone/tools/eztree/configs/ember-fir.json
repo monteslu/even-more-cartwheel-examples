@@ -1,0 +1,218 @@
+{
+ "name": "ember-fir",
+ "species": "fir (narrow cone, snow line)",
+ "height": 14,
+ "preset": "Pine Large",
+ "options": {
+  "seed": 9001,
+  "type": "evergreen",
+  "branch": {
+   "levels": 1,
+   "children": {
+    "0": 70
+   },
+   "angle": {
+    "1": 100
+   },
+   "start": {
+    "1": 0.2
+   },
+   "length": {
+    "0": 60,
+    "1": 20
+   },
+   "radius": {
+    "0": 1.3,
+    "1": 0.3
+   },
+   "sections": {
+    "0": 12,
+    "1": 4
+   },
+   "segments": {
+    "0": 8,
+    "1": 3
+   },
+   "gnarliness": {
+    "0": 0.02,
+    "1": 0.1
+   },
+   "force": {
+    "direction": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    },
+    "strength": 0
+   }
+  },
+  "leaves": {
+   "billboard": "double",
+   "count": 11,
+   "start": 0.15,
+   "angle": 30,
+   "size": 4.2,
+   "sizeVariance": 0.3
+  }
+ },
+ "bark": {
+  "texture": "../../../../../out/eztree-tex/Bark001/Bark001_1K-JPG_Color.jpg",
+  "tileMeters": 1,
+  "grade": {
+   "sat": 1,
+   "tint": [
+    1,
+    0.95,
+    0.9
+   ],
+   "gain": 0.85
+  }
+ },
+ "leafNormalBlend": 0.6,
+ "card": {
+  "size": 1024,
+  "sources": {
+   "fir": {
+    "diff": "../../../../../out/eztree-tex/fir_tree_01_twig_diff_2k.png",
+    "alpha": "../../../../../out/eztree-tex/fir_tree_01_twig_alpha_2k.png"
+   }
+  },
+  "sprites": {
+   "a": {
+    "src": "fir",
+    "rect": [
+     632,
+     824,
+     688,
+     768
+    ],
+    "base": [
+     986,
+     1583
+    ],
+    "tip": [
+     1005,
+     834
+    ]
+   },
+   "b": {
+    "src": "fir",
+    "rect": [
+     1296,
+     928,
+     664,
+     776
+    ],
+    "base": [
+     1614,
+     1695
+    ],
+    "tip": [
+     1735,
+     947
+    ]
+   },
+   "c": {
+    "src": "fir",
+    "rect": [
+     1336,
+     88,
+     584,
+     672
+    ],
+    "base": [
+     1662,
+     752
+    ],
+    "tip": [
+     1704,
+     96
+    ]
+   },
+   "d": {
+    "src": "fir",
+    "rect": [
+     384,
+     96,
+     496,
+     544
+    ],
+    "base": [
+     626,
+     633
+    ],
+    "tip": [
+     612,
+     103
+    ]
+   }
+  },
+  "grade": {
+   "sat": 0.7,
+   "tint": [
+    1,
+    1,
+    0.9
+   ],
+   "gain": 1.3
+  },
+  "place": [
+   {
+    "sprite": "d",
+    "at": [
+     0.5,
+     0.03
+    ],
+    "angle": -55,
+    "len": 0.6,
+    "shade": 0.8
+   },
+   {
+    "sprite": "c",
+    "at": [
+     0.5,
+     0.03
+    ],
+    "angle": 55,
+    "len": 0.6,
+    "flip": true,
+    "shade": 0.8
+   },
+   {
+    "sprite": "b",
+    "at": [
+     0.5,
+     0.03
+    ],
+    "angle": -25,
+    "len": 0.85,
+    "shade": 0.92
+   },
+   {
+    "sprite": "a",
+    "at": [
+     0.5,
+     0.03
+    ],
+    "angle": 24,
+    "len": 0.85,
+    "flip": true,
+    "shade": 0.95
+   },
+   {
+    "sprite": "c",
+    "at": [
+     0.5,
+     0.03
+    ],
+    "angle": 0,
+    "len": 0.95,
+    "shade": 1.05
+   }
+  ]
+ },
+ "credits": [
+  "Fir sprays: Poly Haven 'Fir Tree 01' twig_diff + twig_alpha (CC0) https://polyhaven.com/a/fir_tree_01 by Rob Tuytel (photography) + Rico Cilliers (modeling); Poly Haven licence https://polyhaven.com/license",
+  "Bark: ambientCG Bark001 (CC0) https://ambientcg.com/view?id=Bark001 ; ambientCG licence https://docs.ambientcg.com/license/"
+ ]
+}

@@ -1,0 +1,1 @@
+outcrop_b.glb: Poly Haven "rock_face_02" (https://polyhaven.com/a/rock_face_02), CC0 1.0 (https://polyhaven.com/license). By tools/make-scans.sh.
