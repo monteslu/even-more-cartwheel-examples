@@ -169,8 +169,8 @@ sky.
 Mood comes from colour, not darkness: a warm key sun at mid-morning and a cool blue fill from the sky, so shade reads
 coloured and shadows are short and a little soft (1024 a cascade), a rim of light round every figure; each region has its own light (fog colour and density, ambient, sky and ground
 light, the sun's colour, exposure), blended by where the camera is: a clear gold morning in the hollow, amber in the
-canyon under a cool lavender haze, teal and violet mist on the marsh, a crimson sunset at the keep, cold bright air on
-the heights, lantern light in the underway, deep green and a violet glow in the wood. A contrast grade (an S-curve
+canyon under a cool lavender haze, teal and violet mist on the marsh, a crimson sunset at the keep, a warm low sun and blue
+snow shadows on the heights, lantern light in the underway, amber gills against blue haze in the wood. A contrast grade (an S-curve
 with a black point, a 3D LUT after tone mapping) keeps every region mid-key with real darks (tests/emberthrone-look.mjs).
 
 ## Characters

@@ -228,6 +228,52 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     }
     pt = HIGH[nr];
   }
+  /* Frostspine. Broken, overlapping ridges rise beyond the firs. Keep
+   * the shrine, both houses and the line through the pass on low snow. */
+  if (x > 338 && x < 555 && z < 205) {
+    static const float peaks[][5] = {
+      {387,59,30,31,35}, {402,48,24,35,51}, {426,71,24,20,21},
+      {446,48,44,35,63}, {461,60,25,27,46}, {486,78,22,25,25},
+      {507,108,34,51,67}, {484,131,24,28,35}, {516,149,37,43,54},
+      {472,164,43,29,26}, {438,177,30,27,38}, {407,160,24,24,23},
+      {386,141,13,15,11}, {417,90,11,12,6}, {463,118,10,14,6}
+    };
+    float fold = fbm(x/12,z/10,914,4)-.5f;
+    float shear = fbm(x/28,z/24,915,3)-.5f;
+    float lift = 0;
+    for (int i = 0; i < (int)CW_ARRAY_LEN(peaks); i++) {
+      const float *p = peaks[i];
+      float dz = z-p[1], v = dz/p[3];
+      if (fabsf(v) > 1) continue;
+      float u = (x-p[0]+.32f*dz+fold*4)/p[2];
+      float d = fmaxf(.78f*fabsf(u)+.7f*fabsf(v), fmaxf(fabsf(u),fabsf(v)));
+      lift = fmaxf(lift,p[4]*(1-d));
+    }
+    h += lift * (1 + .48f*fold + .24f*shear);
+    if (lift > 4) pt = 1;
+  }
+  /* Each hairpin grades its own shoulders. Blend the nearest road
+   * heights across the slope between turns before laying the ramps. */
+  if (x > 293 && x < 399 && z > 84 && z < 181) {
+    float d2 = 625, sum = 0, grade = 0;
+    for (int i = 0; i < NRAMPS; i++) {
+      const ramp *r = &RAMPS[i];
+      if (r->ax < 304 || r->az < 108 || r->az > 168 || r->bx > 378) continue;
+      float dx = r->bx-r->ax, dz = r->bz-r->az;
+      float t = cw_clampf(((x-r->ax)*dx+(z-r->az)*dz)/(dx*dx+dz*dz),0,1);
+      float dd = dist2(x,z,r->ax+t*dx,r->az+t*dz);
+      d2 = fminf(dd,d2);
+      float k = 1/(1+dd);
+      grade += k*k*k*lerpf(r->ah,r->bh,t);
+      sum += k*k*k;
+    }
+    if (sum > 0) grade /= sum;
+    float d = sqrtf(d2);
+    float edge = 9+9*fbm(x/9,z/10,916,3);
+    float weight = (1-smooth01(2.7f,edge,d))*smooth01(293,310,x)*(1-smooth01(169,181,z));
+    h = lerpf(h, grade + .15f*d, weight);
+    if (grade > 27 && weight > .16f) pt = 1;
+  }
   /* The crossing fans out as it reaches the wood. Grade its banks
    * outside the footpath so the rock layers have room to break up. */
   if (x > 312 && x < 416 && z > 226 && z < 340) {
@@ -288,6 +334,11 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
       float bend = 1.6f * (vnoise(0, z / 9, 419) - 0.5f);
       float edge = fbm(x / 4, z / 5, 420, 3);
       w = fminf(w, 1 - smooth01(0.35f + edge, 2.1f + edge, fabsf(x - 160 - bend)));
+    }
+    if (RAMPS[i].ax >= 304 && RAMPS[i].az >= 108 && RAMPS[i].az <= 168 && rh > 25) {
+      float snow = smooth01(25,42,rh);
+      float drift = fbm(x/4,z/5,917,3);
+      w *= 1-snow*smooth01(.42f,.7f,drift);
     }
     if (w > 0.7f) pt = RAMPS[i].paint, ob = 0;
     else if (w > 0.45f && (w - 0.45f) / 0.25f > ob) ob = (w - 0.45f) / 0.25f, opt = RAMPS[i].paint; /* a soft edge into what is beside it (narrow: a blended texel reads two layers) */
@@ -1902,16 +1953,139 @@ static void lantern(int rg, float x, float y, float z, float r, float g, float b
   cw_node3d_set_position(l, (t3_vec3){ x, y, z });
   if (nlamps < 64) LAMPS[nlamps++] = l;
 }
+/* Octagonal masonry courses, a hollow lantern storey and a swept
+ * slate cap. The little corner pinnacles use the same profile. */
+static void frost_course(float x, float z, float y0, float y1, float r0, float r1, int mt, float shade) {
+  mbuf *b = &MB[RG_HEIGHTS][mt];
+  float slope = (r0-r1)*.9238795f/(y1-y0), inv = 1/sqrtf(1+slope*slope);
+  mb_reserve(b,32,48);
+  for (int i = 0; i < 8; i++) {
+    float a = i*CW_PI/4, c = cw_cos(a), s = cw_sin(a);
+    uint32_t start = b->nv;
+    for (int k = 0; k < 4; k++) {
+      float radius = k < 2 ? r0 : r1, side = (k == 1 || k == 2 ? 1 : -1)*.3826834f*radius;
+      int u = b->nv++;
+      float *p = b->p+u*3, *n = b->n+u*3, *col = b->c+u*3;
+      p[0] = x+s*radius*.9238795f+c*side;
+      p[1] = k < 2 ? y0 : y1;
+      p[2] = z+c*radius*.9238795f-s*side;
+      n[0] = s*inv, n[1] = slope*inv, n[2] = c*inv;
+      b->uv[2*u] = side/3.6f;
+      b->uv[2*u+1] = -p[1]/3.6f;
+      float v = shade*(.9f+.15f*hash01(i,mt,584));
+      col[0] = v, col[1] = v*(mt == MT_IRON ? .53f : 1.05f), col[2] = v*(mt == MT_IRON ? .19f : 1.19f);
+    }
+    uint32_t q[] = {start,start+1,start+2,start,start+2,start+3};
+    memcpy(b->ix+b->ni,q,sizeof q);
+    b->ni += 6;
+  }
+}
+static void frost_beacon(float x, float z, float scale) {
+  const int R = RG_HEIGHTS;
+  float base = ground_min(x,z,4*scale,4*scale,0)-1;
+  float y = world_height(x,z) + 15*scale;
+  float top = y + 6*scale;
+  frost_course(x,z,base,y,3.82f*scale,2.86f*scale,MT_STONE,.77f);
+  col_box(R,x,(base+y)/2,z,3.35f*scale,(y-base)/2,3.35f*scale,0);
+  for (int k = 0; k < 3; k++) {
+    float h = y-(3.1f+4.5f*k)*scale;
+    float r = (3.4f+.26f*k)*scale;
+    frost_course(x,z,h-.57f*scale,h-.21f*scale,r-.45f*scale,r,MT_FLAG,.68f);
+    frost_course(x,z,h-.21f*scale,h,r,r,MT_IRON,2.35f);
+    frost_course(x,z,h,h+.32f*scale,r,r-.35f*scale,MT_MARBLE,.82f);
+  }
+  for (int i = 0; i < 8; i++) {
+    float a = i*CW_PI/4, s = cw_sin(a), c = cw_cos(a);
+    float px = x+3.12f*s*scale, pz = z+3.12f*c*scale;
+    mb_box(&MB[R][MT_FLAG],px,(y+base)/2,pz,.29f*scale,(y-base)/2,.49f*scale,a,3.1f);
+    float foot = y-8.1f*scale;
+    mb_box(&MB[R][MT_STONE],px,(foot+base)/2,pz,.55f*scale,(foot-base)/2,.78f*scale,a,3.3f);
+    mb_box(&MB[R][MT_FLAG],px,foot,pz,.63f*scale,.22f*scale,.84f*scale,a,2.8f);
+    frost_course(px,pz,foot+.17f*scale,foot+2.7f*scale,.59f*scale,.09f*scale,MT_SLATE,.83f);
+    mb_box(&MB[R][MT_STONE],px,(top+y)/2,pz,.28f*scale,3*scale,.34f*scale,a,3);
+    mb_box(&MB[R][MT_IRON],x+s*2.87f*scale,y-3.6f*scale,z+c*2.87f*scale,.66f*scale,1.36f*scale,.075f*scale,a,2);
+    for (int j = 0; j < 3; j++)
+      mb_box(&MB[R][MT_MARBLE],px,top-(.32f+j*.47f)*scale,pz,(1.11f-.31f*j)*scale,.26f*scale,.41f*scale,a,2.4f);
+    if (i%2 == 0) {
+      frost_course(px,pz,y-.4f*scale,y+1.3f*scale,.61f*scale,.56f*scale,MT_MARBLE,.96f);
+      frost_course(px,pz,y+1.3f*scale,y+3.8f*scale,.69f*scale,.02f*scale,MT_SLATE,.72f);
+    }
+  }
+  static const float courses[][5] = {
+    {-1,-.25f,3,4,.8f}, {-.25f,.06f,4,4,.95f}, {.06f,.27f,4,.01f,1.4f},
+    {5.7f,6,3.1f,4.5f,.72f}, {6,6.7f,4.5f,3.68f,1.5f},
+    {6.7f,8.8f,3.68f,2.42f,.8f}, {8.8f,9.1f,2.42f,2.58f,2.3f},
+    {9.1f,14.4f,2.58f,.5f,.78f}, {14.4f,15,.5f,.63f,2.4f}, {15,18,.63f,.012f,2.4f}
+  };
+  for (int j = 0; j < (int)CW_ARRAY_LEN(courses); j++) {
+    const float *a = courses[j];
+    int mt = j < 3 || j == 4 ? MT_MARBLE : j == 6 || j >= 8 ? MT_IRON : MT_SLATE;
+    frost_course(x,z,y+a[0]*scale,y+a[1]*scale,a[2]*scale,a[3]*scale,mt,a[4]);
+  }
+  /* An amber bell hung from the centre beam. */
+  mb_box(&MB[R][MT_WOOD],x,top-.18f*scale,z,3.2f*scale,.26f*scale,.3f*scale,0,3);
+  frost_course(x,z,y+3.7f*scale,top,.24f*scale,.24f*scale,MT_IRON,2);
+  frost_course(x,z,y+2.3f*scale,y+3.97f*scale,1.14f*scale,.4f*scale,MT_IRON,4.6f);
+  frost_course(x,z,y+1.7f*scale,y+2.3f*scale,1.55f*scale,1.14f*scale,MT_IRON,5);
+  lantern(R,x,y+1.36f*scale,z,1,.42f,.09f,65*scale);
+}
+/* The solid low barrier stays in the box catalogue. Open timber
+ * trusses let the player see down into the gorge between posts. */
+static void frost_rail(float x, float y, float z, float len, int span) {
+  mbuf *wood = &MB[RG_HEIGHTS][MT_WOOD], *iron = &MB[RG_HEIGHTS][MT_IRON];
+  mb_box(wood,x,y+.86f,z,len*.5f+.01f,.08f,.117f,0,2);
+  mb_box(wood,x,y+.14f,z,len*.5f+.01f,.085f,.097f,0,2);
+  for (int j = 0; j < 2; j++) {
+    float c = .934f, s = (j ? 1 : -1)*.35728f;
+    float px = x+(j ? 1 : -1)*len*.25f;
+    int first = wood->nv;
+    mb_box(wood,px,y+.5f,z,.86f,.055f,.065f,0,1.7f);
+    for (int k = first; k < wood->nv; k++) {
+      float *p = wood->p+k*3, *n = wood->n+k*3, dx = p[0]-px, dy = p[1]-y-.5f, nx = n[0];
+      p[0] = px+dx*c-dy*s;
+      p[1] = y+.5f+dx*s+dy*c;
+      n[0] = nx*c-n[1]*s;
+      n[1] = nx*s+n[1]*c;
+    }
+  }
+  for (int j = 0; j < (span == 7 ? 2 : 1); j++) {
+    float px = x+(j ? -.5f : .5f)*len;
+    bool high = (span+j)%4 == 0;
+    float height = high ? 1.63f : 1.05f;
+    mb_box(wood,px,y+height/2-.09f,z,.14f,height/2+.09f,.14f,0,1.7f);
+    mb_box(iron,px,y+.77f,z,.16f,.063f,.16f,0,1);
+    mb_box(iron,px,y+height,z,.19f,.063f,.19f,0,1);
+    if (high) {
+      frost_course(px,z,y+height+.04f,y+height+.46f,.24f,.035f,MT_IRON,3.8f);
+      lantern(RG_HEIGHTS,px,y+height+.18f,z,1,.48f,.14f,8);
+    }
+  }
+}
 static void build_heights(void) {
   const int R = RG_HEIGHTS;
   shrine(R, 420, 128, CW_PI);
-  /* a broken watchtower at the top of the switchbacks, frozen ruins on the plateau */
-  box_add(R, MT_SLATE, 384, ground_min(384, 108, 2, 2, 0) + 3.5f, 108, 2, 4.2f, 2, 0.2f, true);
+  frost_beacon(384,108,.79f);
+  frost_beacon(463,91,.88f);
+  frost_beacon(472,96,.57f);
+  lamp_post(R,354,112,-1.3f);
+  lamp_post(R,375,113,0);
+  lamp_post(R,410,136,2.9f);
   house(R, 450, 140, 7, 6, 2.4f, 2, false);
   house(R, 404, 92, 6, 5, 1.8f, 1, false);
   dress(R, 455, 146, 7);
   wall(R, MT_STONE, 436, 150, 462, 150, 1.0f, 0.6f);
-  for (int k = 0; k < 7; k++) { float a = (float)k / 7 * CW_TAU, x = 432 + cw_cos(a) * 11, z = 112 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "outcrop_a" : "outcrop_b", x, z, a, 0.42f + 0.08f * (k % 3), 1.6f, 0.48f, 0.96f, 2.4f); }
+  /* Broken courses of the old colonnade stand just above the drifts. */
+  for (int k = 0; k < 7; k++) {
+    float a = k*CW_TAU/7, x = 432+cw_cos(a)*11, z = 112+cw_sin(a)*9;
+    float base = ground_min(x,z,1.2f,1.2f,0)-.5f, y = world_height(x,z);
+    float top = y+.9f+3.6f*hash01(k,0,910);
+    frost_course(x,z,base,y+.42f,1.53f,1.29f,MT_STONE,.83f);
+    frost_course(x,z,y+.42f,y+.6f,1.29f,1,MT_FLAG,.8f);
+    frost_course(x,z,y+.6f,top,.89f,.77f,MT_MARBLE,.58f);
+    frost_course(x,z,top,top+.21f,.93f,.96f,MT_FLAG,.87f);
+    frost_course(x,z,top+.21f,top+.27f,.96f,.001f,MT_MARBLE,1.7f);
+    col_box(R,x,(base+top)/2,z,.96f,(top-base)/2+.12f,.96f,a);
+  }
   chest(R, 455, 100, CW_PI / 2, IT_HEART, 10);
   /* the bridge over the gorge on the cliff path: a timber deck on stone piers, rails both sides */
   {
@@ -1921,7 +2095,13 @@ static void build_heights(void) {
       float t = ((float)i + 0.5f) / 8, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, len = (x0 - x1) / 8;
       box_add(R, MT_WOOD, x, y - 0.2f, 70, len / 2 + 0.02f, 0.2f, 1.7f, 0, true);
       g_span = false;
-      for (int sd = -1; sd <= 1; sd += 2) box_add(R, MT_WOOD, x, y + 0.45f, 70 + (float)sd * 1.6f, len / 2, 0.45f, 0.08f, 0, true);
+      for (int sd = -1; sd <= 1; sd += 2) {
+        float z = 70+sd*1.6f;
+        g_nodraw = true;
+        box_add(R, MT_WOOD, x, y + 0.45f, z, len / 2, 0.45f, 0.08f, 0, true);
+        g_nodraw = false;
+        frost_rail(x,y,z,len,i);
+      }
       g_span = true;
     }
     g_span = false;
@@ -2798,7 +2978,7 @@ static const look LOOK[RG_COUNT] = {
   /* the keep: a crimson sunset, ember haze */
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .62f, .68f, .95f }, .63f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, .94f, { 1, .68f, .4f }, 3.45f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
   /* the heights: cold bright air, blue shadows on the snow */
-  { { 0.66f, 0.78f, 0.95f }, 0.0022f, { 0.85f, 0.92f, 1 }, 0.22f, { 0.6f, 0.75f, 1 }, { 0.5f, 0.52f, 0.6f }, 0.5f, { 1, 0.96f, 0.9f }, 3.2f, 0.74f },
+  { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .78f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.24f, { 1, .62f, .32f }, 4.12f, 1.04f },
   /* the underway: lantern light under the roof */
   { { 0.14f, 0.24f, 0.31f }, 0.011f, { 0.52f, 0.68f, 1 }, 0.38f, { 0.45f, 0.68f, 1 }, { 0.4f, 0.28f, 0.16f }, 0.6f, { 0.7f, 0.85f, 1 }, 1.4f, 0.9f },
   /* the spire's downs: wind, a high clear sky */
@@ -2958,6 +3138,7 @@ static bool clear_of_things(float x, float z) {
 }
 static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float phase) {
   if (ntree >= MAXTREE) return;
+  if (rg == RG_HEIGHTS) s *= .68f + .77f*phase/CW_TAU;
   if (sp == SP_DEEPWOOD) s *= 1.02f+.67f*phase/CW_TAU;
   if (rg == RG_SPIRE) s *= 1.18f + .55f*phase/CW_TAU;
   tree *t = &TREE[ntree++];
@@ -2986,6 +3167,8 @@ static void place_trees(void) {
         /* Keep the shrine approach and the duel on the return under open sky. */
         if (rg == RG_WOOD && dist2(x, z, 433, 316) < 7 * 7) continue;
         if (rg == RG_WOOD && dist2(x, z, 482, 346) < 11 * 11) continue;
+        if (rg == RG_HEIGHTS && (dist2(x,z,384,108)<8*8 || dist2(x,z,463,91)<9*9 ||
+            dist2(x,z,472,96)<6*6 || dist2(x,z,405,116)<7*7 || dist2(x,z,432,112)<12*12)) continue;
         if (rg == RG_MARSH && h0 < 7.05f) continue; /* not out in the deep water */
         if (!clear_of_things(x, z)) continue;
         int sp = hash01(cx, cz, 730 + (uint32_t)rg) < g->b_share ? g->b : g->a;
@@ -3177,6 +3360,22 @@ static void hollow_gardens(void) {
   };
   plant_beds(RG_MEADOW, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
 }
+static void frost_grass(void) {
+  /* Dry tussocks break through the thinner snow on the shoulders.
+   * Leave the centre of the road and the two combat clearings bare. */
+  static const float beds[][4] = {
+    {313,132,3,4}, {321,128,4,2}, {333,114,4,2}, {340,118,5,2},
+    {352,112,4,2}, {363,108,5,3}, {372,119,4,3}, {380,114,3,2},
+    {387,116,3,3}, {391,128,5,2}, {397,118,5,3}, {400,128,3,4},
+    {406,133,5,3}, {410,120,5,3}, {417,121,4,3}, {420,135,5,2},
+    {424,113,3,3}, {429,124,3,3}, {433,104,4,4}, {440,118,4,3},
+    {449,111,4,3}, {456,106,3,2}, {459,96,4,2}, {433,135,3,4},
+    {408,108,5,3}, {393,101,4,3}, {379,92,6,3}, {366,99,6,2},
+    {437,123,4,1.7f}, {442,126,3,2}, {445,115,2,2}
+  };
+  static const planting plants[] = { {"grass_dry", 106, .84f} };
+  plant_beds(RG_HEIGHTS, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
+}
 static void wood_gardens(void) {
   /* Ferns fill the damp hollows under the caps. Leave a winding strip
    * of low moss between beds so feet and dropped items stay visible. */
@@ -3207,6 +3406,10 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
         float a = CW_TAU * hash01(b, j, key);
         float r = sqrtf(hash01(b, j, key + 1));
         float x = bed[0] + r * bed[2] * cw_cos(a), z = bed[1] + r * bed[3] * cw_sin(a);
+        if (rg == RG_HEIGHTS) {
+          float u = x-bed[0];
+          z = bed[1]+(z-bed[1])*.52f+.29f*u+.62f*cw_sin(u*1.26f+b);
+        }
         int paint;
         land(x, z, &paint, NULL);
         if (paint == 2 || (rg == RG_MEADOW && fabsf(x - 160) < 2) || land_slope(x, z) > 0.64f) continue;
@@ -3215,13 +3418,23 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
         float s = plants[p].size * (0.72f + 0.6f * hash01(b, j, key + 2));
         if (p == 0) s *= 1.2f - 0.56f * r;
         float half = CW_PI * hash01(b, j, key + 3);
+        float height = rg == RG_HEIGHTS ? s*(1.1f+.64f*hash01(b,j,key+4)) : s;
         t3_mat4_compose(&instances[count++], (t3_vec3){x,y - 0.045f * s,z},
-          (t3_quat){0,cw_sin(half),0,cw_cos(half)}, (t3_vec3){s,s,s});
+          (t3_quat){0,cw_sin(half),0,cw_cos(half)}, (t3_vec3){s,height,s});
       }
     }
     if (count) {
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], count);
       for (int i = 0; i < count; i++) t3_instanced_mesh_set_matrix_at(im, i, &instances[i]);
+      if (rg == RG_HEIGHTS) {
+        /* Pale stems catch light reflected by the snow. */
+        t3_material *straw = t3_material_clone(src->materials[0]);
+        straw->color = (t3_color){ 2.12f, 2.21f, 2.56f };
+        straw->emissive = (t3_color){ .022f, .016f, .014f };
+        straw->emissive_intensity = 1;
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = straw;
+      }
       im->mesh.base.cast_shadow = rg == RG_MEADOW && (p == 2 || p == 3);
       im->mesh.base.receive_shadow = true;
       cw_node node = cw_node_new("MeshInstance3D", plants[p].file);
@@ -3235,6 +3448,7 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
 }
 static void attach_flora(void) {
   hollow_gardens();
+  frost_grass();
   wood_gardens();
   for (int f = 0; f < nfb; f++) cw_node_add_child(W_region_node[FB[f].rg], FB[f].node);
 }

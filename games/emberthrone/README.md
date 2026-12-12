@@ -33,9 +33,9 @@ Eight regions on one 640 m terrain, joined so that the way back is often a short
   the marble temple at the south end; a lever opens the door back to the hollow.
 - **The Ember Keep**, a red keep on an ember hill: a courtyard with a shrine, a long walled ramp, and the Ember King
   on the throne top.
-- **The Frostspine Heights**, a snowy plateau up a switchback road cut into the cliffs east of the marsh, with a
-  heart in a chest. A cliff path runs west from it over a timber bridge (the gorge floor under it is a way of its
-  own, with a heart at its end) and down into the Thornwarden's ring: the long way round becomes a shortcut.
+- **The Frostspine Heights** lie above the switchbacks east of the marsh. Follow the bell towers across the snow
+  to a chest containing a heart. The cliff path leads west over a timber bridge and down to the Thornwarden's
+  ring. A second heart waits at the end of the gorge below the bridge.
 - **The Underway**, a roofed cutting under the hollow's south hills, lit by lanterns.
 - **The Windward Spire**, open downs with a stone tower: a stair winds round it to a chest on the top.
 - **The Glowcap Wood**, a deep wood of giant glowing mushrooms east of the marsh, with a second stamina charm.
