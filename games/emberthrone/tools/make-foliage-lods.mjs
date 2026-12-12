@@ -126,6 +126,36 @@ for (const name of []) { // (the bushes are Poly Haven scans now, tools/make-sca
   console.log(`ok   ${name}: ${report.join('; ')}: ${file}`);
 }
 
+// EZ-Tree emits one strip of quads per branch section, with a duplicate
+// vertex on the bark seam. Keep both ends, every major fork and the original
+// seam UVs. The smallest terminal twigs sit inside the far leaf cards.
+function distantBark(index) {
+  const out = [];
+  for (let i = 0; i < index.length;) {
+    const base = index[i], width = index[i + 1] - base, sides = width - 1;
+    if (sides < 3 || sides > 32) throw Error('Unexpected branch cross section');
+    let length = 0;
+    do {
+      for (let j = 0; j < sides; j++) {
+        const v = base + length * width + j;
+        for (const k of [v, v + width, v + 1, v + 1, v + width, v + width + 1])
+          if (index[i++] !== k) throw Error('Unexpected branch strip topology');
+      }
+      length++;
+    } while (index[i] === base + length * width && index[i + 1] - index[i] === width);
+    if (sides === 3 && length <= 3) continue;
+    const slices = sides > 6 ? 5 : 3, step = sides > 6 ? 2 : 3;
+    for (let j = 0; j < length; j += step) {
+      const lo = base + j * width, hi = base + Math.min(j + step, length) * width;
+      for (let k = 0; k < slices; k++) {
+        const a = Math.round(k * sides / slices), b = Math.round((k + 1) * sides / slices);
+        out.push(lo + a, hi + a, lo + b, lo + b, hi + a, hi + b);
+      }
+    }
+  }
+  return index.constructor.from(out);
+}
+
 for (const name of FLORA) {
   const file = join(MODELS, `${name}.glb`);
   const g = readGlb(file), json = g.json, ref = { bin: g.bin };
@@ -152,6 +182,13 @@ for (const name of FLORA) {
     if (root.nodes.includes(ci)) root.nodes.push(json.nodes.length - 1);
     else json.nodes.find((n) => (n.children || []).includes(ci)).children.push(json.nodes.length - 1);
   }
+  const trunk = json.nodes.find(n => n.name === 'Trunk');
+  const bark = json.meshes[trunk.mesh].primitives[0];
+  const far = distantBark(accessor(json, ref.bin, bark.indices));
+  json.meshes.push({ name: 'TrunkFar', primitives: [{ ...bark, indices: adder(json, ref)(far) }] });
+  json.nodes.push({ name: 'TrunkFar', mesh: json.meshes.length - 1 });
+  json.scenes[json.scene || 0].nodes.push(json.nodes.length - 1);
+  console.log(name, 'distant bark triangles', far.length / 3);
   save(file, json, ref);
   console.log(`ok   ${name}: crown ${oc.count} cards, ${CROWN_LEVELS.map((L) => `${L.name} ${Math.round(oc.count * L.keep)}`).join(', ')}: ${file}`);
 }

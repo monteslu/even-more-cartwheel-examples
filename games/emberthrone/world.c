@@ -31,6 +31,7 @@
 #include "cartwheel/vfs.h"
 #include "cartwheel/water.h"
 #include "../common/coplanar.h"
+#include "cartwheel/platform.h"
 #include "game.h"
 
 const char *const REGION_NAME[RG_COUNT] = { "THE GREEN HOLLOW", "THE AMBER CANYON", "THE TIDEMARSH", "THE EMBER KEEP", "THE FROSTSPINE HEIGHTS", "THE UNDERWAY", "THE WINDWARD SPIRE", "THE GLOWCAP WOOD" };
@@ -562,17 +563,18 @@ static const char *PROP_FILE[MAXPROPRES];
 static int nprop_res;
 int world_props(const wprop **out) { *out = PROP; return nprop; }
 int world_box_count(void) { return nbox; }
-static int prop_res(const char *file) { /* loaded once; -1: no room */
+static int prop_request(const char *file, bool background) { /* loaded once; -1: no room */
   int k = 0;
   for (; k < nprop_res; k++) if (!strcmp(PROP_FILE[k], file)) break;
   if (k == nprop_res) {
     if (k == MAXPROPRES) { cw_error("emberthrone: more than %d prop models (%s)", MAXPROPRES, file); return -1; }
     char path[64];
     snprintf(path, sizeof path, "models/%s.glb", file);
-    PROP_FILE[k] = file, PROP_RES[k] = cw_res_load(path, CW_RES_GLTF), nprop_res++;
+    PROP_FILE[k] = file, PROP_RES[k] = background ? cw_res_load_async(path, CW_RES_GLTF, NULL, NULL) : cw_res_load(path, CW_RES_GLTF), nprop_res++;
   }
   return k;
 }
+static int prop_res(const char *file) { return prop_request(file, false); }
 static t3_object *prop_obj(const char *file) {
   const int k = prop_res(file);
   return k < 0 ? NULL : cw_gltf_instantiate(PROP_RES[k]);
@@ -1811,7 +1813,7 @@ static void attach_flora(void);
 static float land_slope(float x, float z);
 static void build_sky(cw_node world);
 static bool place_cliffs_step(void);
-static void build_cliffs_batch(void);
+static bool build_cliffs_batch(void);
 static void cliffs_drop(void);
 static void cliffs_drop_kind(bool rocks, bool ledges);
 static void build_ranges(cw_node world);
@@ -1994,7 +1996,7 @@ static bool wb_coplanar(bool wait, int *regions) {
 }
 static void wb_finish(void);
 /* stages: setup, the regions (the land painted and shaped), the parts, a merge and a coplanar pass a region, the cliffs, the rest */
-enum { WB_MERGE = 2 + WB_PARTS, WB_COP = WB_MERGE + RG_COUNT, WB_CLIFFS = WB_COP + RG_COUNT, WB_FINISH = WB_CLIFFS + 1, WB_STAGES = WB_FINISH + 1 };
+enum { WB_MERGE = 2 + WB_PARTS, WB_COP = WB_MERGE + RG_COUNT, WB_CLIFFS = WB_COP + RG_COUNT, WB_BATCH = WB_CLIFFS + 1, WB_FINISH = WB_BATCH + 1, WB_STAGES = WB_FINISH + 1 };
 static int WB_stage;
 static bool wb_wait; /* world_build: every stage in this call, the coplanar job waited for */
 bool world_build_step(cw_tree *tree, int *done, int *total) {
@@ -2025,13 +2027,32 @@ bool world_build_step(cw_tree *tree, int *done, int *total) {
     /* the files a part would load all in one call, one a call before it: the materials' textures and the meadow's models,
      * the trees */
     static const char *const FIRST[] = { "shrine", "barrel", "crate", "sacks", "cart", "lantern_post", "rock" };
-    static int pre, trees;
+    static int pre, trees, requested;
+    /* The two large kits take longer to decode than a loading frame.
+     * Start each on a separate frame and overlap the terrain materials.
+     * Immediate builds cannot yield to a future resource update. */
+    extern bool g_build_now;
+    static const char *const KITS[] = { "village", "cliffs" };
+    static int kits[CW_ARRAY_LEN(KITS)];
+    if (requested < (int)CW_ARRAY_LEN(KITS)) {
+      kits[requested] = prop_request(KITS[requested], !wb_wait && !g_build_now && !cw_is_deterministic_run());
+      requested++;
+      *done = WB_stage, *total = WB_STAGES;
+      return false;
+    }
     if (pre < MT_COUNT + (int)CW_ARRAY_LEN(FIRST) || (s == 2 + WB_FLORA && trees < SP_COUNT)) {
       if (pre < MT_COUNT) world_material(pre++, 1);
       else if (pre < MT_COUNT + (int)CW_ARRAY_LEN(FIRST)) prop_res(FIRST[pre++ - MT_COUNT]);
       else prop_res(SP_FILE[trees++]);
       *done = WB_stage, *total = WB_STAGES;
       return false;
+    }
+    if (s == 2) {
+      for (int i = 0; i < requested; i++) {
+        if (kits[i] < 0 || cw_res_get_state(PROP_RES[kits[i]]) != CW_RES_STATE_LOADING) continue;
+        if (wb_wait || g_build_now || cw_is_deterministic_run()) cw_res_wait(PROP_RES[kits[i]]);
+        else { *done = WB_stage, *total = WB_STAGES; return false; }
+      }
     }
     wb_part(s - 2);
   } else if (s < WB_COP) {
@@ -2049,7 +2070,11 @@ bool world_build_step(cw_tree *tree, int *done, int *total) {
     }
     for (int i = 0; i < nrock; i++) cw_node_add_child(W_region_node[rock_region[i]], rock_nodes[i]);
     attach_flora();
-    build_cliffs_batch();
+  } else if (s == WB_BATCH) {
+    if (!build_cliffs_batch()) {
+      *done = WB_stage, *total = WB_STAGES;
+      return false;
+    }
   } else {
     CW_PROFILE_SCOPE("world.finish");
     wb_finish();
@@ -2383,13 +2408,13 @@ static int ntree;
 /* the trees are drawn in tiles (FLORA_TILE metres, one species of one region): a tile near the camera draws its full
  * crowns (and they sway), one past FLORA_MID its middle crowns (CrownMid: the half of the crown's leaf cards seen most from outside, swaying
  * too), one past FLORA_NEAR its far crowns (CrownFar, the quarter seen most: tools/make-foliage-lods.mjs; the other cards are
- * hidden from that far), and past FLORA_FAR none;
+ * hidden from that far), and past FLORA_FAR none. TrunkFar shares the bark vertices and drops fine twigs past FLORA_MID;
  * each tile is one instanced draw per part, culled by its own bounds */
 #define FLORA_TILE 48.0f
 #define FLORA_MID 40.0f /* past the sun's shadow range: the cards of a crown seen most (CrownMid) still sway, and hide the rest */
 #define FLORA_NEAR 70.0f
 #define FLORA_FAR 190.0f
-typedef struct fbatch { int sp, rg, first, n; float cx, cz, r; t3_instanced_mesh *trunk, *crown, *mid, *far; cw_node node, crown_n, mid_n, far_n; int lod; } fbatch;
+typedef struct fbatch { int sp, rg, first, n; float cx, cz, r; t3_instanced_mesh *trunk, *crown, *mid, *far; t3_geometry *bark; cw_node node, crown_n, mid_n, far_n; int lod; } fbatch;
 #define MAXFB 1024
 static fbatch FB[MAXFB];
 static int nfb;
@@ -2562,6 +2587,7 @@ static void build_flora(void) {
     t3_object *o = prop_obj(SP_FILE[b->sp]);
     t3_object *fo = o ? t3_object_get_by_name(o, "CrownFar") : NULL, *mo = o ? t3_object_get_by_name(o, "CrownMid") : NULL;
     t3_mesh *tm = first_mesh(o ? t3_object_get_by_name(o, "Trunk") : NULL), *cm = first_mesh(o ? t3_object_get_by_name(o, "Crown") : NULL);
+    t3_mesh *distant = o && !getenv("ADV_PROBE_FULLBARK") ? first_mesh(t3_object_get_by_name(o, "TrunkFar")) : NULL;
     if (tm && b->sp == SP_BIRCH)
       tm->materials[0]->color = (t3_color){ 0.34f, 0.29f, 0.22f };
     t3_mesh *fm = fo ? first_mesh(fo) : cm, *mm = mo ? first_mesh(mo) : cm;
@@ -2569,7 +2595,7 @@ static void build_flora(void) {
     snprintf(nm, sizeof nm, "Flora%d_%d_%d", b->rg, b->sp, f);
     b->node = cw_node_new("Node3D", nm);
     /* Attach after planar separation. All three crown LODs coincide by design. */
-    for (int part = 0; part < 4; part++) { /* the trunks, the near crowns, the far crowns, the middle crowns */
+    for (int part = 0; part < 4; part++) { /* trunks, near/far/mid crowns */
       t3_mesh *src = part == 0 ? tm : part == 1 ? cm : part == 2 ? fm : mm;
       if (!src) continue;
       if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
@@ -2580,7 +2606,11 @@ static void build_flora(void) {
         t3_release(im->mesh.materials[0]);
         im->mesh.materials[0] = leaf;
       }
-      /* far crowns are past the sun's shadow range (40 m): they cast nothing */
+      /* The shadow texels cannot resolve the interior leaf cards. Use the
+       * outer half for both cascades, leaving the visible canopy intact. */
+      if (part == 1 && mm && mm != cm && !getenv("ADV_PROBE_FULLLEAVES"))
+        t3_mesh_set_shadow_geometry(&im->mesh, mm->geometry);
+      /* The distant branches and leaves are beyond the 40 m shadow range. */
       im->mesh.base.cast_shadow = part == 0 || ((part == 1 || part == 3) && !nocrown), im->mesh.base.receive_shadow = true;
       im->instance_matrix->usage = part == 1 || part == 3 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
       for (int i = 0; i < b->n; i++) {
@@ -2595,7 +2625,13 @@ static void build_flora(void) {
        * the height lookup each tree stands on, so a far tree on a hillside would float; the terrain moves every
        * instance by the drawn surface's offset under it (none near, where the crowns sway) */
       if (W_terrain && !getenv("ADV_PROBE_TREES_NOFOLLOW")) cw_terrain_follow(W_terrain, &im->mesh.base);
-      if (part == 0) b->trunk = im;
+      if (part == 0) {
+        b->trunk = im;
+        /* The cached glTF retains the full bark. Let the shadow map and
+         * distant tiles share the lighter index buffer and one transform. */
+        b->bark = src->geometry;
+        if (distant) t3_mesh_set_shadow_geometry(&im->mesh, distant->geometry);
+      }
       else if (part == 1) b->crown = im, b->crown_n = mn;
       else if (part == 2) b->far = im, b->far_n = mn;
       else b->mid = im, b->mid_n = mn;
@@ -2688,6 +2724,15 @@ void world_flora_lod(float x, float z) {
     if (lod == b->lod) continue;
     b->lod = lod;
     cw_node_set(b->node, "visible", cw_val_bool(lod < 3));
+    if (b->trunk && b->trunk->mesh.shadow_geometry && lod < 3) {
+      t3_mesh *m = &b->trunk->mesh;
+      t3_geometry *g = lod ? m->shadow_geometry : b->bark;
+      if (m->geometry != g) {
+        t3_retain(g);
+        t3_release(m->geometry);
+        m->geometry = g;
+      }
+    }
     if (b->crown_n.id) cw_node_set(b->crown_n, "visible", cw_val_bool(lod == 0));
     if (b->mid_n.id) cw_node_set(b->mid_n, "visible", cw_val_bool(lod == 1));
     if (b->far_n.id) cw_node_set(b->far_n, "visible", cw_val_bool(lod == 2));
@@ -2768,7 +2813,7 @@ int world_tree_check(float *worst) {
  * every base against every level (tests/emberthrone-grounding.mjs, with a control placed by the height lookup). */
 #define NPIECE 6
 #define MAXCLIFF 24576
-typedef struct cliff { float x, y, z, q[4], sx, sy, sz, col[3]; int piece, rg, far, kind; } cliff;
+typedef struct cliff { float x, y, z, q[4], sx, sy, sz, col[3]; int piece, rg, far, kind, original; } cliff;
 static cliff CL[MAXCLIFF];
 static int ncl;
 static const float CLIFF_HALF[3][2] = { { 0.714f, 0.661f }, { 0.802f, 0.652f }, { 0.737f, 0.749f } }; /* each piece's half width and depth a metre of height (centred on its origin) */
@@ -3048,15 +3093,22 @@ static int ledge_key(const void *a, const void *b) {
   return kp - kq;
 }
 /* the placed rocks and plants sorted and batched into instanced meshes */
-static void build_cliffs_batch(void) {
+static bool build_cliffs_batch(void) {
+  /* Decode at most one model per loading frame, before instancing the tiles. */
+  static int loaded;
+  if (loaded <= LP_COUNT) {
+    prop_res(loaded ? LP_FILE[loaded - 1] : "cliffs");
+    loaded++;
+    return false;
+  }
   CW_PROFILE_SCOPE("world.cliffs.batch");
-  /* the plants keep their rock by position (the sort below moves both) */
-  static float ROCK_OF[MAXLEDGE][3];
-  for (int i = 0; i < nlg; i++) ROCK_OF[i][0] = CL[LG[i].rock].x, ROCK_OF[i][1] = CL[LG[i].rock].y, ROCK_OF[i][2] = CL[LG[i].rock].z;
+  /* Invert the rock permutation once. Each ledge keeps its exact rock
+   * even when two pieces happen to have the same centre. */
+  static int sorted[MAXCLIFF];
+  for (int i = 0; i < ncl; i++) CL[i].original = i;
   qsort(CL, (size_t)ncl, sizeof(cliff), cliff_key);
-  for (int i = 0; i < nlg; i++)
-    for (int j = 0; j < ncl; j++)
-      if (CL[j].x == ROCK_OF[i][0] && CL[j].y == ROCK_OF[i][1] && CL[j].z == ROCK_OF[i][2]) { LG[i].rock = j; break; }
+  for (int i = 0; i < ncl; i++) sorted[CL[i].original] = i;
+  for (int i = 0; i < nlg; i++) LG[i].rock = sorted[LG[i].rock];
   qsort(LG, (size_t)nlg, sizeof(ledge), ledge_key);
   ncb = 0;
   for (int pass = 0; pass < 2; pass++) {
@@ -3099,6 +3151,7 @@ static void build_cliffs_batch(void) {
     }
   }
   cw_info("emberthrone: %d cliff rocks and %d ledge plants in %d tiles", ncl, nlg, ncb);
+  return true;
 }
 /* the cliffs' grounding: each rock's base under the land as every level that can draw it at its class's distance draws
  * it, each ledge plant's root inside its rock under the rock's top; returns how many fail, the worst gap in *worst */
