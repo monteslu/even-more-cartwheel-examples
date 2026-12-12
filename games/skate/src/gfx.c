@@ -229,13 +229,19 @@ static void g_dirt(float u, float v, texel *t) {
   t->rough = 0.95f;
   t->ao = 0.8f + 0.2f * n;
 }
-/* leaves (a 2 m tile): clumps of light and dark */
+/* Curving pinnate leaflets, with the midrib on v=.5. The boardwalk
+ * palms alpha test the gaps at the tips. */
 static void g_leaf(float u, float v, texel *t) {
   float d1, d2;
   uint32_t id;
   cells(u, v, 24, 121, &d1, &d2, &id);
   float leaf = clamp01(1 - d1 * 1.6f), tone = (float)(id & 255) / 255.0f;
-  float c = 0.7f + 0.35f * leaf * (0.6f + 0.4f * tone);
+  float span = fabsf(v-.5f)*2;
+  float blade = 23*(u - .093f*span*span) + (v>.5f ? .5f : 0);
+  float rib = fractf(blade);
+  float tip = .78f + .22f*h01((int)floorf(blade), v>.5f, 124);
+  t->a = span < .16f || (span < tip && rib > .29f*span) ? 1 : 0;
+  float c = .60f + .26f*leaf*(.6f+.4f*tone) + .22f*rib;
   rgb(t, c * 0.95f, c, c * 0.85f);
   t->h = leaf;
   t->rough = 0.75f;
@@ -482,21 +488,24 @@ static void g_pinecard(float u, float v, texel *t) {
   else rgb(t, c * 0.55f, c * 0.85f, c * 0.55f);
   t->h = 0.5f, t->rough = 0.85f, t->ao = 0.7f + 0.3f * (1 - fabsf(dy) / (w + 0.01f));
 }
-/* a cumulus cloud (a 512 texel card, soft alpha): billows in a dome over a flat base, sunlit on top, grey below */
+/* Two banks of marine cloud in the same card. Erode the silhouettes
+ * at several scales, then sample the bank uphill for light occlusion. */
 static void g_cloud(float u, float v, texel *t) {
-  float x = u * 2 - 1, y = v; /* y 0 the base, 1 the top */
-  float d = 9;
-  for (int i = 0; i < 7; i++) {
-    float cx = -0.62f + 0.21f * (float)i, cy = 0.18f + 0.42f * h01(i, 1, 241) * (1 - fabsf(cx) * 0.9f), cr = 0.2f + 0.16f * h01(i, 2, 241) * (1 - fabsf(cx) * 0.6f);
-    d = fminf(d, sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy) * 1.3f) - cr);
-  }
-  d += 0.07f * (fbm(u, v, 8, 4, 242) - 0.5f);
-  float base = clamp01((y - 0.12f) * 12);
-  float a = clamp01(-d * 9) * base;
-  t->a = a;
-  float lit = clamp01(0.45f + y * 0.9f + 0.25f * (fbm(u, v, 6, 3, 243) - 0.5f));
-  rgb(t, 0.62f + 0.38f * lit, 0.66f + 0.34f * lit, 0.74f + 0.26f * lit);
-  t->h = 0.5f, t->rough = 1, t->ao = 1;
+  int bank = v >= .5f;
+  float y = 2*v - bank, x = u*2 - 1;
+  uint32_t seed = 241 + bank*97;
+  float fold = fbm(u, v, 7, 5, seed);
+  float body = fbm(u, v, 16, 5, seed+3);
+  float veil = fbm(u, v, 39, 3, seed+4);
+  float height = .49f + (fold-.5f)*.64f + .31f*(body-.5f);
+  float d = height - .43f*x*x - fabsf(y-.41f)*1.28f;
+  float soft = smooth(clamp01((d + .20f*(veil-.5f)) * 5));
+  float edge = clamp01((1-fabsf(x))*7) * clamp01((.5f-fabsf(y-.5f))*10);
+  t->a = soft * edge * (.38f + .61f*body);
+  float cover = fbm(u-.012f, v+.028f, 16, 4, seed+3);
+  float light = clamp01(.28f + .64f*y + .82f*(body-cover) + .32f*(veil-.5f) - .41f*d);
+  rgb(t, .44f+.56f*light, .52f+.48f*light, .69f+.31f*light);
+  t->h = .5f, t->rough = 1, t->ao = 1;
 }
 
 typedef void (*gen_fn)(float u, float v, texel *t);

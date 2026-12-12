@@ -360,8 +360,8 @@ static void palm(float x, float z, float h, float lean) {
         mb_color(b,row[j],l.r*shade*tint[k%5],l.g*shade,l.b*(1.2f-.4f*t));
       }
       if(k) for(int j=0;j<2;j++) {
-        mb_tri(b,last[j],row[j],row[j+1]);
-        mb_tri(b,last[j],row[j+1],last[j+1]);
+        mb_tri(b,last[j],row[j+1],row[j]);
+        mb_tri(b,last[j],last[j+1],row[j+1]);
       }
       memcpy(last,row,sizeof row);
     }
@@ -398,7 +398,14 @@ static float ground_h(float x, float z) {
   float d = rect_dist(x, z);
   if (G_PARK == PARK_SUNNY && x > G_HI.x + 8) { /* the beach falls to the sea */
     float t = x - G_HI.x - 8;
-    return -0.05f - 0.008f * t - (t > 60 ? (t - 60) * 0.04f : 0);
+    float seabed = -.05f - .008f*t - (t > 60 ? (t - 60)*.04f : 0);
+    if (t < 210) return seabed;
+    /* Two distant island ridges leave the sea open behind the pier. */
+    float swell = sfbm(x/110,z/156,4,491);
+    float ridge = 1 - fabsf(t-430-.25f*z)/190;
+    float outer = 1 - fabsf(t-735+.38f*z)/240;
+    float channel = sstep(30,240,fabsf(z+25));
+    return fmaxf(seabed,channel*(swell+.2f)*fmaxf(77*ridge,132*outer)-11);
   }
   float h = -0.05f;
   float hills = GF.hill * sfbm(x / 260.0f, z / 260.0f, 4, 7u + (uint32_t)G_PARK);
@@ -532,6 +539,7 @@ static t3_material *sb_material(int sb) {
   case SB_LUMBER: return tex_mat(TEX_LUMBER, 1, 0, 1.0f, true);
   case SB_LEAF:
     m = tex_mat(MAT_LEAF, 1, 0, 0.8f, true);
+    m->alpha_test = .46f;
     m->side = T3_DOUBLE_SIDE;
     return m;
   case SB_FOLIAGE:
@@ -912,6 +920,36 @@ static void sun_band(float z, float r, float width, int steps, int skip, t3_colo
   }
 }
 
+/* The observation wheel stands astride the pier. The two rims, spokes
+ * and hanging cabins share the boardwalk's existing material batches. */
+static void pier_wheel(float x, float z) {
+  const float enamel[3] = {.98f, .42f, .19f}, steel[3] = {.19f, .35f, .41f};
+  float y = 20, radius = 15;
+  for (int side = -1; side <= 1; side += 2) {
+    float xx = x + side*1.2f;
+    for (int s = -1; s <= 1; s += 2)
+      cyl(SB_PAINT, V(x+side*1.95f,1.6f,z+s*6), V(x+side*2.2f,y,z), .4f, 6, steel, false);
+    v3 prev = V(xx,y,z+radius);
+    for (int i=1; i<=48; i++) {
+      float sa, ca;
+      cw_sincos(i*PI_F/24, &sa, &ca);
+      v3 p = V(xx,y+sa*radius,z+ca*radius);
+      cyl(SB_PAINT, prev, p, .18f, 4, WHITE, false);
+      if (i%3==0) {
+        cyl(SB_PAINT, V(xx,y,z), p, .10f, 4, steel, false);
+        if (side < 0) {
+          cyl(SB_PAINT,p,V(x+1.2f,p.y,p.z),.12f,4,WHITE,false);
+          wbox(SB_CURTAIN,V(x,p.y-1.25f,p.z),0,V(.97f,.7f,.82f),WHITE,0,false,false);
+          wbox(SB_PAINT,V(x,p.y-1.95f,p.z),0,V(1,.39f,.87f),i%2?enamel:steel,0,true,true);
+          wbox(SB_PAINT,V(x,p.y-.46f,p.z),0,V(1.06f,.14f,.97f),enamel,0,true,true);
+        }
+      }
+      prev = p;
+    }
+  }
+  cyl(SB_PAINT,V(x-2.6f,y,z),V(x+2.6f,y,z),1.44f,12,enamel,true);
+}
+
 static void set_sunny(cw_node parent) {
   for (int side = -1; side <= 1; side += 2) {
     float z = 14 * side;
@@ -931,33 +969,55 @@ static void set_sunny(cw_node parent) {
   for (float z = -178; z < 178; z += 3) cyl(SB_WOOD, V(bx + 8.1f, 0, z), V(bx + 8.1f, 1.2f, z), 0.06f, 5, rail, false);
   wbox(SB_WOOD, V(bx + 8.1f, 1.15f, 0), 0, V(0.07f, 0.05f, 178), rail, 0, true, true);
   for (float z = -170; z < 170; z += 12) palm(bx + rr(-0.5f, 0.5f) - 0.4f, z + rr(-2, 2), rr(7, 10), rr(0, 6.28f));
-  /* a pier out over the water */
-  for (float x = bx + 8; x < bx + 150; x += 4) {
-    cyl(SB_WOOD, V(x, -3, -20), V(x, 1.4f, -20), 0.18f, 6, boards, false), cyl(SB_WOOD, V(x, -3, -12), V(x, 1.4f, -12), 0.18f, 6, boards, false);
+  /* Split the pier railing at the wheel platform. */
+  float wx = bx+95, wz = 0;
+  for (int s=-1; s<=1; s+=2) {
+    for (float x=bx+8; x<bx+150; x+=4)
+      cyl(SB_WOOD,V(x,-3,wz+4*s),V(x,1.4f,wz+4*s),.18f,6,boards,false);
+    for (float x=bx+10; x<bx+150; x+=3)
+      if (fabsf(x-wx)>6) cyl(SB_WOOD,V(x,1.6f,wz+4.3f*s),V(x,2.6f,wz+4.3f*s),.05f,4,rail,false);
+    for (int t=-1; t<=1; t+=2)
+      cyl(SB_WOOD,V(wx+s*4,-3,wz+t*7),V(wx+s*4,1.4f,wz+t*7),.36f,6,boards,false);
   }
-  wbox(SB_WOOD, V(bx + 79, 1.5f, -16), 0, V(71, 0.12f, 4.5f), boards, 0, true, true);
-  for (float x = bx + 10; x < bx + 150; x += 3) cyl(SB_WOOD, V(x, 1.6f, -20.3f), V(x, 2.6f, -20.3f), 0.05f, 4, rail, false), cyl(SB_WOOD, V(x, 1.6f, -11.7f), V(x, 2.6f, -11.7f), 0.05f, 4, rail, false);
+  wbox(SB_WOOD,V(bx+79,1.5f,wz),0,V(71,.12f,4.5f),boards,0,true,true);
+  wbox(SB_WOOD,V(wx,1.46f,wz),0,V(6,.14f,9),boards,0,true,true);
+  pier_wheel(wx,wz);
   /* huts, umbrellas, lifeguard towers on the sand */
   for (int i = 0; i < 9; i++) {
     float z = -150 + (float)i * 36 + rr(-4, 4), x = bx + 16 + rr(0, 4);
     const float *c = PASTEL[i & 7];
     wbox(SB_PAINT, V(x, 1.4f, z), 0, V(1.6f, 1.4f, 1.8f), c, rr(0, 9), false, false);
     wbox(SB_PAINT, V(x - 1.62f, 1.2f, z), 0, V(0.02f, 0.9f, 0.6f), WHITE, 0, false, false);
+    wbox(SB_PAINT,V(x-1.74f,2.36f,z),0,V(.37f,.06f,.94f),WHITE,0,true,true);
+    wbox(SB_CURTAIN,V(x-1.65f,1.64f,z),0,V(.025f,.35f,.46f),WHITE,0,false,false);
+    wbox(SB_WOOD,V(x,2.79f,z),0,V(1.76f,.08f,1.93f),WHITE,0,true,true);
     cone(SB_PAINT, V(x, 2.8f, z), 2.6f, 1.3f, 4, WHITE, c);
   }
   for (int i = 0; i < 60; i++) {
     float x = bx + rr(22, 52), z = rr(-170, 170);
+    /* Keep the scatter sequence stable when moving parasols clear of the pier. */
     if (z > -24 && z < -8) continue;
+    if (fabsf(z-wz)<7) z -= 16;
     const float *a = PASTEL[(int)(rnd() * 8) & 7], *b = WHITE;
     cyl(SB_METAL, V(x, 0, z), V(x, 2.2f, z), 0.03f, 4, WHITE, false);
     cone(SB_PAINT, V(x, 1.95f, z), rr(1.0f, 1.4f), 0.45f, 10, a, b);
     if (rnd() < 0.6f) wbox(SB_PAINT, V(x + 1.2f, ground_h(x + 1.2f, z) + 0.02f, z), rr(0, 3), V(0.45f, 0.02f, 0.95f), PASTEL[(int)(rnd() * 8) & 7], 0, true, false);
   }
   for (int i = 0; i < 3; i++) {
-    float x = bx + 44, z = -110 + (float)i * 110, y = ground_h(x, z);
+    float x = bx + 44, z = i == 1 ? 24 : -110 + (float)i * 110, y = ground_h(x, z);
     for (int l = 0; l < 4; l++) cyl(SB_WOOD, V(x + ((l & 1) ? 1.2f : -1.2f), y, z + ((l & 2) ? 1.2f : -1.2f)), V(x + ((l & 1) ? 0.8f : -0.8f), y + 2.6f, z + ((l & 2) ? 0.8f : -0.8f)), 0.08f, 5, WHITE, false);
     static const float red[3] = { 0.9f, 0.2f, 0.15f };
-    wbox(SB_PAINT, V(x, y + 3.6f, z), 0, V(1.1f, 1.0f, 1.1f), red, 0, true, true);
+    wbox(SB_WOOD,V(x,y+2.60f,z),0,V(1.75f,.12f,1.75f),WHITE,0,true,true);
+    wbox(SB_PAINT,V(x,y+3.05f,z),0,V(1.1f,.34f,1.1f),red,0,true,true);
+    wbox(SB_CURTAIN,V(x,y+3.92f,z),0,V(1.05f,.54f,1.05f),WHITE,0,true,true);
+    wbox(SB_PAINT,V(x,y+4.57f,z),0,V(1.22f,.12f,1.22f),red,0,true,true);
+    for (int side=-1; side<=1; side+=2) {
+      cyl(SB_WOOD,V(x-1.75f,y+2.7f,z+side*.46f),V(x-3.65f,y,z+side*.46f),.06f,5,WHITE,false);
+      for (int e=-1; e<=1; e+=2)
+        cyl(SB_WOOD,V(x+e*1.03f,y+3.36f,z+side*1.03f),V(x+e*1.03f,y+4.5f,z+side*1.03f),.07f,4,WHITE,false);
+    }
+    for (int r=1; r<9; r++)
+      wbox(SB_WOOD,V(x-3.65f+r*.21f,y+r*.3f,z),0,V(.135f,.05f,.47f),WHITE,0,true,true);
     cone(SB_PAINT, V(x, y + 4.6f, z), 1.6f, 0.7f, 4, WHITE, WHITE);
   }
   /* the town to the west: two-storey pastel fronts along a street, palms, cars */
