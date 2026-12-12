@@ -247,7 +247,7 @@ static void lights(void) {
     float age = (float)((int)S.tick - IMP[i].tick), e = 0;
     if (age >= 0 && age < 3) e = (age + 1) / 3;
     else if (age >= 3 && age < 23) { float k = 1 - (age - 3) / 20; e = k * k; }
-    e *= 0.32f * IMP[i].peak * (g_fx_level > 0 ? 1 : 0.6f);
+    e *= 0.21f * IMP[i].peak * (g_fx_level > 0 ? 1 : 0.6f);
     cw_node_set(IMP[i].node, "energy", cw_val_float(e));
     cw_node_set(IMP[i].node, "visible", cw_val_bool(e > 0.01f)); /* an unlit light still costs the clusters */
   }

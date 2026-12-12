@@ -625,14 +625,14 @@ static void rig_make(int i, int kind) {
     cw_node_add_child(V_world, r->trail);
     bool boss = IS_BOSS(kind);
     cw_node_set(r->trail, "length", cw_val_int(boss ? 12 : 10));
-    cw_node_set(r->trail, "width", cw_val_float(kind == K_TIDE ? .20f : boss ? 0.45f : 0.22f)); /* (round the tip's path) */
+    cw_node_set(r->trail, "width", cw_val_float(kind == K_TIDE ? .20f : boss ? 0.45f : 0.115f)); /* (round the tip's path) */
     /* The warm arcs fade over bright sand. A narrow silver-blue
      * crest follows the Tidecaller's swing over the pale court. */
     const char *ramp = kind == K_TIDE ? "0 0.55 0.88 1 0.3, 0.24 0.24 0.62 0.9 0.16, 1 0.16 0.43 0.8 0" :
                        boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" :
-                              "0 1 0.9 0.7 0.45, 0.3 1 0.72 0.4 0.18, 1 1 0.55 0.25 0";
+                              "0 1 0.82 0.54 0.32, 0.28 1 0.58 0.23 0.12, 1 1 0.38 0.12 0";
     cw_node_set(r->trail, "color_ramp", cw_val_string(ramp));
-    cw_node_set(r->trail, "energy", cw_val_float(kind == K_TIDE ? .53f : boss ? 0.9f : 0.8f));
+    cw_node_set(r->trail, "energy", cw_val_float(kind == K_TIDE ? .53f : boss ? 0.9f : 0.61f));
     cw_node_set(r->trail, "emitting", cw_val_bool(false));
   }
   /* a shield bearer's shield: held up in front of it */

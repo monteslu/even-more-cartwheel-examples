@@ -3237,6 +3237,39 @@ static void spiral_course(mbuf *b, float a, float y, float r, float half_width,
   }
 }
 
+/* A moulded arch in the local plane of a tower face. Each band shares
+ * the spring line of the jambs. The dial above uses the full circle. */
+static void wind_arc(mbuf *b, float x, float y, float z, float nx, float nz,
+                     float inner, float outer, float depth, float crown, bool full, bool rays) {
+  int steps = full ? 32 : 12;
+  mb_reserve(b, steps*4, steps*6);
+  for (int i = 0; i < steps; i++) {
+    uint32_t base = b->nv;
+    float shade = .84f + .16f*hash01(i, steps, 342);
+    for (int k = 0; k < 4; k++) {
+      int edge = i + (k >= 2);
+      bool out = k == 1 || k == 2;
+      float a = edge*(full ? CW_TAU : CW_PI)/steps, c = cw_cos(a), s = cw_sin(a);
+      float r = out ? outer : inner;
+      if (rays && out) r *= edge%2 ? .41f : edge%4 ? .72f : 1;
+      float d = out ? crown : depth, slope = (depth-crown)/(outer-inner);
+      float l = 1/sqrtf(1+slope*slope);
+      int j = b->nv++;
+      float *p = b->p+3*j, *n = b->n+3*j, *col = b->c+3*j;
+      p[0] = x+nz*c*r+nx*d, p[1] = y+r*s, p[2] = z-nx*c*r+nz*d;
+      n[0] = l*(nx+nz*c*slope), n[1] = l*s*slope, n[2] = l*(nz-nx*c*slope);
+      b->uv[2*j] = .5f + c*r*.48f, b->uv[2*j+1] = .5f - s*r*.48f;
+      if (b == &MB[RG_SPIRE][MT_FLAG]) {
+        col[0] = 1.62f*shade, col[1] = .86f*shade, col[2] = .29f*shade;
+      } else {
+        col[0] = shade, col[1] = shade, col[2] = shade;
+      }
+    }
+    uint32_t q[] = {base, base+1, base+2, base, base+2, base+3};
+    memcpy(b->ix+b->ni,q,sizeof q), b->ni += 6;
+  }
+}
+
 static int spire_steps;
 static void build_spire(void) {
   const int R = RG_SPIRE;
@@ -3252,7 +3285,12 @@ static void build_spire(void) {
   court_dial(R, SPIRE_X, SPIRE_Z, base, .88f, 8);
   mbuf *stone = &MB[R][MT_MARBLE], *dark = &MB[R][MT_SLATE];
   int marble_start = stone->nv;
-  mb_box(&MB[R][MT_STONE], SPIRE_X, (base+top-1)/2, SPIRE_Z, 2.94f, (top-base+1)/2, 2.94f, 0, 4.8f);
+  mbuf *brass = &MB[R][MT_FLAG], *core = &MB[R][MT_STONE];
+  int core_start = core->nv;
+  mb_box(&MB[R][MT_STONE], SPIRE_X, (base+top-1)/2, SPIRE_Z, 2.94f, (top-base+1)/2, 2.94f, 0, 3.35f);
+  for (int j = core_start; j < core->nv; j++) {
+    core->c[3*j] *= .47f, core->c[3*j+1] *= .44f, core->c[3*j+2] *= .41f;
+  }
   for (int f = 0; f < 4; f++) {
     float a = f*CW_PI/2, nx = cw_sin(a), nz = cw_cos(a);
     float x = SPIRE_X + nx*2.96f, z = SPIRE_Z + nz*2.96f;
@@ -3265,13 +3303,41 @@ static void build_spire(void) {
     for (int t = 0; t < 5; t++) {
       float floor = base + 24*SPIRE_STEP*t;
       for (int k = -1; k <= 1; k++) {
-        float d = k*.86f, h = k ? 2.2f : 2.65f;
-        mb_box(dark, x + d*nz, floor+1.28f, z - d*nx, .32f, 1.29f, .055f, a, 2.6f);
+        float d = k*.90f, h = (k ? 2.1f : 2.58f) + (t == 4 ? 0 : .72f);
+        float px = x+d*nz, pz = z-d*nx;
+        mb_box(dark, px, floor+h*.5f, pz, .32f, h*.5f, .055f, a, 2.6f);
+        wind_arc(dark,px,floor+h,pz,nx,nz,.001f,.32f,.055f,.055f,false,false);
+        /* Carry the gold tracery down the jambs to the sill. */
+        int trim_start = brass->nv;
+        for (int side = -1; side <= 1; side += 2) {
+          float off = d + side*.268f;
+          mb_box(brass,x+off*nz+nx*.073f,floor+(h+.57f)*.5f,z-off*nx+nz*.073f,
+                 .021f,(h-.57f)*.5f,.017f,a,2);
+        }
+        for (int j = trim_start; j < brass->nv; j++) {
+          brass->c[3*j] = 1.52f, brass->c[3*j+1] = .8f, brass->c[3*j+2] = .26f;
+        }
+        wind_arc(brass,px,floor+h,pz,nx,nz,.247f,.293f,.056f,.09f,false,false);
+        wind_arc(stone,px,floor+h,pz,nx,nz,.29f,.33f,.089f,.158f,false,false);
+        wind_arc(stone,px,floor+h,pz,nx,nz,.33f,.403f,.158f,.13f,false,false);
+        wind_arc(stone,px,floor+h,pz,nx,nz,.403f,.424f,.13f,-.025f,false,false);
         for (int sd = -1; sd <= 1; sd += 2) {
           float off = d + sd*.34f;
           mb_box(stone, x + off*nz, floor+h*.5f, z - off*nx, .059f, h*.5f, .13f, a, 3);
         }
-        mb_box(stone, x + d*nz, floor+h, z - d*nx, .42f, .094f, .15f, a, 3);
+        for (int sd = -1; sd <= 1; sd += 2) {
+          float off = d + sd*.34f;
+          mb_box(stone, x+off*nz, floor+h-.06f, z-off*nx, .093f, .061f, .17f, a, 2);
+        }
+      }
+      if (t < 4) {
+        float y = floor+5.04f;
+        wind_arc(dark,x,y,z,nx,nz,.001f,1.08f,.03f,.03f,true,false);
+        wind_arc(stone,x,y,z,nx,nz,1.025f,1.105f,.03f,.162f,true,false);
+        wind_arc(stone,x,y,z,nx,nz,1.105f,1.21f,.162f,-.03f,true,false);
+        wind_arc(brass,x,y,z,nx,nz,.16f,.94f,.084f,.048f,true,true);
+        wind_arc(brass,x,y,z,nx,nz,.001f,.165f,.15f,.084f,true,false);
+        wind_arc(brass,x,y,z,nx,nz,.963f,1.028f,.045f,.082f,true,false);
       }
       mb_box(stone, x, floor+.22f, z, 2.99f, .21f, .24f, a, 4);
       mb_box(dark, x, floor+.5f, z, 3.035f, .07f, .28f, a, 3);
