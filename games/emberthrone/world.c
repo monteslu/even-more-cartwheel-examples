@@ -2117,31 +2117,171 @@ static void build_heights(void) {
   foe_r(K_RAIDER, R, 19, 396, 100, 1.0f, R_SLINGER);
   foe(K_RAIDER, R, 20, 272, 60, 3.1f);
 }
+/* Project the flagstones onto the bend, with staggered cross joints.
+ * Only the top face is exposed. The bed below is still walkable dirt. */
+static float under_axis(float z) {
+  return cw_clampf(176+(z-360)*.16f,172.5f,179.5f);
+}
+static void under_face(const float *xz, float top, int tone, float shade) {
+  static const float palette[][3] = {
+    {.76f,.86f,1}, {.16f,.28f,.37f}, {1.34f,.68f,.26f}, {1.14f,1.09f,.87f}, {.49f,.23f,.17f}
+  };
+  mbuf *b = &MB[RG_UNDER][MT_FLAG];
+  mb_reserve(b,4,6);
+  uint32_t first = b->nv;
+  for (int i = 0; i < 4; i++) {
+    int j = b->nv++;
+    float x = xz[2*i], z = xz[2*i+1];
+    b->p[3*j] = x+under_axis(z);
+    b->p[3*j+1] = top;
+    b->p[3*j+2] = z;
+    b->n[3*j] = b->n[3*j+2] = 0;
+    b->n[3*j+1] = 1;
+    b->uv[2*j] = x/4.6f+shade*3;
+    b->uv[2*j+1] = z/4.6f;
+    for (int k = 0; k < 3; k++) b->c[3*j+k] = shade*palette[tone][k];
+  }
+  uint32_t q[] = {first,first+1,first+2,first,first+2,first+3};
+  memcpy(b->ix+b->ni,q,sizeof q);
+  b->ni += 6;
+}
+static void under_road(void) {
+  for (int row = 0; row < 40; row++) {
+    for (int i = -4; i <= 4; i++) {
+      float x = i*1.24f, z = 328.75f+row*1.5f + .66f*hash01(i,0,1331);
+      float wear = hash01(i,row,1320);
+      if (abs(i) == 4 && wear < .3f) continue;
+      float left = x-.614f, right = x+.614f;
+      float q[] = {left,z-.743f,left,z+.743f,right,z+.743f,right,z-.743f};
+      under_face(q,6.013f+.012f*wear,abs(i)==3 ? 1 : 0,.76f+.29f*wear);
+      if (abs(i) != 3) continue;
+      for (int side = -1; side <= 1; side += 2) {
+        float u = x+side*.49f;
+        float stripe[] = {u-.036f,z-.744f,u-.036f,z+.744f,u+.036f,z+.744f,u+.036f,z-.744f};
+        under_face(stripe,6.032f,2,.72f+.28f*wear);
+      }
+      for (int t = 0; t < 2; t++) {
+        float r = .25f-.058f*t;
+        float lozenge[] = {x-r,z,x,z+r*1.5f,x+r,z,x,z-r*1.5f};
+        under_face(lozenge,6.031f+t*.007f,t ? 4 : 2,.78f);
+      }
+    }
+  }
+  /* A split compass rose, each point cut from two colours of stone.
+   * The inner tips meet a small octagonal boss at the centre. */
+  for (int k = 0; k < 5; k++) {
+    float z = 334+12*k;
+    for (int j = 0; j < 32; j++) {
+      float angle = j*CW_TAU/32;
+      float a = angle+.001f, b = angle+CW_TAU/32-.001f;
+      float radii[2][5];
+      for (int i = 0; i < 2; i++) {
+        int edge = (j+i)%8;
+        float r = edge%2 ? .54f : edge == 0 ? 1.67f : edge == 4 ? 1.31f : .91f;
+        float *p = radii[i];
+        p[0] = .002f, p[1] = .28f, p[2] = r, p[3] = 1.78f, p[4] = 1.86f;
+      }
+      for (int band = 0; band < 4; band++) {
+        float *u = radii[0]+band, *v = radii[1]+band;
+        float q[] = {u[0]*cw_sin(a),z+u[0]*cw_cos(a),u[1]*cw_sin(a),z+u[1]*cw_cos(a),
+                     v[1]*cw_sin(b),z+v[1]*cw_cos(b),v[0]*cw_sin(b),z+v[0]*cw_cos(b)};
+        int tone = band == 0 ? 4 : band == 1 ? (j%2 ? 2 : 3) : band == 2 ? 1 : 2;
+        under_face(q,6.034f,tone,.72f+.23f*hash01(j,k,1321));
+      }
+    }
+  }
+}
+/* Blind lancets along the retaining walls, recessed behind a stone
+ * surround. The lattice is set back from the edge of the capitals. */
+static void under_lancet(float x, float z, int sd) {
+  const int R = RG_UNDER;
+  mbuf *b = &MB[R][MT_FLAG];
+  float plane = x-sd*.69f;
+  int start = b->nv;
+  mb_box(b,plane,8.19f,z,.09f,1.42f,1.26f,0,3.6f);
+  for (int j = start; j < b->nv; j++) {
+    b->c[3*j] = .04f, b->c[3*j+1] = .09f, b->c[3*j+2] = .16f;
+  }
+  for (int i = -1; i <= 1; i++) {
+    mb_box(&MB[R][MT_IRON],plane-sd*.13f,8.21f,z+i*.65f,.052f,1.43f,.055f,0,2.1f);
+    if (i) mb_box(b,plane-sd*.14f,8.2f,z+i*1.26f,.16f,1.44f,.13f,0,2.8f);
+  }
+  mb_box(b,plane-sd*.18f,6.82f,z,.26f,.14f,1.52f,0,2);
+  mb_box(b,plane-sd*.15f,9.57f,z,.18f,.1f,1.46f,0,2);
+  /* Turn a crown of voussoirs into the plane of the wall. */
+  start = b->nv;
+  arch_rings(b,0,0,9.68f,1.14f,1,.13f);
+  for (int j = start; j < b->nv; j++) {
+    float *p = b->p+3*j, *n = b->n+3*j, u = p[0], nx = n[0];
+    p[0] = plane-sd*.12f+p[2], p[2] = z-u;
+    n[0] = n[2], n[2] = -nx;
+  }
+}
+/* A grated light well in the roof between two ribs. The continuous
+ * collision slab above the passage still covers the iron grating. */
+static void under_roof(float x, float z, bool well) {
+  const int R = RG_UNDER;
+  g_nodraw = well;
+  box_add(R,MT_STONE,x,13.6f,z,8,.4f,3.05f,0,true);
+  g_nodraw = false;
+  if (!well) return;
+  for (int sd = -1; sd <= 1; sd += 2) {
+    mb_box(&MB[R][MT_STONE],x+sd*5,13.6f,z,3,.4f,3.05f,0,3);
+    mb_box(&MB[R][MT_STONE],x,13.6f,z+sd*2.51f,2,.4f,.54f,0,3);
+    mb_box(&MB[R][MT_FLAG],x+sd*2,13.2f,z,.18f,.22f,2.12f,0,3);
+  }
+  for (int j = -2; j <= 2; j++)
+    mb_box(&MB[R][MT_IRON],x+j*.72f,13.8f,z,.054f,.11f,2.16f,0,1.5f);
+  lantern(R,x,11.3f,z,.25f,.63f,1,89);
+}
 static void build_under(void) {
+  under_road();
   const int R = RG_UNDER;
   /* Retain the steep sides of the cutting. Stop short of the diagonal
    * entrances, where the paths cross the line of the walls. */
   for (int sd = -1; sd <= 1; sd += 2) {
     float x = 176 + sd * 7.05f, z = 360 - sd * 3;
     box_add(R, MT_STONE, x, 9.5f, z, 0.65f, 4.1f, 25, 0, true);
+    for (int i = 0; i < 7; i++) under_lancet(x,340+i*6,sd);
     for (int i = 0; i < 2; i++)
       mb_box(&MB[R][MT_STONE], x, 6.36f + i*5.95f, z, 0.88f, 0.34f, 25.05f, 0, 3.1f);
   }
   /* the roof over the cutting, on pillars along its sides, lanterns between */
   for (int k = 0; k < 10; k++) {
-    float z = 331 + (float)k * 6.0f, x = cw_clampf(168 + (z - 326) * (16.0f / 68), 174, 178), floor = 6;
-    box_add(R, MT_STONE, x, floor + 7.6f, z, 8.0f, 0.4f, 3.05f, 0, true);
+    float z = 331 + k*6, x = cw_clampf(176+(z-360)*.16f,172,180), floor = 6;
+    under_roof(x,z,k == 2 || k == 5 || k == 8);
     box_add(R, MT_STONE, x, floor + 7.1f, z, 5.55f, 0.24f, 0.52f, 0, true);
     for (int sd = -1; sd <= 1; sd += 2) {
       float px = x + sd * 5.2f;
       box_add(R, MT_STONE, px, floor + 3.6f, z, 0.55f, 4.1f, 0.55f, 0, true);
-      mb_box(&MB[R][MT_STONE], px, floor + 2.4f, z, 0.78f, 0.19f, 0.78f, 0, 2);
+      /* The capitals cross the camera in quick succession. Keep the pale
+       * marble on the arch and pick out the lower band in muted bronze. */
+      mbuf *band = &MB[R][MT_MARBLE];
+      int start = band->nv;
+      mb_box(band, px, floor + 2.4f, z, 0.78f, 0.19f, 0.78f, 0, 2);
+      for (int j = start; j < band->nv; j++) {
+        band->c[3*j] = .29f, band->c[3*j+1] = .16f, band->c[3*j+2] = .085f;
+      }
+      for (int j = -1; j <= 1; j += 2) {
+        mb_box(&MB[R][MT_FLAG],px-sd*.54f,7.31f,z+j*.39f,.155f,1.09f,.13f,0,2);
+        mb_box(&MB[R][MT_IRON],px,8.4f+j*.21f,z,.72f,.044f,.72f,0,1.5f);
+      }
+      /* Leave the second bay open for the camera turn into the duel. */
+      if (k > 0 && k != 2 && k < 9 && (k%2 ? 1 : -1) == sd) {
+        /* Set the fire beside the pier, clear of the combat camera. */
+        float bx = cw_clampf(px,170.95f,181.05f), bz = z+1.95f;
+        prop_solid(R,"brazier",bx,bz,0,1,.46f,.02f,.4f,.94f);
+        brazier_flame(R,bx,world_height(bx,bz)+.95f,bz);
+        lantern(R,bx,world_height(bx,bz)+1.55f,bz,1,.39f,.10f,23);
+      }
       mb_box(&MB[R][MT_STONE], px, floor + 0.2f, z, 0.74f, 0.34f, 0.74f, 0, 2);
     }
     arch_rings(&MB[R][MT_STONE], x, z, floor + 2.55f, 4.55f, 1, 0.43f);
-    if (k % 2 == 0) lantern(R, x + (k % 4 ? 4 : -4), floor + 2.5f, z, 1, 0.42f, 0.12f, 48);
+    /* Pale reveal behind the dark rib, visible from both directions. */
+    arch_rings(&MB[R][MT_MARBLE], x, z, floor+2.55f,4.83f,1,.53f);
   }
-  foe(K_RAIDER, R, 21, 175, 352, 3.1f);
+  /* Meet the player on the centre stones so the camera clears the west grille. */
+  foe(K_RAIDER, R, 21, 175.4f, 356, 3.1f);
   foe_r(K_RAIDER, R, 21, 178, 372, 0.1f, R_SHIELD); /* a shield in the cutting: no room to go round */
 }
 /* the spire: a stone tower with a stair winding round it to the top */
@@ -2979,8 +3119,8 @@ static const look LOOK[RG_COUNT] = {
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .62f, .68f, .95f }, .63f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, .94f, { 1, .68f, .4f }, 3.45f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
   /* the heights: cold bright air, blue shadows on the snow */
   { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .78f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.24f, { 1, .62f, .32f }, 4.12f, 1.04f },
-  /* the underway: lantern light under the roof */
-  { { 0.14f, 0.24f, 0.31f }, 0.011f, { 0.52f, 0.68f, 1 }, 0.38f, { 0.45f, 0.68f, 1 }, { 0.4f, 0.28f, 0.16f }, 0.6f, { 0.7f, 0.85f, 1 }, 1.4f, 0.9f },
+  /* the Underway: cool light wells and warm braziers */
+  { { .11f, .28f, .42f }, .016f, { .5f, .72f, 1 }, 1.12f, { .4f, .69f, 1 }, { .56f, .35f, .26f }, 1.4f, { 1, .85f, .68f }, 2.1f, 1.51f },
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
   /* The wood: a blue skylight under the canopy against the amber gills. */

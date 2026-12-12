@@ -21,7 +21,7 @@ The order through the world:
 6. North of the marsh a switchback road climbs the cliffs to the Frostspine Heights (shrine): a heart in a chest. The
    cliff path runs west over a timber bridge (under it the gorge floor, a way of its own with a heart at its end) and
    down into the Thornwarden's ring: the long way round comes back as a shortcut.
-7. South of the hollow, through the cellar, the Underway: a roofed cutting lit by lanterns, out onto the Windward
+7. South of the hollow, through the cellar, the Underway: a vaulted road lit by braziers, out onto the Windward
    Downs (shrine), where a stair winds round the Spire to a heart on its top.
 8. The Ember Keep: the courtyard (shrine), the long walled ramp (its side door opens back down to the courtyard),
    the throne top: the Ember King. The end.
@@ -170,7 +170,7 @@ Mood comes from colour, not darkness: a warm key sun at mid-morning and a cool b
 coloured and shadows are short and a little soft (1024 a cascade), a rim of light round every figure; each region has its own light (fog colour and density, ambient, sky and ground
 light, the sun's colour, exposure), blended by where the camera is: a clear gold morning in the hollow, amber in the
 canyon under a cool lavender haze, teal and violet mist on the marsh, a crimson sunset at the keep, a warm low sun and blue
-snow shadows on the heights, lantern light in the underway, amber gills against blue haze in the wood. A contrast grade (an S-curve
+snow shadows on the heights, firelight and cool shafts of daylight in the Underway, amber gills against blue haze in the wood. A contrast grade (an S-curve
 with a black point, a 3D LUT after tone mapping) keeps every region mid-key with real darks (tests/emberthrone-look.mjs).
 
 ## Characters
