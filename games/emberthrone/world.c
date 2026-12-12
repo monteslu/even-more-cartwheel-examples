@@ -4453,9 +4453,13 @@ void world_colour(float x, float y, float z, float dt) {
   t.sun_e *= 1-.34f*terrace;
   /* Give the guide and the trees behind her some headroom in the morning light. */
   float grove = smooth01(213,242,z)*(1-smooth01(28,51,fabsf(x-160)))*w[RG_MEADOW]/sum;
-  t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.54f*grove;
-  t.expo *= 1-.12f*grove;
-  t.hemi *= 1+.24f*grove;
+  t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.535f*grove;
+  t.expo *= 1+.01f*grove;
+  t.hemi *= 1+.22f*grove;
+  /* Backlight the far trees through the morning mist. */
+  t.density += .00145f*grove;
+  t.gnd[0] *= 1+.25f*grove;
+  t.gnd[1] *= 1+.12f*grove;
   t.fog[0] *= 1-.32f*grove;
   t.fog[1] *= 1-.17f*grove;
   /* Ease down out of the willow shade into the open, reflective court. */
@@ -4530,7 +4534,7 @@ void world_colour(float x, float y, float z, float dt) {
    * Follow the same feathered region weights as the light. */
   static float grade;
   float target = .67f+(.21f*w[RG_UNDER]+.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
-                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring - .17f*grove;
+                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring - .045f*grove;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
