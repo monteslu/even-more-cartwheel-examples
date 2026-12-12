@@ -209,7 +209,10 @@ static void rim(t3_object *o, int kind) {
       if (kind == K_TIDE && mat->name) {
         if (!strcmp(mat->name, "skin_skin")) mat->color = (t3_color){ .34f, .25f, .18f };
         if (!strcmp(mat->name, "hair_hair")) mat->color = (t3_color){ .16f, .21f, .24f };
-        if (!strcmp(mat->name, "robe_robe")) mat->color = (t3_color){ 1, .87f, .39f };
+        /* The cool court lighting pushes the violet atlas toward blue.
+         * Keep the weave in the dark sleeves and the folds below the belt. */
+        if (!strcmp(mat->name, "robe_robe")) mat->color = (t3_color){ 1.36f, 1.74f, .29f };
+        if (!strcmp(mat->name, "outfit_outfit")) mat->color = (t3_color){ 1.8f, 2.15f, .49f };
       }
       /* Broad plate catches the entire sky. Keep separation between the
        * embossed border and the crown even at noon, once per shared material. */
