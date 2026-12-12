@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { bake } from './make-textures.mjs';
 import { fbm, smooth, writeSet } from './texlib.mjs';
 import { Glb } from './gltf-writer.mjs';
+import { raiderShawl } from './raider-shawl.mjs';
 import { addRobeFront } from './robe-front.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -221,6 +222,7 @@ function emit(name) {
   const d = load(name);
   d.name = name;
   if (name === 'guide') guideMantle(d);
+  if (name === 'raider') raiderShawl(d, TEX);
   if (name === 'guide' || name === 'emberking') {
     // The beard shell crosses the animated cheeks and chin. Keep
     // brows and lashes, which share the face atlas with the shell.
@@ -251,10 +253,10 @@ function emit(name) {
     compactFace(hair);
     if (name === 'emberking') kingBeard(d, hair, face);
   }
-  // The Wayfarer wears closed boots, trousers, sleeves and gloves. The
+  // The Wayfarer and raider wear closed boots, trousers, sleeves and gloves. The
   // residual skin inside those layers breaks through when the pose bends.
   // Keep the collar, head and separate glove mesh intact.
-  if (name === 'wayfarer') {
+  if (name === 'wayfarer' || name === 'raider') {
     const skin = d.groups.find(g => g.node === 'Body' && g.cls === 'skin');
     const collar = d.joints.Neck[1] - 0.065;
     const visible = [];
@@ -262,6 +264,7 @@ function emit(name) {
       const tri = skin.idx.subarray(i, i + 3);
       if (tri.some(v => skin.pos[3 * v + 1] >= collar)) visible.push(...tri);
     }
+    d.tris -= (skin.idx.length-visible.length)/3;
     skin.idx = Uint32Array.from(visible);
   }
   const glb = new Glb();

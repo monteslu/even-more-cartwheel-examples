@@ -158,6 +158,7 @@ static void tint_outfit(t3_object *o, int kind, int region) {
       if (!*t) {
         *t = t3_material_clone(mat);
         t3_color c = REGION_TINT[region];
+        if (kind == K_RAIDER) c.r *= 1.55f, c.g *= 1.63f, c.b *= 1.57f;
         (*t)->color = (t3_color){ mat->color.r * c.r, mat->color.g * c.g, mat->color.b * c.b };
       }
       t3_retain(*t);
@@ -202,6 +203,20 @@ static void rim(t3_object *o, int kind) {
       }
       cw_rim_light_desc d = cw_rim_light_default();
       d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.32f : kind >= K_THORN ? 0.28f : 0.25f, d.power = 4.1f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
+      if (kind == K_RAIDER && mat->name && !strcmp(mat->name, "outfit_outfit")) {
+        mat->normal_scale = (t3_vec2){ .6f, .6f };
+        d.strength = .029f;
+      }
+      /* The bright character rim caught the inside faces at the wrist
+       * and belt. Keep the leather grain visible against the tunic. */
+      if (kind == K_RAIDER && mat->name && !strncmp(mat->name, "leather_", 8)) {
+        d.strength = .025f;
+        if (!strcmp(mat->name, "leather_leather")) {
+          mat->color = (t3_color){ 2.1f, 1.82f, 1.48f };
+          mat->normal_scale = (t3_vec2){ .45f, .45f };
+          mat->roughness = 1.5f;
+        }
+      }
       cw_rim_light_apply(mat, &d);
     }
   }
@@ -656,10 +671,12 @@ static t3_geometry *sun_disc(void) {
     {.14f, .056f, .133f, .88f, .41f, .11f}, {.143f, .044f, .133f, .13f, .05f, .02f},
     {.158f, .044f, .123f, .12f, .19f, .24f}, {.29f, .029f, 0, .07f, .12f, .16f},
     {.295f, .033f, 0, .97f, .62f, .23f}, {.302f, .033f, 0, .96f, .58f, .18f},
-    {.31f, .02f, 0, .1f, .12f, .14f}, {.34f, .02f, 0, .27f, .3f, .32f},
+    {.31f, .02f, 0, .06f, .13f, .18f}, {.325f, .021f, 0, .17f, .30f, .36f},
+    {.34f, .02f, 0, .075f, .15f, .18f},
     {.347f, .032f, 0, .95f, .53f, .19f}, {.362f, .031f, 0, 1, .74f, .38f},
     {.371f, .019f, 0, .54f, .32f, .16f}, {.371f, -.018f, 0, .35f, .23f, .13f},
-    {.35f, -.028f, 0, .45f, .29f, .16f}, {0, -.004f, 0, .14f, .09f, .055f}
+    {.35f, -.028f, 0, .45f, .29f, .16f}, {.33f, -.027f, 0, .4f, .21f, .09f},
+    {.319f, -.02f, 0, .05f, .075f, .09f}, {0, -.004f, 0, .08f, .11f, .15f}
   };
   enum { ROWS = CW_ARRAY_LEN(bands), NV = SEG * ROWS };
   float p[3*NV], n[3*NV], uv[2*NV], col[3*NV];
@@ -676,8 +693,14 @@ static t3_geometry *sun_disc(void) {
       float r = b[0] + b[2] * (i%4 ? 0 : i%8 ? .52f : 1);
       p[3*v] = r*c, p[3*v+1] = b[1], p[3*v+2] = r*s;
       n[3*v] = -dy*c*inv, n[3*v+1] = dr*inv, n[3*v+2] = -dy*s*inv;
-      uv[2*v] = .5f + r*c, uv[2*v+1] = .5f + r*s;
+      /* Keep the full emblem inside one weathered iron panel. */
+      uv[2*v] = .25f + .57f*r*c, uv[2*v+1] = .25f + .57f*r*s;
       for (int k = 0; k < 3; k++) col[3*v+k] = b[3+k];
+      /* Alternate gilt studs and blue-green enamel on the outer band. */
+      if (j == 13 && i%4 == 2) {
+        p[3*v+1] += .011f;
+        col[3*v] = 1, col[3*v+1] = .74f, col[3*v+2] = .32f;
+      }
       if (j == ROWS-1) continue;
       int u = j*SEG + (i+1)%SEG;
       if (j) ix[count++] = v, ix[count++] = u, ix[count++] = v+SEG;
@@ -817,8 +840,11 @@ bool view_init_step(cw_node root, int *done, int *total) {
       t3_geometry *g = sun_disc();
       t3_material *metal = t3_material_clone(world_material(MT_IRON, 1));
       metal->vertex_colors = true;
-      metal->metalness = 0.27f;
-      metal->color = (t3_color){ 1.65f, 1.52f, 1.4f };
+      metal->metalness = .20f;
+      metal->roughness = 1.36f;
+      /* The dark gate texture averages .037 in linear red. Lift the
+       * gilt to about .33 before the vertex tints, including in shade. */
+      metal->color = (t3_color){ 8.8f, 7.1f, 6.4f };
       SHIELD_MESH = t3_mesh_new(g, metal);
       t3_release(metal);
       t3_release(g);
