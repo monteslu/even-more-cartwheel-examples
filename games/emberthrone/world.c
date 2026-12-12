@@ -4409,8 +4409,8 @@ void world_colour(float x, float y, float z, float dt) {
    * Carry the cooler fill through the first turn of the stairs. */
   float downs = w[RG_SPIRE]/sum - high;
   t.sun_e *= 1-.46f*downs;
-  t.expo *= 1-.19f*downs;
-  t.hemi *= 1+.14f*downs;
+  t.expo *= 1-.04f*downs;
+  t.hemi *= 1+.43f*downs;
   t.fog[0] *= 1-.45f*downs;
   t.fog[1] *= 1-.32f*downs;
   t.fog[2] *= 1-.18f*downs;
@@ -4466,12 +4466,14 @@ void world_colour(float x, float y, float z, float dt) {
   float crossing = smooth01(166, 196, z)*(1-court);
   /* Diffuse light under the willows softens the pan across pale gravel. */
   float bank = (1-smooth01(182,211,z))*w[RG_MARSH]/sum;
-  t.sun_e *= 1-.35f*bank;
-  t.hemi *= 1+.18f*bank;
+  t.sun_e *= 1-.50f*bank;
+  t.hemi *= 1+.44f*bank;
+  t.expo *= 1+.175f*bank;
+  t.gnd[0] *= 1+.28f*bank;
   /* Snow bounces light into the shaded side of the trail. */
   float snow = w[RG_HEIGHTS]/sum;
   t.amb_e *= 1+.16f*snow;
-  t.hemi *= 1+.17f*snow;
+  t.hemi *= 1+.33f*snow;
   t.sky[0] *= 1-.12f*snow;
   t.sky[2] *= 1+.09f*snow;
   t.amb[0] *= 1-.09f*snow;
@@ -4486,14 +4488,18 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1+.06f*keep+.09f*arcade;
   /* Preserve the directional sky fill at the expense of uniform ambient.
    * Keep shaded vertical surfaces cool and give their undersides bounce. */
+  float canopy = w[RG_WOOD]/sum;
+  t.hemi *= 1+.09f*canopy;
+  t.gnd[0] *= 1+.24f*canopy;
+  t.gnd[1] *= 1+.15f*canopy;
   float day = 1-w[RG_UNDER]/sum;
   t.amb_e *= 1-.21f*day;
   t.hemi *= 1+.18f*day;
   t.gnd[0] *= 1+.19f*day;
   t.gnd[1] *= 1+.09f*day;
   t.sky[2] *= 1+.09f*day;
-  t.expo *= 1+(.14f*w[RG_MEADOW]+.12f*w[RG_MARSH]+.138f*w[RG_WOOD]
-                   -.098f*w[RG_HEIGHTS]-.085f*w[RG_SPIRE]-.04f*w[RG_KEEP])/sum;
+  t.expo *= 1+(.14f*w[RG_MEADOW]+.12f*w[RG_MARSH]+.205f*w[RG_WOOD]
+                   -.055f*w[RG_HEIGHTS]-.085f*w[RG_SPIRE]-.04f*w[RG_KEEP])/sum;
   float *cf = (float *)&CUR;
   float e = CUR_SET ? 1 - cw_exp(-dt * 1.5f) : 1;
   CUR_SET = true;
