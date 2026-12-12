@@ -106,3 +106,10 @@ with the old rig, no collisions, slack chains and unlinked garments as controls 
 `node tests/emberthrone-perf.mjs` (1080p High on the 890M, GL and WebGPU), `node tests/emberthrone-look.mjs out/look` (each
 region mid-key, with real contrast and more than one hue family, with a control that must fail), and the gates in
 `tests/emberthrone-gates.json`.
+
+For a lighting pass on the dual-renderer cart, run `node tests/emberthrone-regions.mjs gl` and repeat with
+`webgpu`. Each run keeps one Romdev session open across the eight regions and saves five 1080p High frames
+per region in `out/emberthrone-regions/<gpu>`. The same colour and contrast checks apply to these frames and
+the native captures. Check moving shadows separately with `node tests/emberthrone-ascent.mjs gl orchard`
+and repeat with `webgpu`. Bright gravel between tufts of grass can flash during a run even when all five
+still frames pass.
