@@ -190,6 +190,18 @@ static void cmd_from(int argc, const char **argv, cw_reply *r) {
  * there over the ground, or moving on steadily, for the ground measures (tests/emberthrone-ground.mjs, the tuft flicker
  * check); groundcam off gives it back to the game */
 static struct { bool on; float x, y, z, h, pitch, yaw, vx, vz; } GCAM;
+static void cmd_grounding(int argc, const char **argv, cw_reply *r) {
+  float worst = 0, tree_gap = 0;
+  int shown = 0, bad = 0;
+  extern int world_tree_drawn_check(int *shown, float *worst);
+  if (argc > 1 && !strcmp(argv[1], "all")) {
+    bad = world_ground_check(&worst);
+    bad += world_tree_check(&worst);
+  }
+  int floating = world_tree_drawn_check(&shown, &tree_gap);
+  cw_reply_printf(r, "{\"shown\":%d,\"floating\":%d,\"tree_gap\":%.4f,\"world_checked\":%d,\"world_bad\":%d,\"world_gap\":%.4f}",
+                  shown, floating, tree_gap, argc > 1 && !strcmp(argv[1], "all"), bad, worst);
+}
 static void cmd_groundcam(int argc, const char **argv, cw_reply *r) {
   if (argc >= 2 && !strcmp(argv[1], "off")) { GCAM.on = false; cw_reply_printf(r, "{\"groundcam\":0}"); return; }
   if (argc < 4) { cw_reply_error(r, "usage: groundcam x z height [pitch yaw [vx vz]] | off"); return; }
@@ -354,6 +366,7 @@ static void init(void *u) {
   /* every build: a test jumps to a fight (tests/emberthrone-motion.mjs) */
   cw_debug_command("from", "from <n>: further on, at route index n with the progress a player would have there (ADV_FROM on a cart host, which reads the environment only from frame 2)", cmd_from);
 #ifdef ADV_AUTOPILOT
+  cw_debug_command("grounding", "grounding [all]: check visible tree roots and optionally all world props", cmd_grounding);
   cw_debug_command("groundcam", "groundcam x z height [pitch yaw [vx vz]] | off: hold (or move) the camera over the ground (the ground measures)", cmd_groundcam);
   cw_shell_start(getenv("ADV_PLAYERS") ? CW_CLAMP(atoi(getenv("ADV_PLAYERS")), 1, MAXP) : 1);
 #endif

@@ -46,7 +46,7 @@ int g_world_paged;
 static cw_tree *W_tree;
 static cw_terrain *W_terrain;
 static cw_world3d W_phys;
-static cw_node W_root, W_env, W_sun, W_sky, W_post;
+static cw_node W_root, W_env, W_sun, W_sky, W_post, W_haze;
 static cw_node W_region_node[RG_COUNT];
 static bool W_still; /* the regions' world matrices kept here (world_still) */
 static void cmd_still(int argc, const char **argv, cw_reply *r);
@@ -80,9 +80,9 @@ static float smooth01(float e0, float e1, float x) { return cw_smoothstep(e0, e1
 enum { SP_OAK, SP_BIRCH, SP_ASPEN, SP_WILLOW, SP_PINE, SP_FIR, SP_WINDSWEPT, SP_DEEPWOOD, SP_GLOWCAP, SP_COUNT };
 static const char *const SP_FILE[SP_COUNT] = { "flora_oak", "flora_birch", "flora_aspen", "flora_willow", "flora_pine", "flora_fir", "flora_windswept", "flora_deepwood", "flora_glowcap" };
 typedef struct fixedtree { int rg, sp; float x, z, s; } fixedtree;
-static fixedtree FIXED[64];
+static fixedtree FIXED[96];
 static int nfixed;
-static void flora_fixed(int rg, int sp, float x, float z, float s) { if (nfixed < 64) FIXED[nfixed++] = (fixedtree){ rg, sp, x, z, s }; }
+static void flora_fixed(int rg, int sp, float x, float z, float s) { if (nfixed < (int)CW_ARRAY_LEN(FIXED)) FIXED[nfixed++] = (fixedtree){ rg, sp, x, z, s }; }
 
 /* ── the shape of the land ─────────────────────────────────────────── */
 typedef struct zone { int rect; float cx, cz, rx, rz, h, fall, noise; int region, paint; } zone;
@@ -189,6 +189,13 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     if (w > 0.5f) pt = zn->paint;
     if (w > best) best = w, rg = zn->region;
   }
+  /* The stair climbs out of a fold in the land. Leave the village and the
+   * fighting ground level, with the higher shoulder on the east. */
+  if (rg == RG_MEADOW && z < 238 && z > 181) {
+    float bank = smooth01(4, 19, fabsf(x - 160)) * (1 - smooth01(22, 47, fabsf(x - 160)));
+    float rise = smooth01(181, 204, z) * (1 - smooth01(212, 238, z));
+    h += bank * rise * ((x > 160 ? 11 : 7) + 5 * fbm(x / 9, z / 11, 412, 3));
+  }
   if (best < 0.5f) { /* the highlands take the colour of the nearest region: grass, sand, moss, ash */
     static const int HIGH[RG_COUNT] = { 0, 3, 0, 7, 1, 2, 0, 5 }; /* (the canyon's sand and the underway's earth: the rock is the kit's, place_cliffs) */
     float bd = 1e30f;
@@ -204,6 +211,12 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float w = ramp_w(&RAMPS[i], x, z, &rh, NULL);
     if (w <= 0) continue;
     h = h + (rh - h) * w;
+    /* Let the worn strip wander inside the level road bed. */
+    if (rg == RG_MEADOW && RAMPS[i].ax == 160 && RAMPS[i].bx == 160 && z >= 211 && z <= 300 && RAMPS[i].az >= 252) {
+      float bend = 1.6f * (vnoise(0, z / 9, 419) - 0.5f);
+      float edge = fbm(x / 4, z / 5, 420, 3);
+      w = fminf(w, 1 - smooth01(0.35f + edge, 2.1f + edge, fabsf(x - 160 - bend)));
+    }
     if (w > 0.7f) pt = RAMPS[i].paint, ob = 0;
     else if (w > 0.45f && (w - 0.45f) / 0.25f > ob) ob = (w - 0.45f) / 0.25f, opt = RAMPS[i].paint; /* a soft edge into what is beside it (narrow: a blended texel reads two layers) */
   }
@@ -538,6 +551,10 @@ static void build_kit(void) {
 /* ── props: glTF instances seated on the ground ────────────────────── */
 #define MAXPROP 512
 static wprop PROP[MAXPROP];
+/* Scanned boulders have no planar trim to separate. Keep their transforms
+ * and bodies available to placement, then attach them with the cliffs. */
+static cw_node rock_nodes[MAXPROP];
+static int rock_region[MAXPROP], nrock;
 static int nprop;
 #define MAXPROPRES 64
 static cw_res PROP_RES[MAXPROPRES];
@@ -608,7 +625,10 @@ static cw_node prop(int rg, const char *file, float x, float z, float yaw, float
   char nm[32];
   snprintf(nm, sizeof nm, "P%d_%s", nprop, file);
   cw_node n = cw_node_new("Node3D", nm);
-  cw_node_add_child(W_region_node[rg], n);
+  if (nrock < MAXPROP && (!strncmp(file, "outcrop_", 8) || !strncmp(file, "rock_moss_", 10))) {
+    rock_nodes[nrock] = n;
+    rock_region[nrock++] = rg;
+  } else cw_node_add_child(W_region_node[rg], n);
   cw_node3d_set_object(n, o);
   t3_release(o);
   cw_node3d_set_position(n, (t3_vec3){ x, y, z });
@@ -680,19 +700,19 @@ static int shrine(int rg, float x, float z, float yaw) {
   int i = obj_add((wobj){ OB_SHRINE, rg, x, y, z, yaw, 0, 0, 0, 0, -1, -1, 0 });
   cw_node n = prop(rg, "shrine", x, z, yaw, 1, 1.6f, 0.05f, true);
   OBJ_NODE[i] = n;
-  /* the floating crystal, a cyan light */
+  /* Set the crystal into the lintel so the camera can follow a player through the shrine. */
   cw_node c = cw_node_new("Node3D", "Crystal");
   cw_node_add_child(W_region_node[rg], c);
   t3_object *o = prop_obj("crystal");
   cw_node3d_set_object(c, o), t3_release(o);
-  cw_node3d_set_position(c, (t3_vec3){ x, y + 1.55f, z });
-  cw_node3d_set_scale(c, (t3_vec3){ 0.6f, 0.6f, 0.6f });
+  cw_node3d_set_position(c, (t3_vec3){ x + cw_sin(yaw) * 0.18f, y + 2.56f, z + cw_cos(yaw) * 0.18f });
+  cw_node3d_set_scale(c, (t3_vec3){ 0.44f, 0.44f, 0.44f });
   OBJ_PART[i] = c;
   cw_node l = cw_node_new("OmniLight3D", "ShrineLight");
   cw_node_add_child(W_region_node[rg], l);
   if (nlamps < 64) LAMPS[nlamps++] = l;
   cw_node_set(l, "color", cw_val_color(0.45f, 0.95f, 1, 1));
-  cw_node_set(l, "energy", cw_val_float(24));
+  cw_node_set(l, "energy", cw_val_float(9));
   cw_node_set(l, "range", cw_val_float(9));
   cw_node3d_set_position(l, (t3_vec3){ x, y + 2.2f, z });
   col_box(rg, x, y + 0.24f, z, 1.1f, 0.24f, 1.1f, 0);
@@ -1035,6 +1055,10 @@ static void paint_land(void) {
        * flanks keep their region's ground; the hollow keeps its grass up to 45 degrees */
       bool hollow = slope > 0.55f && (rgn[i] >= 0 ? rgn[i] : world_region_at((float)x, (float)z)) == RG_MEADOW;
       float rock0 = hollow ? 0.85f : 0.72f, rock1 = hollow ? 1.2f : 1.05f;
+      if (rgn[i] == RG_MEADOW && z < 230 && z > 189 && abs(x - 160) > 6) {
+        rock0 = 0.22f + 0.26f * n;
+        rock1 = rock0 + 0.19f;
+      }
       if (slope > rock0) { over = 4, blend = (int)(cw_clampf((slope - rock0) * 3.0f, 0, 1) * 255); }
       if (slope > rock1) base = 4, blend = 0;
       /* no uv rotation or scale step: the engine takes both from the nearest control texel unblended, so a change between
@@ -1049,6 +1073,52 @@ static void paint_land(void) {
   free(h), free(ctl), free(pt), free(rgn), free(ov), free(bl);
 }
 
+/* The old aqueduct. A recessed arch carries the outer ring, which has
+ * lost its upper courses. Bend each stone about the spring line, keeping
+ * the mortar joints radial and the material's courses along the curve. */
+static void arch_rings(mbuf *b, float cx, float z, float spring, float radius, int bands, float thickness);
+static void aqueduct(float cx, float z, float spring, float radius) {
+  mbuf *b = &MB[RG_MEADOW][MT_STONE];
+  for (int side = -1; side <= 1; side += 2) {
+    float x = cx + side * (radius + 1.25f);
+    float foot = ground_min(x, z, 1.9f, 2.2f, 0) - 1;
+    box_add(RG_MEADOW, MT_STONE, x, (foot + spring) / 2, z, 1.26f, (spring - foot) / 2, 1.65f, 0, true);
+    for (int k = 0; k < 3; k++)
+      mb_box(b, x, spring - 0.2f - k * 0.36f, z, 1.68f - k * 0.15f, 0.19f, 2.08f - k * 0.16f, 0, 3.4f);
+    for (int k = -1; k <= 1; k += 2)
+      mb_box(b, x + k * 0.82f, (foot + spring - 0.6f) / 2, z, 0.32f, (spring - foot - 0.6f) / 2, 1.88f, 0, 3.9f);
+  }
+  arch_rings(b, cx, z, spring, radius, 3, 1);
+}
+
+static void arch_rings(mbuf *b, float cx, float z, float spring, float radius, int bands, float thickness) {
+  for (int band = 0; band < bands; band++) {
+    int count = 23 + band * 6;
+    float r = radius + band * 0.89f, step = CW_PI / count;
+    for (int i = 0; i < count; i++) {
+      if (band == 2 && i > 6 && i < 22) continue;
+      float a = (i + 0.5f) * step;
+      float h = 0.46f + 0.12f * hash01(i, band, 800);
+      float depth = 1.35f + 0.21f * band + 0.12f * hash01(i, band, 801);
+      int first = b->nv;
+      mb_box(b, cx, spring, z, r * step * 0.495f, h, depth * thickness, 0, 3.6f);
+      for (int v = first; v < b->nv; v++) {
+        float *p = b->p + v * 3, *n = b->n + v * 3, *col = b->c + v * 3;
+        float theta = a - (p[0] - cx) / r, c = cw_cos(theta), s = cw_sin(theta);
+        float rad = r + 0.45f + p[1] - spring;
+        p[0] = cx + c * rad;
+        p[1] = spring + s * rad;
+        float nx = n[0], ny = n[1];
+        n[0] = s * nx + c * ny;
+        n[1] = -c * nx + s * ny;
+        float shade = 0.5f + 0.48f * hash01(i, band, 802);
+        col[0] = shade, col[1] = shade * 0.83f, col[2] = shade * 0.6f;
+        b->uv[2 * v] += i * 0.37f;
+      }
+    }
+  }
+}
+
 static void build_meadow(void) {
   const int R = RG_MEADOW;
   shrine(R, 160, 279, 0);
@@ -1058,6 +1128,15 @@ static void build_meadow(void) {
   house(R, 178, 268, 6, 5, 3.0f, 2, true);
   dress(R, 141.5f, 256, 1), dress(R, 190.5f, 250.5f, 2), dress(R, 150, 222, 3), dress(R, 174, 272, 4);
   lamp_post(R, 156, 270, 0.4f), lamp_post(R, 165, 246, 2.8f), lamp_post(R, 155, 222, 0.2f);
+  /* Uneven groups along the verges frame the gap to the pass. */
+  flora_fixed(R, SP_OAK, 153, 257, 1.58f);
+  flora_fixed(R, SP_BIRCH, 152, 259, 0.78f);
+  flora_fixed(R, SP_OAK, 167, 251, 1.32f);
+  flora_fixed(R, SP_BIRCH, 168, 250, 0.92f);
+  flora_fixed(R, SP_OAK, 152, 235, 1.48f);
+  flora_fixed(R, SP_BIRCH, 167, 229, 1.24f);
+  prop_solid(R, "outcrop_b", 175, 212, 2.4f, 1.95f, 8.8f, 4.2f, 5.4f, 15.8f);
+  prop_solid(R, "outcrop_a", 146, 209, 0.8f, 2.15f, 7.6f, 3.1f, 5.2f, 10.5f);
   /* field walls along the path, broken in places */
   wall(R, MT_STONE, 150, 268, 150, 258, 0.9f, 0.6f);
   wall(R, MT_STONE, 170, 262, 170, 246, 0.9f, 0.6f);
@@ -1070,6 +1149,7 @@ static void build_meadow(void) {
   house(R, 124, 234, 5, 5, 2.4f, 1, true);
   barrier(OB_CRACKED, R, MT_STONE, 126.5f, 234, CW_PI / 2, 1.8f, 2.2f, 0.5f, 0, 1, 0);
   pickup(R, 123.5f, 234, IT_HEART, 2);
+  aqueduct(160, 217, 20, 6.4f);
   /* the stairs up to the canyon, between buttresses */
   stairs(R, MT_STONE, 160, 211, 12.2f, 160, 178, 20.0f, 6.2f, true);
   /* the keep's gate: two towers and the bars (both keys) */
@@ -1131,6 +1211,9 @@ static void build_marsh(void) {
   /* stilt trees and reeds */
   static const float MANG[][2] = { { 262, 165 }, { 290, 172 }, { 252, 196 }, { 296, 214 }, { 258, 228 }, { 288, 240 }, { 246, 262 }, { 300, 258 } };
   for (int i = 0; i < 8; i++) flora_fixed(R, SP_WILLOW, MANG[i][0], MANG[i][1], 1.0f + 0.1f * (float)(i % 3));
+  flora_fixed(R, SP_WILLOW, 260, 215, 1.62f);
+  flora_fixed(R, SP_WILLOW, 279, 223, 1.38f);
+  flora_fixed(R, SP_WILLOW, 281, 226, 0.85f);
   for (int i = 0; i < 18; i++) {
     float x = 240 + hash01(i, 1, 33) * 60, z = 150 + hash01(i, 2, 33) * 110;
     prop(R, "reeds", x, z, (float)i, 1.0f, 0, 0.05f, false);
@@ -1159,9 +1242,60 @@ static void build_marsh(void) {
   foe(K_LANCER, R, 11, 278, 236, 3.4f);
   foe(K_TIDE, R, 12, 276, 278, 3.14f);
 }
+/* Octagonal curtain towers beyond the walkable parapets. Sweep the section
+ * directly into the two static building batches, including the flared eaves. */
+static void keep_tower(float x, float z, float r, float eave, float peak) {
+  float base = ground_min(x, z, r * 1.2f, r * 1.2f, 0) - 2;
+  float y[] = { base, eave - r, eave - 0.74f*r, eave - 0.68f*r, eave - 0.57f*r,
+                eave, eave + 0.08f*r, eave + 0.31f*r, eave + 0.75f*r, peak - 0.35f, peak };
+  const float width[] = {1.1f, 1, 1.15f, 1.15f, 1.04f, 1.04f, 1.32f, 1.05f, 0.82f, 0.04f, 0};
+  for (int i = 0; i < 8; i++) {
+    float a = i * CW_PI / 4, s = cw_sin(a), c = cw_cos(a);
+    for (int j = 0; j < 10; j++) {
+      mbuf *b = &MB[RG_KEEP][j < 5 ? MT_STONE_RED : MT_SLATE];
+      float slope = (width[j] - width[j+1]) * r * 0.92388f / (y[j+1] - y[j]);
+      float norm = 1 / sqrtf(1 + slope * slope);
+      mb_reserve(b, 4, 6);
+      uint32_t v = (uint32_t)b->nv;
+      for (int k = 0; k < 4; k++) {
+        int l = j + (k >= 2);
+        float rad = r * width[l], side = (k == 1 || k == 2 ? 1 : -1) * rad * 0.3826834f;
+        int u = b->nv++;
+        float *p = b->p + u*3, *n = b->n + u*3, *col = b->c + u*3;
+        p[0] = x + side*c + rad*0.9238795f*s, p[1] = y[l], p[2] = z - side*s + rad*0.9238795f*c;
+        n[0] = norm*s, n[1] = norm*slope, n[2] = norm*c;
+        b->uv[2*u] = side / 3, b->uv[2*u+1] = -p[1] / 3;
+        float light = j >= 5 ? 0.32f : l == 1 || l == 5 ? 0.38f : 0.85f;
+        col[0] = light, col[1] = light, col[2] = light * 1.16f;
+      }
+      uint32_t q[] = {v,v+1,v+2,v,v+2,v+3};
+      memcpy(b->ix + b->ni, q, sizeof q), b->ni += 6;
+    }
+    float h = eave - r - base;
+    mb_box(&MB[RG_KEEP][MT_STONE_RED], x+s*r, base+h*0.5f, z+c*r, r*0.094f, h*0.5f, r*0.14f, a, 3);
+    for (int k = 0; k < 2; k++) {
+      float d = (k ? 0.975f : 0.965f)*r;
+      mb_box(&MB[RG_KEEP][MT_IRON], x+s*d+c*r*0.21f, eave-r*(0.32f+k*1.23f), z+c*d-s*r*0.21f,
+             r*0.05f, r*0.215f, r*0.042f, a, 2);
+    }
+  }
+}
+
 static void build_keep(void) {
   const int R = RG_KEEP;
   shrine(R, 58, 212, CW_PI / 2);
+  keep_tower(55, 77, 8, 59, 84);
+  for (int side = -1; side <= 1; side += 2) {
+    keep_tower(55 + side*12, 85, 5, 47, 60);
+    keep_tower(55 + side*21, 100, 3.9f, 41, 51);
+    keep_tower(58 + side*9, 129, 3.6f, 40, 48);
+    keep_tower(63 + side*9, 188, 3.6f, 34, 44);
+    for (int i = 0; i < 4; i++) {
+      float z = 140 + i*13, x = 58 + (z-125)*0.075f + side*8.5f;
+      if (side > 0 && i == 2) continue; /* side door */
+      keep_tower(x, z, 1.85f, 36 - i*1.5f, 41 - i*1.5f);
+    }
+  }
   /* the courtyard walls (open east to the ramp and north to the long ramp) */
   wall(R, MT_STONE_RED, 46, 192, 46, 220, 3.4f, 1.0f);
   wall(R, MT_STONE_RED, 46, 220, 82, 220, 3.4f, 1.0f);
@@ -1174,6 +1308,18 @@ static void build_keep(void) {
   wall(R, MT_STONE_RED, 69, 190, 66, 168, 2.2f, 0.8f);
   wall(R, MT_STONE_RED, 66, 158, 64, 128, 2.2f, 0.8f);
   barrier(OB_DOOR, R, MT_WOOD, 65.6f, 163, CW_PI / 2 + 0.06f, 3.6f, 3.0f, 0.35f, 0, 8, -1);
+  /* Step the coping up with the causeway. The side door stays clear. */
+  for (int i = 0; i < 20; i++) {
+    float z = 129.5f + 3*i, top = 30 - (z - 125)*8/67 + 1.15f;
+    for (int side = -1; side <= 1; side += 2) {
+      if (side > 0 && z > 157 && z < 169) continue;
+      float x = 58 + (z - 125)*5/67 + side * 5.35f;
+      float foot = ground_min(x, z, 0.42f, 1.51f, 0.0745f) - 0.4f;
+      if (top <= foot) continue;
+      box_add(R, MT_STONE_RED, x, (foot+top)/2, z, 0.42f, (top-foot)/2, 1.51f, 0.0745f, true);
+      mb_box(&MB[R][MT_SLATE], x, top, z, 0.54f, 0.14f, 1.53f, 0.0745f, 2);
+    }
+  }
   /* the throne top: braziers and banners */
   static const float BRAZ[][2] = { { 44, 98 }, { 66, 98 }, { 44, 118 }, { 66, 118 }, { 70, 205 }, { 52, 200 } };
   for (int i = 0; i < 6; i++) {
@@ -1327,7 +1473,7 @@ static void build_heights(void) {
   house(R, 404, 92, 6, 5, 1.8f, 1, false);
   dress(R, 455, 146, 7);
   wall(R, MT_STONE, 436, 150, 462, 150, 1.0f, 0.6f);
-  for (int k = 0; k < 7; k++) { float a = (float)k / 7 * CW_TAU, x = 432 + cw_cos(a) * 11, z = 112 + cw_sin(a) * 9; prop_solid(R, "rock_tall", x, z, a, 1.0f, 0.8f, 0.4f, 0.9f, 3.4f); }
+  for (int k = 0; k < 7; k++) { float a = (float)k / 7 * CW_TAU, x = 432 + cw_cos(a) * 11, z = 112 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "outcrop_a" : "outcrop_b", x, z, a, 0.42f + 0.08f * (k % 3), 1.6f, 0.48f, 0.96f, 2.4f); }
   chest(R, 455, 100, CW_PI / 2, IT_HEART, 10);
   /* the bridge over the gorge on the cliff path: a timber deck on stone piers, rails both sides */
   {
@@ -1357,10 +1503,17 @@ static void build_under(void) {
   const int R = RG_UNDER;
   /* the roof over the cutting, on pillars along its sides, lanterns between */
   for (int k = 0; k < 10; k++) {
-    float z = 331 + (float)k * 6.0f, x = 168 + (z - 326) * (16.0f / 68) + 6.0f, floor = 6;
+    float z = 331 + (float)k * 6.0f, x = 168 + (z - 326) * (16.0f / 68), floor = 6;
     box_add(R, MT_STONE, x, floor + 7.6f, z, 8.0f, 0.4f, 3.05f, 0, true);
-    for (int sd = -1; sd <= 1; sd += 2) box_add(R, MT_STONE, x + (float)sd * 5.6f, floor + 3.6f, z, 0.45f, 4.1f, 0.45f, 0, true);
-    if (k % 2 == 0) lantern(R, x, floor + 4.6f, z, 1, 0.62f, 0.3f, 26);
+    box_add(R, MT_STONE, x, floor + 7.1f, z, 5.55f, 0.24f, 0.52f, 0, true);
+    for (int sd = -1; sd <= 1; sd += 2) {
+      float px = x + sd * 5.2f;
+      box_add(R, MT_STONE, px, floor + 3.6f, z, 0.55f, 4.1f, 0.55f, 0, true);
+      mb_box(&MB[R][MT_STONE], px, floor + 2.4f, z, 0.78f, 0.19f, 0.78f, 0, 2);
+      mb_box(&MB[R][MT_STONE], px, floor + 0.2f, z, 0.74f, 0.34f, 0.74f, 0, 2);
+    }
+    arch_rings(&MB[R][MT_STONE], x, z, floor + 2.55f, 4.55f, 1, 0.43f);
+    if (k % 2 == 0) lantern(R, x + (k % 4 ? 4 : -4), floor + 2.5f, z, 1, 0.42f, 0.12f, 48);
   }
   foe(K_RAIDER, R, 21, 175, 352, 3.1f);
   foe_r(K_RAIDER, R, 21, 178, 372, 0.1f, R_SHIELD); /* a shield in the cutting: no room to go round */
@@ -1420,7 +1573,7 @@ static void build_spire(void) {
 static void build_wood(void) {
   const int R = RG_WOOD;
   shrine(R, 448, 322, -CW_PI / 2);
-  for (int k = 0; k < 9; k++) { float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9; prop_solid(R, "rock_tall", x, z, a, 0.8f, 0.7f, 0.4f, 0.7f, 2.6f); }
+  for (int k = 0; k < 9; k++) { float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "rock_moss_a" : "outcrop_a", x, z, a, k % 2 ? 0.8f : 0.48f, 1.45f, 0.21f, 0.78f, k % 2 ? 0.56f : 2.15f); }
   chest(R, 510, 362, CW_PI, IT_CHARM, 11);
   for (int k = 0; k < 5; k++) lantern(R, 460 + (float)k * 14, world_height(460 + (float)k * 14, 340) + 1.5f, 340 + (float)(k % 2) * 12, 0.3f, 0.9f, 1, 18);
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
@@ -1646,6 +1799,8 @@ static bool stones_density_map(void) {
   return true;
 }
 static void build_flora(void);
+static void attach_flora(void);
+static float land_slope(float x, float z);
 static void build_sky(cw_node world);
 static bool place_cliffs_step(void);
 static void build_cliffs_batch(void);
@@ -1686,6 +1841,7 @@ static cw_node grass_with_mesh(cw_node g, const char *mesh) {
 static void wb_setup(cw_tree *tree) {
   W_tree = tree;
   W_root = cw_tree_root(tree);
+  W_haze = cw_node_get(W_root, "World/Haze");
   W_env = cw_node_get(W_root, "World/Env"), W_sun = cw_node_get(W_root, "World/Sun"), W_sky = cw_node_get(W_root, "World/Sky");
   W_post = cw_node_get(W_root, "World/Post");
   { CW_PROFILE_SCOPE("world.terrain_of"); W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain")); }
@@ -1702,7 +1858,7 @@ static void wb_regions(void) {
     W_region_node[r] = cw_node_new("Node3D", nm);
     cw_node_add_child(world, W_region_node[r]);
   }
-  g_nobj = g_nfoe = g_nroute = nbox = nprop = nshrine = nfixed = nkb = 0;
+  g_nobj = g_nfoe = g_nroute = nbox = nprop = nrock = nshrine = nfixed = nkb = 0;
 }
 /* the parts, in the order they were always built (each adds to the shared counts and the merged buffers) */
 enum { WB_PARTS = 15, WB_FLORA = 9 };
@@ -1883,6 +2039,8 @@ bool world_build_step(cw_tree *tree, int *done, int *total) {
       *done = WB_stage, *total = WB_STAGES;
       return false;
     }
+    for (int i = 0; i < nrock; i++) cw_node_add_child(W_region_node[rock_region[i]], rock_nodes[i]);
+    attach_flora();
     build_cliffs_batch();
   } else {
     CW_PROFILE_SCOPE("world.finish");
@@ -2092,21 +2250,21 @@ typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi
 static const look LOOK[RG_COUNT] = {
   /* the meadow: a low gold afternoon sun and a cool blue fill from the sky (the shade reads blue, not grey), a warm haze
    * that lays the hollow out in planes of depth and fades the far ranges into the light */
-  { { 0.8f, 0.74f, 0.64f }, 0.003f, { 0.62f, 0.74f, 1 }, 0.42f, { 0.55f, 0.7f, 1 }, { 0.42f, 0.4f, 0.22f }, 0.75f, { 1, 0.8f, 0.56f }, 4.6f, 0.98f },
+  { { 0.8f, 0.74f, 0.64f }, 0.0017f, { 0.62f, 0.74f, 1 }, 0.8f, { 0.58f, 0.78f, 1 }, { 0.52f, 0.42f, 0.3f }, 1.14f, { 1, 0.73f, 0.46f }, 4.8f, 1.02f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
   /* the marsh: teal and violet, a thicker cool mist */
-  { { 0.3f, 0.56f, 0.6f }, 0.003f, { 0.7f, 0.95f, 1 }, 0.45f, { 0.55f, 0.6f, 1 }, { 0.2f, 0.4f, 0.32f }, 0.85f, { 0.85f, 0.95f, 1 }, 3.0f, 1.18f },
+  { { 0.19f, 0.4f, 0.48f }, 0.008f, { 0.7f, 0.95f, 1 }, 0.45f, { 0.55f, 0.6f, 1 }, { 0.2f, 0.4f, 0.32f }, 0.85f, { 0.85f, 0.95f, 1 }, 3.0f, 1.18f },
   /* the keep: a crimson sunset, ember haze */
   { { 0.8f, 0.42f, 0.34f }, 0.005f, { 1, 0.7f, 0.6f }, 0.65f, { 0.85f, 0.55f, 0.7f }, { 0.45f, 0.2f, 0.12f }, 1.0f, { 1, 0.62f, 0.42f }, 3.3f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
   /* the heights: cold bright air, blue shadows on the snow */
   { { 0.66f, 0.78f, 0.95f }, 0.0022f, { 0.85f, 0.92f, 1 }, 0.22f, { 0.6f, 0.75f, 1 }, { 0.5f, 0.52f, 0.6f }, 0.5f, { 1, 0.96f, 0.9f }, 3.2f, 0.74f },
   /* the underway: lantern light under the roof */
-  { { 0.42f, 0.34f, 0.26f }, 0.006f, { 1, 0.8f, 0.6f }, 1.3f, { 0.75f, 0.65f, 0.55f }, { 0.4f, 0.28f, 0.16f }, 1.6f, { 1, 0.9f, 0.75f }, 3.4f, 1.78f },
+  { { 0.14f, 0.24f, 0.31f }, 0.011f, { 0.52f, 0.68f, 1 }, 0.38f, { 0.45f, 0.68f, 1 }, { 0.4f, 0.28f, 0.16f }, 0.6f, { 0.7f, 0.85f, 1 }, 1.4f, 0.9f },
   /* the spire's downs: wind, a high clear sky */
   { { 0.48f, 0.64f, 0.9f }, 0.0018f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.5f, 1.47f },
   /* the glowcap wood: deep green under the canopy, teal glow */
-  { { 0.22f, 0.42f, 0.36f }, 0.006f, { 0.7f, 0.75f, 1 }, 0.9f, { 0.6f, 0.7f, 0.85f }, { 0.25f, 0.22f, 0.3f }, 0.85f, { 1, 0.92f, 0.8f }, 3.0f, 1.72f },
+  { { 0.1f, 0.26f, 0.31f }, 0.009f, { 0.7f, 0.75f, 1 }, 0.9f, { 0.6f, 0.7f, 0.85f }, { 0.25f, 0.22f, 0.3f }, 0.85f, { 1, 0.92f, 0.8f }, 2.35f, 1.16f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -2135,6 +2293,11 @@ void world_colour(float x, float z, float dt) {
   for (int k = 0; k < (int)(sizeof(look) / sizeof(float)); k++) cf[k] += (tf[k] - cf[k]) * e;
   cw_node_set(W_env, "fog_color", cw_val_color(CUR.fog[0], CUR.fog[1], CUR.fog[2], 1));
   cw_node_set(W_env, "fog_density", cw_val_float(CUR.density));
+  /* The sunlit air takes the region's palette too. Ease across the
+   * border with the sky fill so a change of biome never cuts the light. */
+  cw_node_set(W_haze, "color", cw_val_color(CUR.fog[0], CUR.fog[1], CUR.fog[2], 1));
+  cw_node_set(W_haze, "volumetric_albedo", cw_val_color(0.12f + CUR.fog[0], 0.15f + CUR.fog[1], 0.2f + CUR.fog[2], 1));
+  cw_node_set(W_haze, "density", cw_val_float(0.0018f + 0.76f * CUR.density));
   cw_node_set(W_env, "ambient_color", cw_val_color(CUR.amb[0], CUR.amb[1], CUR.amb[2], 1));
   { const char *a = getenv("ADV_PROBE_AMBK"), *x = getenv("ADV_PROBE_EXPOK"); if (a) g_amb_k = (float)atof(a); if (x) g_expo_k = (float)atof(x); }
   cw_node_set(W_env, "ambient_energy", cw_val_float(CUR.amb_e * g_amb_k));
@@ -2228,14 +2391,14 @@ int world_trees(const float (**unused)[5]) { (void)unused; return ntree; }
  * species and how often the second */
 typedef struct grove { float cell, chance; uint32_t paints; int a, b; float b_share; } grove;
 static const grove GROVE[RG_COUNT] = {
-  [RG_MEADOW] = { 13, 0.55f, 1u << 0, SP_OAK, SP_BIRCH, 0.35f },
-  [RG_CANYON] = { 20, 0.35f, (1u << 3), SP_ASPEN, SP_ASPEN, 0 },
-  [RG_MARSH] = { 12, 0.45f, (1u << 5) | (1u << 0), SP_WILLOW, SP_BIRCH, 0.15f },
+  [RG_MEADOW] = { 9, 0.72f, 1u << 0, SP_OAK, SP_BIRCH, 0.35f },
+  [RG_CANYON] = { 13, 0.52f, (1u << 3), SP_ASPEN, SP_ASPEN, 0 },
+  [RG_MARSH] = { 8, 0.68f, (1u << 5) | (1u << 0), SP_WILLOW, SP_BIRCH, 0.15f },
   [RG_KEEP] = { 10, 0.5f, (1u << 7) | (1u << 0), SP_PINE, SP_PINE, 0 },
-  [RG_HEIGHTS] = { 12, 0.5f, (1u << 1), SP_FIR, SP_PINE, 0.25f },
+  [RG_HEIGHTS] = { 9, 0.67f, (1u << 1), SP_FIR, SP_PINE, 0.25f },
   [RG_UNDER] = { 1000, 0, 0, SP_OAK, SP_OAK, 0 },
   [RG_SPIRE] = { 15, 0.45f, 1u << 0, SP_WINDSWEPT, SP_BIRCH, 0.4f },
-  [RG_WOOD] = { 12, 0.55f, (1u << 5) | (1u << 0), SP_DEEPWOOD, SP_GLOWCAP, 0.5f },
+  [RG_WOOD] = { 7, 0.73f, (1u << 5) | (1u << 0), SP_DEEPWOOD, SP_GLOWCAP, 0.5f },
 };
 static bool clear_of_things(float x, float z) {
   for (int i = 0; i < nbox; i++) {
@@ -2278,7 +2441,7 @@ static void place_trees(void) {
         if (zr != rg || !((g->paints >> paint) & 1) || blend > 40) continue;
         float h0 = world_height(x, z), dx = world_height(x + 1.5f, z) - world_height(x - 1.5f, z), dz = world_height(x, z + 1.5f) - world_height(x, z - 1.5f);
         if (sqrtf(dx * dx + dz * dz) / 3 > 0.45f) continue;
-        if (rg == RG_MARSH && h0 < 7.9f) continue; /* not out in the deep water */
+        if (rg == RG_MARSH && h0 < 7.05f) continue; /* not out in the deep water */
         if (!clear_of_things(x, z)) continue;
         int sp = hash01(cx, cz, 730 + (uint32_t)rg) < g->b_share ? g->b : g->a;
         add_tree(rg, sp, x, z, 0.8f + 0.45f * hash01(cx, cz, 740 + (uint32_t)rg), hash01(cx, cz, 750) * CW_TAU, hash01(cx, cz, 760) * CW_TAU);
@@ -2391,16 +2554,24 @@ static void build_flora(void) {
     t3_object *o = prop_obj(SP_FILE[b->sp]);
     t3_object *fo = o ? t3_object_get_by_name(o, "CrownFar") : NULL, *mo = o ? t3_object_get_by_name(o, "CrownMid") : NULL;
     t3_mesh *tm = first_mesh(o ? t3_object_get_by_name(o, "Trunk") : NULL), *cm = first_mesh(o ? t3_object_get_by_name(o, "Crown") : NULL);
+    if (tm && b->sp == SP_BIRCH)
+      tm->materials[0]->color = (t3_color){ 0.34f, 0.29f, 0.22f };
     t3_mesh *fm = fo ? first_mesh(fo) : cm, *mm = mo ? first_mesh(mo) : cm;
     char nm[40];
     snprintf(nm, sizeof nm, "Flora%d_%d_%d", b->rg, b->sp, f);
     b->node = cw_node_new("Node3D", nm);
-    cw_node_add_child(W_region_node[b->rg], b->node);
+    /* Attach after planar separation. All three crown LODs coincide by design. */
     for (int part = 0; part < 4; part++) { /* the trunks, the near crowns, the far crowns, the middle crowns */
       t3_mesh *src = part == 0 ? tm : part == 1 ? cm : part == 2 ? fm : mm;
       if (!src) continue;
       if ((part == 0 && getenv("ADV_PROBE_NOTRUNKS")) || (part == 1 && getenv("ADV_PROBE_NOCROWNS")) || (part == 2 && getenv("ADV_PROBE_NOFARCROWNS"))) continue; /* (perf probes) */
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], b->n);
+      if (part && b->rg == RG_MEADOW) {
+        t3_material *leaf = t3_material_clone(src->materials[0]);
+        leaf->color = b->sp == SP_OAK ? (t3_color){ 2.1f, 0.61f, 0.1f } : (t3_color){ 1.95f, 0.95f, 0.21f };
+        t3_release(im->mesh.materials[0]);
+        im->mesh.materials[0] = leaf;
+      }
       /* far crowns are past the sun's shadow range (40 m): they cast nothing */
       im->mesh.base.cast_shadow = part == 0 || ((part == 1 || part == 3) && !nocrown), im->mesh.base.receive_shadow = true;
       im->instance_matrix->usage = part == 1 || part == 3 ? T3_DYNAMIC_DRAW : T3_STATIC_DRAW;
@@ -2426,6 +2597,62 @@ static void build_flora(void) {
   }
   if (getenv("ADV_PROBE_NOTREES")) for (int f = 0; f < nfb; f++) cw_node_set(FB[f].node, "visible", cw_val_bool(false));
   cw_info("emberthrone: %d trees in %d tiles", ntree, nfb);
+}
+/* Clumps at the feet of the field walls, spreading into the lanes.
+ * One instance buffer per species, following the same ground as the trees. */
+static void hollow_gardens(void) {
+  static const float beds[][4] = {
+    {154,272,3,6}, {166,268,3.5f,7}, {154,261,3,6}, {166,257,3,4},
+    {153,253,3,2}, {153,242,3.7f,5}, {167,238,3,5}, {154,230,3,5},
+    {167,226,4,8}, {150,217,6,4}, {169,216,5,4}, {145,261,4,4},
+    {173,258,3,6}, {179,239,5,4}, {142,244,6,3}
+  };
+  static const struct { const char *file; int count; float size; } plants[] = {
+    {"meadow_blades", 290, 1.38f}, {"fern", 7, 1.42f}, {"bush", 4, 1.44f},
+    {"bush_flowers", 3, 1.24f}, {"flowers_b", 9, 1.7f}
+  };
+  for (int p = 0; p < (int)CW_ARRAY_LEN(plants); p++) {
+    t3_object *o = prop_obj(plants[p].file);
+    t3_mesh *src = o ? first_mesh(o) : NULL;
+    if (!src) { if (o) t3_release(o); continue; }
+    static t3_mat4 instances[CW_ARRAY_LEN(beds) * 290];
+    int count = 0;
+    for (int b = 0; b < (int)CW_ARRAY_LEN(beds); b++) {
+      const float *bed = beds[b];
+      for (int j = 0; j < plants[p].count; j++) {
+        int key = 1700 + p * 7;
+        float a = CW_TAU * hash01(b, j, key);
+        float r = sqrtf(hash01(b, j, key + 1));
+        float x = bed[0] + r * bed[2] * cw_cos(a), z = bed[1] + r * bed[3] * cw_sin(a);
+        int paint;
+        land(x, z, &paint, NULL);
+        if (paint == 2 || fabsf(x - 160) < 2 || land_slope(x, z) > 0.64f) continue;
+        float y = world_height(x,z);
+        if (world_ground(x, z, y + 2) > y + 0.1f) continue;
+        float s = plants[p].size * (0.72f + 0.6f * hash01(b, j, key + 2));
+        if (p == 0) s *= 1.2f - 0.56f * r;
+        float half = CW_PI * hash01(b, j, key + 3);
+        t3_mat4_compose(&instances[count++], (t3_vec3){x,y - 0.045f * s,z},
+          (t3_quat){0,cw_sin(half),0,cw_cos(half)}, (t3_vec3){s,s,s});
+      }
+    }
+    if (count) {
+      t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], count);
+      for (int i = 0; i < count; i++) t3_instanced_mesh_set_matrix_at(im, i, &instances[i]);
+      im->mesh.base.cast_shadow = p == 2 || p == 3;
+      im->mesh.base.receive_shadow = true;
+      cw_node node = cw_node_new("MeshInstance3D", plants[p].file);
+      cw_node_add_child(W_region_node[RG_MEADOW], node);
+      cw_mesh3d_set_procedural(node, &im->mesh);
+      cw_terrain_follow(W_terrain, &im->mesh.base);
+      t3_release(im);
+    }
+    t3_release(o);
+  }
+}
+static void attach_flora(void) {
+  hollow_gardens();
+  for (int f = 0; f < nfb; f++) cw_node_add_child(W_region_node[FB[f].rg], FB[f].node);
 }
 /* the trees' level of detail from the camera, every frame (render only): full crowns near, the middle and far crowns farther,
  * nothing past FLORA_FAR (the fog has them by then) */
@@ -2474,7 +2701,7 @@ void world_wind(float t) {
     for (int i = 0; i < b->n; i++) {
       const tree *tr = &TREE[b->first + i];
       float ph = tr->phase + tr->x * 0.05f;
-      float gust = 0.6f + 0.4f * cw_sin(t * 0.37f + tr->z * 0.02f);
+      float gust = 0.64f + 0.36f * cw_sin(t * 0.7f - (0.8f * tr->x + 0.6f * tr->z) / 14);
       float sx = amp * gust * (cw_sin(t * 1.3f + ph) + 0.35f * cw_sin(t * 2.9f + ph * 1.7f)), sz = amp * 0.4f * cw_sin(t * 1.1f + ph * 0.6f);
       t3_mat4 m;
       crown_matrix(tr, sz, sx, &m);
@@ -2746,6 +2973,35 @@ static bool place_cliffs_step(void) {
     if (PC.gz < WORLD_N - 8) return false;
     PC.phase = 3;
   }
+  /* Wind-carved fins rise in pairs and split along the ravine. Place their
+   * toes clear of the routes, with collision inside each sandstone core. */
+  static const float fins[][5] = {
+    {127, 169, 11, 26, 0.42f}, {136, 167, 7, 19, 0.65f},
+    {179, 162, 8, 16, -0.4f}, {185, 169, 13, 34, -0.25f},
+    {194, 155, 10, 24, -0.35f}, {122, 151, 9, 35, 0.2f},
+    {134, 137, 8, 17, 0.8f}, {141, 131, 7, 13, 0.4f},
+    {146, 109, 9, 29, 0.7f}, {135, 101, 11, 38, 0.35f},
+    {178, 100, 10, 21, -0.65f}, {188, 95, 11, 32, -0.3f},
+    {122, 81, 13, 58, 0.6f}, {130, 72, 10, 46, 0.12f},
+    {185, 65, 10, 35, -0.3f}, {194, 73, 14, 52, -0.55f},
+    {145, 46, 14, 64, 0.18f}, {165, 43, 10, 42, -0.3f}
+  };
+  for (int j = 0; j < (int)CW_ARRAY_LEN(fins); j++) {
+    float x = fins[j][0], z = fins[j][1], w = fins[j][2], h = fins[j][3], yaw = fins[j][4];
+    if (!route_clear(x, z, 0.8f * w)) continue;
+    for (int k = 0; k < 3 && ncl < MAXCLIFF; k++) {
+      float offset = k == 0 ? 0 : k == 1 ? 0.36f : -0.4f;
+      float s = k ? w * 0.78f : w;
+      cliff c;
+      if (!rock_make(&c, RG_CANYON, (j + k) % 3, x + offset * w, z + k * 0.18f * w,
+                     yaw + k * 0.37f, 0, s, h * (0.81f - k * 0.19f), s * 1.2f, 0.7f)) continue;
+      rock_tint(&c, j, k);
+      c.col[1] *= 0.65f;
+      c.col[2] *= 0.45f;
+      CL[ncl++] = c;
+      if (!k) col_box(RG_CANYON, x, c.y + h * 0.31f, z, w * 0.49f, h * 0.31f, w * 0.29f, yaw);
+    }
+  }
   int nface = PC.nface;
   /* the grounding check's controls: one rock lifted half a metre clear (cliff), one seated by the height lookup at its
    * middle only, as the first cliffs were (cliff-lookup: it floats where a coarser level draws the land lower) */
@@ -2861,8 +3117,8 @@ int world_cliff_check(float *worst) {
  * gullies toward its foot, snow on the high peaks, and every colour carried toward the haze with distance (the farthest
  * palest: aerial perspective in layers, the way the fog cannot this far out, as it has everything past 300 m). */
 static void build_ranges(cw_node world) {
-  static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 30, 55, 80, 105, 130 }, AMP[5] = { 80, 110, 140, 175, 210 };
-  enum { SEG = 768, ROWS = 8 };
+  static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 12, 28, 42, 59, 75 }, AMP[5] = { 56, 77, 110, 145, 190 };
+  enum { SEG = 1024, ROWS = 12 };
   const float sun_az = 4.1f; /* the low sun's bearing round the ring (radians, the ring's angle) */
   for (int L = 0; L < 5; L++) {
     int nv = (SEG + 1) * (ROWS + 1), ni = SEG * ROWS * 6;
@@ -2871,11 +3127,12 @@ static void build_ranges(cw_node world) {
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float nx = ca * 6 + 50 * (float)L, nz = sa * 6;
-      float n = fbm(nx, nz, 1300 + (uint32_t)L, 5), ridge = 1 - fabsf(2 * n - 1);
+      float n = fbm(nx, nz, 1300 + (uint32_t)L, 4);
+      float ridge = 0.18f + 0.87f * smooth01(0.12f, 0.86f, n);
       hs[s] = BASE[L] + AMP[L] * ridge * ridge * (0.55f + 0.45f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)) + 6 * fbm(nx * 4, nz * 4, 1320 + (uint32_t)L, 3);
     }
     static const float LIT[3] = { 0.62f, 0.52f, 0.42f }, SHD[3] = { 0.16f, 0.2f, 0.3f }, SNOW[3] = { 0.92f, 0.9f, 0.88f }, SNOWSH[3] = { 0.5f, 0.58f, 0.75f };
-    static const float HAZE[3] = { 0.78f, 0.74f, 0.7f }, K[5] = { 0.3f, 0.45f, 0.58f, 0.7f, 0.8f };
+    static const float HAZE[3] = { 0.42f, 0.51f, 0.61f }, K[5] = { 0.12f, 0.23f, 0.38f, 0.54f, 0.67f };
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float x = 320 + ca * RAD[L], z = 320 + sa * RAD[L];
@@ -2886,14 +3143,20 @@ static void build_ranges(cw_node world) {
         float t = (float)r / ROWS, h = -60 + (hs[s] + 60) * t;
         int v = s * (ROWS + 1) + r;
         p[v * 3] = x, p[v * 3 + 1] = h, p[v * 3 + 2] = z;
-        float gully = 0.55f + 0.45f * t; /* darker toward the foot */
+        /* Spurs curl away from the ridge as they descend. Break the
+         * vertical stripe of a single summit normal with side valleys. */
+        float spur = fbm(x / 32 + 3 * t, z / 32 - 2 * t, 1341 + L, 3);
+        float apron = (1 - t) * (55 + 83 * spur);
+        p[v * 3] -= ca * apron;
+        p[v * 3 + 2] -= sa * apron;
+        float gully = (0.38f + 0.62f * t) * (0.38f + 0.78f * spur);
         float snow = L >= 1 ? cw_smoothstep(0.62f, 0.72f, (h - BASE[L]) / AMP[L] + 0.12f * fbm(x * 0.05f, h * 0.05f, 1330, 2)) : 0;
-        float haze_foot = cw_smoothstep(0.35f, 0, t); /* the foot fades into the air */
+        float haze_foot = 1 - smooth01(0.48f, 0.96f, t); /* the foot fades into the air */
         for (int k = 0; k < 3; k++) {
           float rock = lerpf(SHD[k], LIT[k], lit) * gully, sn = lerpf(SNOWSH[k], SNOW[k], lit);
           float col = lerpf(rock, sn, snow);
           col = lerpf(col, HAZE[k], fminf(1, K[L] + haze_foot * (1 - K[L])));
-          c[v * 3 + k] = col;
+          c[v * 3 + k] = col * (0.32f + 0.095f * L);
         }
       }
     }
@@ -2922,7 +3185,7 @@ static void build_ranges(cw_node world) {
 }
 
 /* ── the landmarks: grand shapes on the horizon, so every view has a focal point. North of the hollow, past the
- * mountains at the world's edge, a colossal ring of weathered stone (an ancient gate of the old kingdom, 300 m across)
+ * mountains at the world's edge, a colossal ring of weathered stone (an ancient gate of the old kingdom, 166 m across)
  * stands half sunk behind the peaks, broken near its crown; the haze takes it back into the air by its distance.
  * Drawn only (nothing reaches it), in the hollow's stone at a giant's scale. */
 static void ring_landmark(cw_node world, float cx, float cy, float cz, float yaw, float R, float r, float gap_at, float gap)
@@ -2970,7 +3233,7 @@ static void ring_landmark(cw_node world, float cx, float cy, float cz, float yaw
   t3_release(mesh), t3_release(g);
 }
 static void build_landmarks(cw_node world) {
-  ring_landmark(world, 175, 40, -190, 0.25f, 150, 16, 0.68f * CW_PI, 0.22f); /* north of the hollow */
+  ring_landmark(world, 164, 10, -38, 0.38f, 83, 6, 0.68f * CW_PI, 0.22f); /* north of the hollow */
 }
 
 /* ── the foliage's density maps: tall grass and flowers along the paths' edges, bushes, ferns and flowers out in the
@@ -3020,11 +3283,12 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       if (!clear || land_slope(x, z) > 0.6f) continue;
       if (rg == RG_MARSH) { /* reeds in a band from the shallows to just over the water line; the rest only on the dry humps */
         float h = land(x, z, NULL, NULL), w = h - MARSH_WATER;
-        if (dp > 0.5f && w > -0.55f && w < 0.45f) reeds[j * (R + 1) + 1 + i] = (uint8_t)(cw_clampf(0.45f + 0.55f * fbm(x / 9, z / 9, 1411, 3), 0, 1) * 255);
+        if (dp > -0.4f && w > -0.83f && w < 0.57f) reeds[j * (R + 1) + 1 + i] = (uint8_t)(cw_clampf(0.45f + 0.55f * fbm(x / 9, z / 9, 1411, 3), 0, 1) * 255);
         if (w < 0.12f) continue;
       }
+      if (rg == RG_MEADOW) dp += 1.35f + 0.85f * fbm(x / 5, z / 5, 1407, 2);
       float e = dp < 0 ? 0 : dp < 0.6f ? dp / 0.6f : dp < 2.6f ? 1 : dp < 4.5f ? 1 - (dp - 2.6f) / 1.9f : 0; /* a band 0.6 to 2.6 m out from the path's edge */
-      float f = cw_clampf((dp - 4) / 6, 0, 1) * (0.35f + 0.65f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */
+      float f = cw_clampf((dp - (rg == RG_MEADOW ? 1.5f : 4)) / 6, 0, 1) * (0.5f + 0.5f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */
       edge[j * (R + 1) + 1 + i] = (uint8_t)(e * 255), field[j * (R + 1) + 1 + i] = (uint8_t)(f * 255);
     }
 }
@@ -3036,6 +3300,15 @@ static void foliage_maps(void) {
   density_map_write("World/Terrain/PathGrass", EDGE_MAP_PATH, edge, R);
   density_map_write("World/Terrain/Bushes", FIELD_MAP_PATH, field, R);
   density_map_write("World/Terrain/Reeds", REEDS_MAP_PATH, reeds, R);
+  /* A gust gathers leaves against the banks. The worn centre stays open. */
+  memset(edge, 0, (size_t)R * (R + 1));
+  for (int z = 209; z < 289; z++) for (int x = 135; x < 186; x++) {
+    float bank = smooth01(0.2f, 2.6f, fabsf(x + 0.5f - 160));
+    float drift = fbm(x / 4.0f, z / 7.0f, 199, 3);
+    float weight = (0.12f + 0.88f * bank) * smooth01(0.26f, 0.69f, drift);
+    edge[z * (R + 1) + 1 + x] = (uint8_t)(weight * 255);
+  }
+  density_map_write("World/Terrain/LeafDrifts", "world/leaf_drifts.png", edge, R);
   free(edge), free(field), free(reeds);
   cw_terrain_scatter_invalidate(W_terrain);
 }
@@ -3077,9 +3350,10 @@ static void build_sky(cw_node world) {
   CLOUD_TEX = load_tex("textures/clouds_c.png", true);
   if (CLOUD_TEX) t3_material_set_texture(m, T3_MAP, CLOUD_TEX);
   m->transparent = true, m->depth_write = false, m->fog = false, m->side = T3_DOUBLE_SIDE;
-  m->color = (t3_color){ 1.25f, 1.25f, 1.3f };
+  m->color = (t3_color){ 0.74f, 0.68f, 0.62f };
   t3_mesh *mesh = t3_mesh_new(g, m);
   mesh->base.cast_shadow = false, mesh->base.receive_shadow = false, mesh->base.frustum_culled = false;
+  m->opacity = 0.62f;
   mesh->base.render_order = -100;
   SKY_DOME = cw_node_new("MeshInstance3D", "Clouds");
   cw_node_add_child(world, SKY_DOME);

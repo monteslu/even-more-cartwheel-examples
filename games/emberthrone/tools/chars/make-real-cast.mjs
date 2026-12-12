@@ -48,6 +48,7 @@ function shading(cls, dark) {
 function material(glb, d, g) {
   const sh = shading(g.cls, d.dark ?? 0.2);
   const o = { ext: sh.ext, extras: sh.extras, rough: 1, normal: 1, metal: 1 };
+  if (g.key === 'leather' && d.name === 'wayfarer') o.tint = [0.47, 0.37, 0.26];
   if (g.cls === 'skin') o.normal = 0.6;
   if (g.cls === 'eye') { o.normal = 0.3; if (g.glow) o.emissive = [2.5, 2.5, 2.5]; }
   if (g.glow && g.cls !== 'eye') o.emissive = g.glow;
@@ -74,6 +75,20 @@ function load(name) {
 
 function emit(name) {
   const d = load(name);
+  d.name = name;
+  // The Wayfarer wears closed boots, trousers, sleeves and gloves. The
+  // residual skin inside those layers breaks through when the pose bends.
+  // Keep the collar, head and separate glove mesh intact.
+  if (name === 'wayfarer') {
+    const skin = d.groups.find(g => g.node === 'Body' && g.cls === 'skin');
+    const collar = d.joints.Neck[1] - 0.065;
+    const visible = [];
+    for (let i = 0; i < skin.idx.length; i += 3) {
+      const tri = skin.idx.subarray(i, i + 3);
+      if (tri.some(v => skin.pos[3 * v + 1] >= collar)) visible.push(...tri);
+    }
+    skin.idx = Uint32Array.from(visible);
+  }
   const glb = new Glb();
   const h = d.joints.Hips;
   const shift = [-h[0], 0, -h[2]]; // the hips over the origin

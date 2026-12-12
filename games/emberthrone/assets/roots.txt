@@ -32,6 +32,9 @@ models/flora_windswept.glb
 models/flowers_a.glb
 models/flowers_b.glb
 models/grass_dry.glb
+models/verge_oats.glb
+models/beech_litter.glb
+models/verge_oats.glb.cwimport
 models/grass_tall.glb
 models/grass_tuft.glb
 models/grass_wispy.glb
@@ -85,6 +88,7 @@ scenes/main.cwscene
 story/ember.cwspeech
 story/ember.cwstory
 textures/clouds_c.png
+textures/fx/beech.png
 textures/flag_c.png
 textures/flag_n.png
 textures/flag_orm.png

@@ -21,6 +21,7 @@
 //   node games/emberthrone/tools/make-grass.mjs
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { save } from './chars/texlib.mjs';
 import { Glb } from './chars/gltf-writer.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -123,7 +124,7 @@ function write(name, g, rough) {
 
 // colours: the engine's GRASS tuft times the meadow's tint (0.42, 0.52, 0.26), in sRGB, a touch brighter at the tip
 const ROOT = [34, 58, 12], TIP = [74, 122, 30], DRY = [128, 128, 52];
-write('meadow_turf', makeBlades({ blades: 36, seg: 2, seed: 19, height: [0.08, 0.2], width: [0.012, 0.022], clump: 0.2,
+if (process.argv.includes('--legacy')) write('meadow_turf', makeBlades({ blades: 36, seg: 2, seed: 19, height: [0.08, 0.2], width: [0.012, 0.022], clump: 0.2,
   tilt: [0.2, 0.6], arch: [0.4, 1.2], droop: 0.3, root: ROOT, tip: [66, 112, 28], dry: DRY }), 1);
 
 // the engine's GRASS tuft (cartwheel-engine src/terrain/terrain_node.c tuft()), its colours times the meadow's tint, so a
@@ -256,4 +257,39 @@ function tuftBlade({ blades, seg, width, curl = 0, pw = 2, colour = 1, overMul =
 // 1.1 4.71, 1.4 with the quieter shades and the curved far level 3.89, laid no flatter than 1.25 rad 4.05).
 const NEAR = { blades: 12, seg: 4, width: 0.034, curl: 1.4, pw: 2.4, dryShare: 0.08, vary: 0.16, maxTilt: 1.25 };
 const FAR = { blades: 6, seg: 2, width: 0.05, curl: 0.6, pw: 2, overMul: 1.6, dryShare: 0.08, vary: 0.16, first: 100, maxTilt: 1.25 };
-writeLods('meadow_blades', engineTuft(NEAR), engineTuft(FAR), 1);
+if (process.argv.includes('--legacy')) writeLods('meadow_blades', engineTuft(NEAR), engineTuft(FAR), 1);
+
+// Oat grass on the verges, taller and paler than the understory.
+// Far tufts cover the same area with fewer, wider blades.
+// A curled leaf with a serrated edge and veins branching from the midrib.
+const leaf = new Uint8Array(96 * 96 * 4);
+for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+  const t = y / 85, u = x - 46 - 8 * Math.sin(t * 3.9);
+  const width = 21 * Math.max(0, Math.sin(Math.PI * t)) ** 0.87 * (0.68 + t * 0.52) + Math.sin(y * 1.8);
+  const vein = Math.abs(u) < 1 || Math.abs(Math.sin((y + Math.abs(u) * 0.85) * 0.34)) < 0.09;
+  const k = vein ? 0.76 : u < 0 ? 1 : 0.88;
+  const inside = t < 1 ? Math.abs(u) <= width : Math.abs(u) <= 0.8;
+  leaf.set([255 * k, (165 + 52 * (1 - t)) * k, 62 * k, inside ? 255 : 0], (96 * y + x) * 4);
+}
+save(join(MODELS, '../textures/fx/beech.png'), 96, 96, 4, leaf);
+
+// A split down the spine catches light on the rolled side of each leaf.
+const litter = { pos: [], nrm: [], col: [], idx: [] };
+for (let i = 0; i < 11; i++) {
+  const a = i * 2.4, x = 0.136 * Math.sqrt(i) * Math.cos(a), z = 0.13 * Math.sqrt(i) * Math.sin(a);
+  const c = Math.cos(3 * a), s = Math.sin(3 * a);
+  const v = litter.pos.length / 3;
+  const rgb = lin([[157, 96, 46], [129, 74, 36], [198, 134, 61], [99, 57, 36]][i % 4]);
+  for (const [u, y, w] of [[-0.082, 0.012, 0], [0, 0.008, 0], [0.074, 0.018, 0], [0, 0.015, -0.035], [0, 0.025, 0.036]]) {
+    litter.pos.push(x + 0.8 * (c * u - s * w), y * 0.68, z + 0.8 * (s * u + c * w));
+    litter.nrm.push(0, 1, 0);
+    litter.col.push(...rgb.map(channel => channel * (w > 0 ? 1.1 : 0.8)), 1);
+  }
+  litter.idx.push(v,v+1,v+3, v+1,v+2,v+3, v,v+4,v+1, v+1,v+4,v+2);
+}
+write('beech_litter', litter, 1);
+
+const oats = { blades: 20, seg: 3, seed: 721, height: [0.32, 0.86], width: [0.019, 0.038],
+  clump: 0.32, tilt: [0.08, 0.38], arch: [0.38, 1.18], droop: 0.12,
+  root: [40, 56, 32], tip: [196, 180, 92], dry: [255, 218, 146] };
+writeLods('verge_oats', makeBlades(oats), makeBlades({ ...oats, blades: 7, seg: 2, width: [0.05, 0.075] }), 1);
