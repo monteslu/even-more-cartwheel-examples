@@ -178,8 +178,15 @@ static void rim(t3_object *o, int kind) {
     for (int k = 0; k < m->material_count; k++) {
       t3_material *mat = m->materials[k];
       if (!mat || cw_rim_light_get(mat, NULL) || (mat->name && !strncmp(mat->name, "eye", 3))) continue;
+      /* Broad plate catches the entire sky. Keep separation between the
+       * embossed border and the crown even at noon, once per shared material. */
+      if (mat->name && !strcmp(mat->name, "metal_metal")) {
+        mat->color = kind == K_EMBER ? (t3_color){ .22f, .16f, .12f } : (t3_color){ .44f, .47f, .52f };
+        mat->metalness = .68f;
+        mat->roughness = 1.23f;
+      }
       cw_rim_light_desc d = cw_rim_light_default();
-      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.7f : kind >= K_THORN ? 0.45f : 0.55f, d.power = 3.2f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
+      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.32f : kind >= K_THORN ? 0.28f : 0.25f, d.power = 4.1f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
       cw_rim_light_apply(mat, &d);
     }
   }
@@ -195,7 +202,10 @@ static t3_object *weapon_obj(const char *name) {
         RES_WEAP[k] = cw_res_load(p, CW_RES_GLTF);
       }
       t3_object *o = cw_gltf_instantiate(RES_WEAP[k]);
-      if (o) shadows(o);
+      if (o) {
+        if (k == 1) t3_object_set_scale(o, 0.73f, 0.73f, 0.93f);
+        shadows(o);
+      }
       return o;
     }
   return NULL;
@@ -206,7 +216,7 @@ static t3_object *weapon_obj(const char *name) {
  * Matte wool: no sheen to speak of. Sizes in the figure's own metres (the kind's scale applied). */
 static const struct { bool on; float w, h, back; t3_color c; } CAPE[K_KINDS] = {
   /* (the heroes wear none: the lock-on camera sits at their shoulder, where a cape would fill the view) */
-  [K_EMBER] = { true, 0.62f, 1.12f, 0.2f, { 0.42f, 0.03f, 0.025f } },
+  [K_EMBER] = { true, 0.47f, 0.91f, 0.19f, { 0.155f, 0.009f, 0.015f } },
 };
 static void cape_free(rig *r) {
   if (r->cape.id && cw_node_valid(r->cape)) cw_node_free(r->cape);
@@ -228,7 +238,9 @@ static void cape_make(rig *r) {
   cw_node_set(r->cape, "rows", cw_val_int(12));
   cw_node_set(r->cape, "attach_to", cw_val_string("../Model"));
   cw_node_set(r->cape, "bone", cw_val_string("Chest"));
-  cw_node_set(r->cape, "skin_distance", cw_val_float(0.1f * g)); /* close to the back: a spin never throws it round the front */
+  cw_node_set(r->cape, "skin_distance", cw_val_float(0.24f * g));
+  cw_node_set(r->cape, "wind", cw_val_vec3(1.2f, 0.14f, -0.65f));
+  cw_node_set(r->cape, "turbulence", cw_val_float(0.55f));
   cw_node_set(r->cape, "mass", cw_val_float(0.8f * g));
   cw_node_set(r->cape, "bend_compliance", cw_val_float(0.04f));
   cw_node_set(r->cape, "damping", cw_val_float(2.5f));
@@ -528,7 +540,7 @@ static void rig_make(int i, int kind) {
     cw_node_set(r->light, "color", cw_val_color(1, 0.45f, 0.15f, 1));
     cw_node_set(r->light, "energy", cw_val_float(0));
     cw_node_set(r->light, "range", cw_val_float(4 * GEN_SCALE[kind]));
-    cw_node3d_set_position(r->light, (t3_vec3){ 0, 1.3f * GEN_SCALE[kind], 0.5f });
+    cw_node3d_set_position(r->light, (t3_vec3){ 0.78f * GEN_SCALE[kind], 1.94f * GEN_SCALE[kind], 0.68f * GEN_SCALE[kind] });
   }
   /* the blade's ribbon: the heroes and the bosses */
   if (kind <= K_WARDEN || IS_BOSS(kind)) {
@@ -604,6 +616,56 @@ void view_reset(void) {
   }
   memset(RIG, 0, sizeof RIG);
   rag_live = 0;
+}
+
+/* The wardens' sun disc. The eight long rays and shorter intervening
+ * points share the ring vertices. A single indexed surface turns over
+ * the rolled edge onto the back, using the buildings' vertex tint. */
+static t3_geometry *sun_disc(void) {
+  enum { SEG = 64 };
+  /* radius, relief, ray length, linear tint */
+  static const float bands[][6] = {
+    {0, .123f, 0, 1, .74f, .33f}, {.05f, .114f, 0, .88f, .47f, .16f},
+    {.082f, .078f, 0, .54f, .22f, .08f}, {.095f, .075f, 0, 1, .74f, .36f},
+    {.099f, .065f, 0, .2f, .08f, .04f}, {.116f, .07f, 0, 1, .66f, .22f},
+    {.14f, .056f, .133f, .88f, .41f, .11f}, {.143f, .044f, .133f, .13f, .05f, .02f},
+    {.158f, .044f, .123f, .12f, .19f, .24f}, {.29f, .029f, 0, .07f, .12f, .16f},
+    {.295f, .033f, 0, .97f, .62f, .23f}, {.302f, .033f, 0, .96f, .58f, .18f},
+    {.31f, .02f, 0, .1f, .12f, .14f}, {.34f, .02f, 0, .27f, .3f, .32f},
+    {.347f, .032f, 0, .95f, .53f, .19f}, {.362f, .031f, 0, 1, .74f, .38f},
+    {.371f, .019f, 0, .54f, .32f, .16f}, {.371f, -.018f, 0, .35f, .23f, .13f},
+    {.35f, -.028f, 0, .45f, .29f, .16f}, {0, -.004f, 0, .14f, .09f, .055f}
+  };
+  enum { ROWS = CW_ARRAY_LEN(bands), NV = SEG * ROWS };
+  float p[3*NV], n[3*NV], uv[2*NV], col[3*NV];
+  uint32_t ix[6*NV];
+  int count = 0;
+  for (int j = 0; j < ROWS; j++) {
+    const float *b = bands[j];
+    float dr = bands[j+1 < ROWS ? j+1 : j][0] - bands[j ? j-1 : j][0];
+    float dy = bands[j+1 < ROWS ? j+1 : j][1] - bands[j ? j-1 : j][1];
+    float inv = 1 / sqrtf(dr*dr + dy*dy);
+    for (int i = 0; i < SEG; i++) {
+      int v = j*SEG + i;
+      float a = CW_TAU*i/SEG, c = cw_cos(a), s = cw_sin(a);
+      float r = b[0] + b[2] * (i%4 ? 0 : i%8 ? .52f : 1);
+      p[3*v] = r*c, p[3*v+1] = b[1], p[3*v+2] = r*s;
+      n[3*v] = -dy*c*inv, n[3*v+1] = dr*inv, n[3*v+2] = -dy*s*inv;
+      uv[2*v] = .5f + r*c, uv[2*v+1] = .5f + r*s;
+      for (int k = 0; k < 3; k++) col[3*v+k] = b[3+k];
+      if (j == ROWS-1) continue;
+      int u = j*SEG + (i+1)%SEG;
+      if (j) ix[count++] = v, ix[count++] = u, ix[count++] = v+SEG;
+      if (j+2 < ROWS) ix[count++] = u, ix[count++] = u+SEG, ix[count++] = v+SEG;
+    }
+  }
+  t3_geometry *g = t3_geometry_new();
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, NV, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, n, NV, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, NV, 2));
+  t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, col, NV, 3));
+  t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, count, 1));
+  return g;
 }
 
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
@@ -723,13 +785,16 @@ bool view_init_step(cw_node root, int *done, int *total) {
       t3_release(m);
       cw_node_set(V_shock[i], "visible", cw_val_bool(false));
     }
-    { /* the shield (a board of planks held up facing forward) and the slingers' stones */
+    { /* the shield (a chased disc facing forward) and the slingers' stones */
       /* (the world's own wood and stone: the programs the gates and doors already draw with) */
       extern t3_material *world_material(int mt, float tint);
-      /* boxes: the world's materials are normal mapped, and the box geometry carries what that needs (a cylinder drew
-       * black) */
-      t3_geometry *g = t3_box_geometry_new(0.66f, 0.07f, 0.74f, 1, 1, 1);
-      SHIELD_MESH = t3_mesh_new(g, world_material(MT_WOOD, 1));
+      t3_geometry *g = sun_disc();
+      t3_material *metal = t3_material_clone(world_material(MT_IRON, 1));
+      metal->vertex_colors = true;
+      metal->metalness = 0.27f;
+      metal->color = (t3_color){ 1.65f, 1.52f, 1.4f };
+      SHIELD_MESH = t3_mesh_new(g, metal);
+      t3_release(metal);
       t3_release(g);
       g = t3_box_geometry_new(0.15f, 0.13f, 0.14f, 1, 1, 1);
       STONE_MESH = t3_mesh_new(g, world_material(MT_STONE, 1));
@@ -1670,7 +1735,7 @@ void view_fixed(void) {
         if (a->st_t < d->on) e = 18 * cw_clampf((float)a->st_t / (float)d->on, 0, 1);
         else { float k = cw_clampf(1 - (float)(a->st_t - d->on) / 12.0f, 0, 1); e = 18 * k * k; }
       }
-      cw_node_set(r->light, "energy", cw_val_float(e * (a->boss ? 2 : 1)));
+      cw_node_set(r->light, "energy", cw_val_float(e * 0.43f * GEN_SCALE[r->kind] * GEN_SCALE[r->kind]));
       cw_node_set(r->light, "visible", cw_val_bool(e > 0.01f)); /* an unlit light still costs the clusters */
     }
     /* the ragdoll: the pose follows the bodies; when it settles it is kept as it lies */

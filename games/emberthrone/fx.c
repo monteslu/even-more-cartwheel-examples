@@ -87,8 +87,8 @@ static cw_node pool(cw_node root, const char *name, int amount, int bursts, floa
 
 void fx_init(cw_node root) {
   cw_node w = cw_node_get(root, "World");
-  FX_SPARK = pool(w, "FxSpark", 512, 32, 0.45f, 3, 8, 70, (t3_vec3){ 0, -9, 0 }, 0.05f, cw_val_color(1, 0.75f, 0.35f, 1), 5);
-  cw_node_set(FX_SPARK, "stretch", cw_val_float(0.12f));
+  FX_SPARK = pool(w, "FxSpark", 512, 32, 0.45f, 3, 8, 70, (t3_vec3){ 0, -9, 0 }, 0.022f, cw_val_color(1, 0.49f, 0.13f, 1), 3.4f);
+  cw_node_set(FX_SPARK, "stretch", cw_val_float(0.42f));
   FX_DUST = pool(w, "FxDust", 256, 16, 0.9f, 0.6f, 2.2f, 80, (t3_vec3){ 0, 0.4f, 0 }, 0.28f, cw_val_color(0.75f, 0.66f, 0.52f, 0.5f), 1);
   cw_node_set(FX_DUST, "blend", cw_val_enum("ALPHA"));
   FX_RUBBLE = pool(w, "FxRubble", 256, 4, 1.4f, 2, 6, 60, (t3_vec3){ 0, -12, 0 }, 0.16f, cw_val_color(0.6f, 0.56f, 0.5f, 1), 1);
@@ -229,7 +229,7 @@ static void lights(void) {
     float age = (float)((int)S.tick - IMP[i].tick), e = 0;
     if (age >= 0 && age < 3) e = (age + 1) / 3;
     else if (age >= 3 && age < 23) { float k = 1 - (age - 3) / 20; e = k * k; }
-    e *= IMP[i].peak * (g_fx_level > 0 ? 1 : 0.6f);
+    e *= 0.32f * IMP[i].peak * (g_fx_level > 0 ? 1 : 0.6f);
     cw_node_set(IMP[i].node, "energy", cw_val_float(e));
     cw_node_set(IMP[i].node, "visible", cw_val_bool(e > 0.01f)); /* an unlit light still costs the clusters */
   }
