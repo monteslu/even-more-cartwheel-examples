@@ -189,19 +189,20 @@ static void g_brick(float u, float v, texel *t) {
   t->rough = 0.85f;
   t->ao = 1 - 0.3f * mortar;
 }
-/* a gravel roof (a 3 m tile) */
+/* Weathered rolls of roofing felt. Shallow sealed laps catch the sun
+ * across a smoother membrane, with a little aggregate left in the tar. */
 static void g_roof(float u, float v, texel *t) {
-  float d1, d2;
-  uint32_t id;
-  cells(u, v, 96, 91, &d1, &d2, &id);
-  float stone = clamp01((d2 - d1) * 5), tone = (float)(id & 255) / 255.0f;
-  /* tar and gravel: dark membrane between pale stones, darker still where water stood */
-  float pool = clamp01((fbm(u, v, 3, 3, 92) - 0.55f) * 4);
-  float c = 0.36f + 0.5f * tone * stone - 0.1f * pool;
-  rgb(t, c, c * 0.98f, c * 0.95f);
-  t->h = stone * 0.7f;
-  t->rough = 0.9f;
-  t->ao = 0.6f + 0.4f * stone;
+  float strip = fractf(v*3);
+  float joint = fminf(strip,1-strip);
+  float tar = clamp01(1-24*joint), ridge = clamp01(1-76*fabsf(joint-.022f));
+  float grain = fbm(u,v,64,2,91)-.5f;
+  float patch = fbm(u,v,3,4,92);
+  float pool = clamp01((patch-.51f)*6);
+  float c = .55f + .11f*grain + .13f*(patch-.5f) - .082f*pool - .13f*tar;
+  rgb(t,c*.87f,c*.94f,c);
+  t->h = .5f + grain*.065f + .032f*ridge - .04f*tar;
+  t->rough = .82f - .21f*pool - .13f*tar;
+  t->ao = 1-.12f*tar;
 }
 /* square pavers (a 4.8 m tile of 0.6 m slabs) */
 static void g_tile(float u, float v, texel *t) {

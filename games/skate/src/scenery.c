@@ -174,6 +174,40 @@ static const float NEON[6][3] = { { 1.0f, 0.2f, 0.6f }, { 0.2f, 0.9f, 1.0f }, { 
 
 /* ── pieces ───────────────────────────────────────────────────────────── */
 
+/* Only a few apartments have their lights on. Match the glass in
+ * g_brick and leave a dark strip for a blind above each lit pane. */
+static void apartments(v3 center, float yaw, float width, float depth, float h, float uo) {
+  static const float warm[] = { .72f,.48f,.24f }, cool[] = { .38f,.52f,.72f };
+  float s,c;
+  cw_sincos(yaw,&s,&c);
+  v3 front = V(s,0,c), right = V(c,0,-s);
+  int side = center.x*s+center.z*c < 0 ? 1 : -1;
+  v3 wall = vadd(center,vmul(front,side*(depth*.5f+.035f)));
+  float off = uo - 2*floorf(uo*.5f);
+  for (int i=0; i<width*.5f+1; i++) {
+    float u = 2*i+1-off;
+    if (u < .48f || u > width-.48f) continue;
+    for (int j=1; 3*j+2.45f<h; j++) {
+      float lit = sh01(i,j,981u+(unsigned)(uo*100));
+      if (lit < .64f) continue;
+      float half = .34f+.31f*sh01(i,j,183);
+      v3 p = vadd(wall,vmul(right,side*(width*.5f-u)));
+      p.y = 3*j+1.05f+half;
+      const float *col = lit>.92f ? cool : warm;
+      t3_color l = lin(col[0],col[1],col[2]);
+      mesh_build *b = &SB[SB_GLOW];
+      int v[4];
+      for (int k=0; k<4; k++) {
+        v3 q = vadd(p,vmul(right,(k==0 || k==3 ? -.39f : .39f)*side));
+        q.y += k<2 ? -half : half;
+        v[k] = mb_vert(b,q,vmul(front,side),0,0);
+        mb_color(b,v[k],l.r,l.g,l.b);
+      }
+      mb_quad(b,v[0],v[1],v[2],v[3]);
+    }
+  }
+}
+
 /* a city building: facade (or brick, or glass) walls, a shopfront band with an awning, a cornice, a roof with its
  * parapet and its plant; yaw turns it, its front (shops) faces +F */
 static void building(float x, float z, float yaw, float w, float d, float h, int style, const float col[3], bool shops, float uo) {
@@ -201,6 +235,7 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   }
   float hh = (h - base) * 0.5f;
   wbox(wall, V(x, base + hh, z), yaw, V(w * 0.5f, hh, d * 0.5f), col, uo, false, false);
+  if (style == 1 && shops && MOOD->windows_lit > 0) apartments(V(x,0,z),yaw,w,d,h,uo);
   if (style == 0 && shops) {
     /* depth on the near facades: a sill course at every floor and piers between the bays, standing out of the wall */
     for (float y = 7.0f; y < h - 1.0f; y += 3.5f)
@@ -839,6 +874,33 @@ static void sea(cw_node parent, float x0, float shore) {
 
 /* ── each park's setting ─────────────────────────────────────────────── */
 
+/* The spires each own a whole block. Their setbacks and vertical ribs
+ * break up the rows of flat roofs. A single beacon marks the very top. */
+static void spire(float x, float z, float height, int tiers) {
+  static const float glass[] = { .46f, .63f, .84f }, trim[] = { .38f, .43f, .52f };
+  static const float gold[] = { 1, .61f, .25f }, red[] = { 1, .06f, .11f };
+  float y = 0, r = 16;
+  for (int i=0; i<tiers; i++) {
+    float h = i ? 9 : height - 9*(tiers-1);
+    wbox(SB_CURTAIN,V(x,y+h*.5f,z),0,V(r,h*.5f,r),glass,0,true,false);
+    wbox(SB_GLOW,V(x,y+h-.6f,z),0,V(r+.12f,.26f,r+.12f),gold,0,false,false);
+    for (int side=-1; side<=1; side+=2) {
+      for (int j=-1; j<=1; j++) {
+        float t = j*r*.83f;
+        wbox(SB_CONC,V(x+t,y+h*.5f,z+side*r),0,V(.42f,h*.5f,.38f),trim,0,true,false);
+        wbox(SB_CONC,V(x+side*r,y+h*.5f,z+t),0,V(.38f,h*.5f,.42f),trim,0,true,false);
+      }
+    }
+    r *= .69f;
+    y += h;
+  }
+  if (tiers > 2) {
+    cone(SB_METAL,V(x,y,z),r,11,8,trim,trim);
+    cyl(SB_METAL,V(x,y+9,z),V(x,y+22,z),.46f,5,trim,false);
+    wbox(SB_GLOW,V(x,y+22,z),0,V(.72f,.94f,.72f),red,0,true,true);
+  }
+}
+
 /* a street grid of city blocks from radius r0 out to r1 round the park (the ring road at r0, its sidewalks), each
  * block filled with buildings; heights grow outward from hmin to hmax */
 static void city(float ring, float block, float street, float r1, float hmin, float hmax, bool lights, bool neon) {
@@ -890,6 +952,11 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
       float dist = sqrtf((cx - pc.x) * (cx - pc.x) + (cz - pc.z) * (cz - pc.z));
       if (dist > r1) continue;
       wbox(SB_TILE, V(cx, 0.08f, cz), 0, V(wx * 0.5f, 0.08f, wz * 0.5f), CURB, 0, true, false);
+      if (neon && bi && bj && dist > 138 && dist < 265 && sh01(bi,bj,791) > .58f) {
+        float scale = sh01(bi,bj,901);
+        spire(cx,cz,51+40*scale,scale > .57f ? 4 : 2);
+        continue;
+      }
       float near = 1 - sstep(80, r1, dist);
       for (int side = 0; side < 4; side++) {
         /* a block in line with the park keeps only its outward side's row (the side toward the park too, facing it) */
@@ -909,9 +976,14 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
           /* the rows facing along x stop short of the corners the rows facing along z hold */
           if (side >= 2 && fabsf(t) > len * 0.5f - dep - 3) continue;
           float h = hmin + (hmax - hmin) * (1 - near) * rnd() + rr(0, 10) + (rnd() < 0.15f ? rr(10, 30) * (1 - near) : 0);
-          if (neon && near > 0.5f) h = fmaxf(h, rr(14, 26));
+          if (neon) {
+            float rise = sh01((int)px,(int)pz,47);
+            h = 9 + rise*rise*10 + (1-near)*(h-12)*.64f;
+          }
           int style = h > 45 ? 2 : (rnd() < 0.45f ? 1 : 0);
           const float *col = style == 1 ? BRICKS[(int)(rnd() * 4) & 3] : CITY[(int)(rnd() * 8) & 7];
+          float dusk[3] = { .59f*col[0], .66f*col[1], .84f*col[2] };
+          if (neon) col = dusk;
           building(px, pz, yaw, seg - 1.0f, dep, h, style, col, near > 0.3f, rr(0, 64));
           if (neon && near > 0.4f && rnd() < 0.7f) {
             /* a blade sign out from the facade, lit */
@@ -1291,7 +1363,34 @@ static void set_roofs(cw_node parent) {
   city(14, 40, 12, 330, 20, 80, true, true);
   static const float tint[3] = { 0.5f, 0.52f, 0.66f };
   skyline(parent, 190, tint);
-  (void)parent;
+  static const float amber[] = { .93f,.64f,.21f };
+  /* Clearance markings around the roof rail and fan housings. */
+  static const float ivory[] = { .84f,.82f,.66f };
+  for (int s=-1; s<=1; s+=2) {
+    float z = -6+s*.94f;
+    flat(SB_PAINT,-46.8f,z-.057f,-29.2f,z+.057f,10.005f,ivory);
+    for (int i=0; i<=8; i++) {
+      float x = -46+2*i;
+      flat(SB_PAINT,x-.12f,z+.15f*s-.09f,x+.12f,z+.15f*s+.09f,10.005f,amber);
+    }
+  }
+  for (int i=0; i<2; i++) {
+    float x = i ? -26 : -36, z = i ? -8 : 7, w = i ? 1.24f : 3.55f, d = i ? 2.55f : 1.24f;
+    for (int s=-1; s<=1; s+=2) {
+      flat(SB_PAINT,x-w+.05f,z+d*s-.05f,x+w-.05f,z+d*s+.05f,10.005f,amber);
+      flat(SB_PAINT,x+w*s-.05f,z-d,x+w*s+.05f,z+d,10.005f,amber);
+    }
+  }
+  /* Short bars along each roof edge, clear of the take-off ramp. */
+  static const float edges[][2] = { {-20,10}, {-16,8}, {12,8}, {19.5f,6}, {44,6}, {50,4} };
+  for (int i=0; i<6; i++) {
+    float x = edges[i][0], dir = (i&1) ? 1 : -1, y = edges[i][1]+.006f;
+    for (int z=-12; z<=12; z++) {
+      if (i==2 && abs(z)<=3) continue;
+      float t = x + dir*.5f;
+      flat(SB_PAINT,t-.31f,z-.26f,t+.31f,z+.26f,y,amber);
+    }
+  }
 }
 
 static void set_barn(cw_node parent) {
@@ -1407,10 +1506,10 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
-  { .time = 18.75f, .north = 100, .sun_energy = 5.5f, .sky_energy = 1.7f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 2.75f, .hemi = 0.24f, .lm_gain = 2.0f,
-    .zenith = { 0.2f, 0.22f, 0.55f }, .horizon = { 1.0f, 0.6f, 0.42f }, .cloud = { 1.0f, 0.62f, 0.56f }, .fog = { 0.78f, 0.52f, 0.55f }, .fog_density = 0.0012f,
+  { .time = 18.1f, .north = 103, .sun_energy = 3.5f, .sky_energy = 2.35f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.71f, .hemi = 0.56f, .lm_gain = 1.7f,
+    .zenith = { 0.10f, 0.25f, 0.65f }, .horizon = { 1.0f, 0.78f, 0.55f }, .cloud = { 1.0f, 0.57f, 0.46f }, .fog = { 0.84f, 0.55f, 0.60f }, .fog_density = 0.0026f,
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
-    .shadow_soft = 0.0f, .glow = 2.6f, .windows_lit = 1.6f },
+    .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
   /* Timber Yard: early morning, gold light through cool air */
   { .time = 8.1f, .north = 300, .sun_energy = 6.15f, .sky_energy = 1.38f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.57f, .hemi = 0.07f, .lm_gain = 0.56f,
     .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0013f,
@@ -1450,7 +1549,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     t3_mesh *me = t3_mesh_new(g, m);
     /* no scenery in the sun's map: it lies outside the park the map covers, and a town in the shadow pass costs more than it shows */
     me->base.cast_shadow = false;
-    me->base.receive_shadow = G_PARK == PARK_MEGA && s == SB_PAINT; /* painted runway */
+    me->base.receive_shadow = (G_PARK == PARK_MEGA || G_PARK == PARK_ROOFS) && s == SB_PAINT; /* painted approaches */
     cw_node n = cw_node_new("Node3D", "Scenery");
     cw_node_add_child(parent, n);
     cw_node3d_set_object(n, &me->base);
