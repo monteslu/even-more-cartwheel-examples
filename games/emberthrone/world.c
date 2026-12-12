@@ -226,6 +226,20 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     }
     pt = HIGH[nr];
   }
+  /* Splay the rock at the mouths of the cutting. The inner ramp
+   * still defines the road bed and its painted width. */
+  if ((z > 290 && z < 337 && x > 132 && x < 198) ||
+      (z > 383 && z < 432 && x > 155 && x < 222)) {
+    bool north = z < 360;
+    float u = cw_clampf((z-(north ? 300 : 394))/26, 0, 1);
+    float path = (north ? 160 : 184) + 8*u;
+    float grade = north ? 12.6f-6.6f*u : 6+10*u;
+    float rock = fbm(x/7, z/9, 223, 3);
+    float wing = 1-smooth01(3, 14+10*rock, fabsf(x-path));
+    float end = north ? smooth01(290,300,z)*(1-smooth01(327,337,z)) :
+                        smooth01(383,393,z)*(1-smooth01(420,432,z));
+    if (h > grade) h -= wing*end*(h-grade);
+  }
   for (int i = 0; i < NRAMPS; i++) {
     float rh;
     float w = ramp_w(&RAMPS[i], x, z, &rh, NULL);
@@ -1407,11 +1421,51 @@ static void keep_screen(void) {
   }
 }
 
+/* The last gate above the side door. Its sunburst frames the rose on
+ * the far wall, with daylight between the individual stone rays. */
+static void crown_gate(float x, float z, float spring) {
+  mbuf *b = &MB[RG_KEEP][MT_FLAG];
+  const float radius = 5.15f;
+  for (int side = -1; side <= 1; side += 2) {
+    float px = x+side*(radius+1), foot = ground_min(px,z,1.2f,1.5f,0)-1;
+    int first = b->nv;
+    mb_box(b, px, (foot+spring)/2, z, 1, (spring-foot)/2, 1.25f, 0, 6);
+    for (int k = -1; k <= 1; k++) {
+      float offset = k*.59f, top = spring-.6f;
+      mb_box(b, px+offset, (top+foot)/2, z, .22f, (top-foot)/2, k ? 1.46f : 1.61f, 0, 5);
+    }
+    for (int v = first; v < b->nv; v++) {
+      b->c[3*v] *= .29f, b->c[3*v+1] *= .38f, b->c[3*v+2] *= .56f;
+    }
+    for (int k = 0; k < 3; k++)
+      mb_box(b, px, spring-.14f-.25f*k, z, 1.32f-.1f*k, .13f, 1.92f-.1f*k, 0, 4);
+  }
+  arch_rings(b, x, z, spring, radius, 2, .91f);
+  for (int i = -10; i <= 10; i++) {
+    float angle = i*CW_PI/23, c = cw_cos(angle), s = cw_sin(angle);
+    float length = i == 0 ? 3.8f : i%2 ? 1.1f : 2.35f;
+    int first = b->nv;
+    mb_box(b, 0, 0, 0, .39f, length/2, .61f, 0, 3);
+    for (int v = first; v < b->nv; v++) {
+      float *p = b->p+3*v, *n = b->n+3*v, *col = b->c+3*v;
+      bool tip = p[1]>0;
+      float r = radius+1.55f+(tip ? length : 0), dx = p[0]*(tip ? .055f : 1);
+      p[0] = x + r*s + dx*c, p[1] = spring + r*c - dx*s;
+      p[2] = z + p[2]*(tip ? .14f : 1);
+      float nx = n[0];
+      n[0] = nx*c + n[1]*s, n[1] = n[1]*c - nx*s;
+      float light = tip ? 1.9f : .69f;
+      col[0] = light, col[1] = light*.67f, col[2] = light*.28f;
+    }
+  }
+}
+
 static void build_keep(void) {
   const int R = RG_KEEP;
   shrine(R, 58, 212, CW_PI / 2);
   court_dial(R, 55, 108, 30, 1.38f, 12);
   keep_screen();
+  crown_gate(59.86f, 150, 32.2f);
   keep_tower(55, 77, 8, 59, 84);
   for (int side = -1; side <= 1; side += 2) {
     keep_tower(55 + side*12, 85, 5, 47, 60);
@@ -2470,7 +2524,7 @@ static const look LOOK[RG_COUNT] = {
   /* the marsh: teal and violet, a thicker cool mist */
   { { 0.19f, 0.4f, 0.48f }, 0.008f, { 0.7f, 0.95f, 1 }, 0.45f, { 0.55f, 0.6f, 1 }, { 0.2f, 0.4f, 0.32f }, 0.85f, { 0.85f, 0.95f, 1 }, 3.0f, 1.18f },
   /* the keep: a crimson sunset, ember haze */
-  { { 0.8f, 0.42f, 0.34f }, 0.005f, { 1, 0.7f, 0.6f }, 0.65f, { 0.85f, 0.55f, 0.7f }, { 0.45f, 0.2f, 0.12f }, 1.0f, { 1, 0.62f, 0.42f }, 3.3f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
+  { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .62f, .68f, .95f }, .63f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, .94f, { 1, .68f, .4f }, 3.45f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
   /* the heights: cold bright air, blue shadows on the snow */
   { { 0.66f, 0.78f, 0.95f }, 0.0022f, { 0.85f, 0.92f, 1 }, 0.22f, { 0.6f, 0.75f, 1 }, { 0.5f, 0.52f, 0.6f }, 0.5f, { 1, 0.96f, 0.9f }, 3.2f, 0.74f },
   /* the underway: lantern light under the roof */
