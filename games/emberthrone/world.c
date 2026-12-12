@@ -3850,7 +3850,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .085f, .195f, .31f }, .006f, { .62f, .76f, 1 }, 1.82f, { .43f, .66f, 1 }, { .47f, .37f, .51f }, 2.06f, { 1, .69f, .4f }, 2.8f, 1.8f },
+  { { .085f, .195f, .31f }, .006f, { .62f, .76f, 1 }, 1.82f, { .43f, .66f, 1 }, { .47f, .37f, .51f }, 2.06f, { 1, .69f, .4f }, 3.18f, 1.93f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -4133,6 +4133,9 @@ static void place_trees(void) {
         /* Keep the shrine approach and the duel on the return under open sky. */
         if (rg == RG_WOOD && dist2(x, z, 433, 316) < 7 * 7) continue;
         if (rg == RG_WOOD && dist2(x, z, 482, 346) < 11 * 11) continue;
+        /* The camera orbits behind the firs during the beacon duel.
+         * Leave the turn clear of low branches against bright snow. */
+        if (rg == RG_HEIGHTS && dist2(x,z,398,111)<5*5) continue;
         if (rg == RG_HEIGHTS && (dist2(x,z,384,108)<8*8 || dist2(x,z,463,91)<9*9 ||
             dist2(x,z,472,96)<6*6 || dist2(x,z,405,116)<7*7 || dist2(x,z,432,112)<12*12)) continue;
         /* Leave room for the camera to orbit the fighters on the causeway. */
@@ -4983,20 +4986,26 @@ int world_cliff_check(float *worst) {
 static void build_ranges(cw_node world) {
   static const float RAD[5] = { 600, 720, 840, 960, 1080 }, BASE[5] = { 12, 28, 42, 59, 75 }, AMP[5] = { 56, 77, 110, 145, 190 };
   enum { SEG = 1024, ROWS = 12 };
+  t3_texture *relief = load_tex("textures/ranges.png", false);
   const float sun_az = 4.1f; /* the low sun's bearing round the ring (radians, the ring's angle) */
   for (int L = 0; L < 5; L++) {
     int nv = (SEG + 1) * (ROWS + 1), ni = SEG * ROWS * 6;
     float *p = malloc(sizeof(float) * 3 * (size_t)nv), *c = malloc(sizeof(float) * 3 * (size_t)nv), *hs = malloc(sizeof(float) * (SEG + 1));
+    float *uv = malloc(sizeof(float) * 2 * (size_t)nv);
     uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float nx = ca * 6 + 50 * (float)L, nz = sa * 6;
       float n = fbm(nx, nz, 1300 + (uint32_t)L, 4);
-      float ridge = 0.18f + 0.87f * smooth01(0.12f, 0.86f, n);
+      /* Break the broad forms into sharp aretes. Sample on the circle
+       * so both ends of the strip share the same silhouette. */
+      float crag = 1 - fabsf(2*fbm(nx*5,nz*5,1350+L,4)-1);
+      float tooth = fbm(nx*17,nz*17,1360+L,2);
+      float ridge = .12f + .74f*smooth01(.12f,.86f,n) + .08f + .18f*crag + .07f*(tooth-.5f);
       hs[s] = BASE[L] + AMP[L] * ridge * ridge * (0.55f + 0.45f * fbm(nx * 0.3f, nz * 0.3f, 1310 + (uint32_t)L, 3)) + 6 * fbm(nx * 4, nz * 4, 1320 + (uint32_t)L, 3);
     }
-    static const float LIT[3] = { 0.62f, 0.52f, 0.42f }, SHD[3] = { 0.16f, 0.2f, 0.3f }, SNOW[3] = { 0.92f, 0.9f, 0.88f }, SNOWSH[3] = { 0.5f, 0.58f, 0.75f };
-    static const float HAZE[3] = { 0.42f, 0.51f, 0.61f }, K[5] = { 0.12f, 0.23f, 0.38f, 0.54f, 0.67f };
+    static const float LIT[3] = { 0.62f, 0.52f, 0.42f }, SHD[3] = { 0.16f, 0.2f, 0.3f }, SNOW[3] = { 0.92f, 0.9f, 0.88f }, SNOWSH[3] = { 0.25f, 0.37f, 0.61f };
+    static const float HAZE[3] = { 0.42f, 0.51f, 0.61f }, K[5] = { 0.11f, 0.21f, 0.32f, 0.42f, 0.51f };
     for (int s = 0; s <= SEG; s++) {
       float a = (float)s / SEG * CW_TAU, ca = cw_cos(a), sa = cw_sin(a);
       float x = 320 + ca * RAD[L], z = 320 + sa * RAD[L];
@@ -5013,8 +5022,14 @@ static void build_ranges(cw_node world) {
         float apron = (1 - t) * (55 + 83 * spur);
         p[v * 3] -= ca * apron;
         p[v * 3 + 2] -= sa * apron;
+        /* Height rather than row number keeps the rock veins continuous
+         * between adjacent peaks. Integer repeats close the ring. */
+        uv[2*v] = (float)s/SEG*(9-L) + .314f*L + .018f*(spur-.5f);
+        uv[2*v+1] = cw_clampf(.52f-.44f*(h-BASE[L])/AMP[L], .015f, .96f);
         float gully = (0.38f + 0.62f * t) * (0.38f + 0.78f * spur);
-        float snow = L >= 1 ? cw_smoothstep(0.62f, 0.72f, (h - BASE[L]) / AMP[L] + 0.12f * fbm(x * 0.05f, h * 0.05f, 1330, 2)) : 0;
+        /* Snow holds in the chutes and falls away on steep faces. */
+        float line = (h-BASE[L])/AMP[L] + .27f*(spur-.5f) - .085f*fminf(2,fabsf(dh));
+        float snow = L >= 1 ? smooth01(.39f,.52f,line) : 0;
         float haze_foot = 1 - smooth01(0.48f, 0.96f, t); /* the foot fades into the air */
         for (int k = 0; k < 3; k++) {
           float rock = lerpf(SHD[k], LIT[k], lit) * gully, sn = lerpf(SNOWSH[k], SNOW[k], lit);
@@ -5033,9 +5048,11 @@ static void build_ranges(cw_node world) {
     t3_geometry *g = t3_geometry_new();
     t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, nv, 3));
     t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, c, nv, 3));
+    t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, nv, 2));
     t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, ni, 1));
-    free(p), free(c), free(ix), free(hs);
+    free(p), free(c), free(ix), free(hs), free(uv);
     t3_material *m = t3_mesh_basic_material_new(0xffffff);
+    if (relief) t3_material_set_texture(m, T3_MAP, relief);
     m->vertex_colors = true, m->fog = false, m->side = T3_DOUBLE_SIDE;
     t3_mesh *mesh = t3_mesh_new(g, m);
     mesh->base.cast_shadow = false, mesh->base.receive_shadow = false, mesh->base.frustum_culled = false;
@@ -5044,8 +5061,9 @@ static void build_ranges(cw_node world) {
     cw_node node = cw_node_new("MeshInstance3D", nm);
     cw_node_add_child(world, node);
     cw_mesh3d_set_procedural(node, mesh);
-    t3_release(mesh), t3_release(g);
+    t3_release(mesh), t3_release(g), t3_release(m);
   }
+  if (relief) t3_release(relief);
 }
 
 /* ── the landmarks: grand shapes on the horizon, so every view has a focal point. North of the hollow, past the
@@ -5192,8 +5210,9 @@ static void foliage_maps(void) {
 static cw_node SKY_DOME;
 static t3_texture *CLOUD_TEX;
 static void build_sky(cw_node world) {
-  enum { RINGS = 14, SEG = 48 };
-  const float R = 650;
+  enum { RINGS = 24, SEG = 72 };
+  /* Outside the visible crests, just inside the camera far plane. */
+  const float R = 1370;
   int nv = (RINGS + 1) * (SEG + 1), ni = RINGS * SEG * 6;
   float *p = malloc(sizeof(float) * 3 * (size_t)nv), *uv = malloc(sizeof(float) * 2 * (size_t)nv), *n = malloc(sizeof(float) * 3 * (size_t)nv);
   uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)ni);
@@ -5204,10 +5223,10 @@ static void build_sky(cw_node world) {
     for (int s = 0; s <= SEG; s++, v++) {
       float az = (float)s / SEG * CW_TAU, ca = cw_cos(az), sa = cw_sin(az);
       float dx = ce * ca, dy = se, dz = ce * sa;
-      p[v * 3] = dx * R, p[v * 3 + 1] = dy * R - 60, p[v * 3 + 2] = dz * R;
+      p[v * 3] = dx * R, p[v * 3 + 1] = (dy - .092f) * R, p[v * 3 + 2] = dz * R;
       n[v * 3] = -dx, n[v * 3 + 1] = -dy, n[v * 3 + 2] = -dz;
       float k2 = 1.0f / (dy + 0.12f); /* a flat cloud deck seen in perspective */
-      uv[v * 2] = dx * k2 * 0.35f, uv[v * 2 + 1] = dz * k2 * 0.35f;
+      uv[v * 2] = dx * k2 * 0.26f, uv[v * 2 + 1] = dz * k2 * 0.26f;
     }
   }
   for (int r = 0; r < RINGS; r++)
@@ -5228,7 +5247,7 @@ static void build_sky(cw_node world) {
   m->color = (t3_color){ 0.74f, 0.68f, 0.62f };
   t3_mesh *mesh = t3_mesh_new(g, m);
   mesh->base.cast_shadow = false, mesh->base.receive_shadow = false, mesh->base.frustum_culled = false;
-  m->opacity = 0.39f;
+  m->opacity = 0.56f;
   mesh->base.render_order = -100;
   SKY_DOME = cw_node_new("MeshInstance3D", "Clouds");
   cw_node_add_child(world, SKY_DOME);

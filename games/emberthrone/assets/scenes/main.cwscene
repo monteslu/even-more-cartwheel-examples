@@ -54,8 +54,8 @@ declination = 12
 north = 226
 sun_energy = 3.4
 sky_energy = 1.53
-rayleigh = 1.45
-mie = 0.57
+rayleigh = 0.94
+mie = 0.77
 sun_disk_intensity = 0.35
 
 ; aerial perspective: height fog in a light sky blue (the sky's own horizon colour washed the far hills white), thicker in the low ground and thinning with height, lit

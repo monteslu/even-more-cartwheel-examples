@@ -104,6 +104,7 @@ textures/marble_orm.png
 textures/metal_c.png
 textures/metal_n.png
 textures/metal_orm.png
+textures/ranges.png
 textures/slate_c.png
 textures/slate_n.png
 textures/slate_orm.png

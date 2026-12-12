@@ -709,6 +709,7 @@ standard+map+vcol+rep+instbig+nmap+senv+fog2+l0001+xcluster_csm
 standard+map+vcol+rep+nmap+senv+fog2+ds+l0001+xcluster_csm
 standard+map+rep+senv+fog2+ds+l0001+xcluster_csm
 basic+vcol+ds
+basic+map+vcol+rep+ds
 standard+map+vcol+rep+instbig+senv+fog2+ds+icol+l0001+xfoliage
 standard+map+vcol+rep+instbig+senv+fog2+atest+ds+icol+l0001+xfoliage
 depth+instbig+xcluster_csm_foliage
