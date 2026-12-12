@@ -56,7 +56,8 @@ sun_energy = 3.4
 sky_energy = 1.53
 rayleigh = 0.94
 mie = 0.77
-sun_disk_intensity = 0.35
+; Keep the solar disk bright without flooding bloom when leaves cross it.
+sun_disk_intensity = 0.004
 
 ; aerial perspective: height fog in a light sky blue (the sky's own horizon colour washed the far hills white), thicker in the low ground and thinning with height, lit
 ; by a lobe toward the sun, nothing within 3 m of the camera and the sky itself left clear: far hills fade into the air

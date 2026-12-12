@@ -4178,9 +4178,12 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.052f*terrace;
   t.sun_e *= 1-.34f*terrace;
   /* Give the guide and the trees behind her some headroom in the morning light. */
-  float grove = smooth01(249,275,z)*w[RG_MEADOW]/sum;
-  t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.355f*grove;
-  t.expo *= 1-.11f*grove;
+  float grove = smooth01(213,242,z)*(1-smooth01(28,51,fabsf(x-160)))*w[RG_MEADOW]/sum;
+  t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.54f*grove;
+  t.expo *= 1-.12f*grove;
+  t.hemi *= 1+.24f*grove;
+  t.fog[0] *= 1-.32f*grove;
+  t.fog[1] *= 1-.17f*grove;
   /* Ease down out of the willow shade into the open, reflective court. */
   float court = smooth01(228, 260, z);
   /* Mist over the pool separates the arcade from the cliff beyond
@@ -4247,7 +4250,7 @@ void world_colour(float x, float y, float z, float dt) {
    * Follow the same feathered region weights as the light. */
   static float grade;
   float target = .67f+(.21f*w[RG_UNDER]+.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
-                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring;
+                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring - .17f*grove;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
@@ -4572,11 +4575,20 @@ static void build_flora(void) {
           (t3_color){ 1.65f,.71f,.12f };
         t3_release(im->mesh.materials[0]);
         im->mesh.materials[0] = m;
-      } else if (part && b->rg == RG_MEADOW) {
-        t3_material *leaf = t3_material_clone(src->materials[0]);
-        leaf->color = b->sp == SP_OAK ? (t3_color){ 2.1f, 0.61f, 0.1f } : (t3_color){ 1.95f, 0.95f, 0.21f };
+      } else if (b->rg == RG_MEADOW) {
+        /* Keep the shaded orchard copper and open up to gold by the stair.
+         * Sample the tile once so crown detail changes never shift hue. */
+        t3_material *m = t3_material_clone(src->materials[0]);
+        float gold = 1 - smooth01(220,275,b->cz);
+        if (!part) {
+          m->color = b->sp == SP_OAK ? (t3_color){ .49f,.385f,.30f } : (t3_color){ .26f,.225f,.19f };
+          m->normal_scale = (t3_vec2){ .55f,.55f };
+        } else {
+          m->color = b->sp == SP_OAK ? (t3_color){ 1.25f+.27f*gold,.27f+.14f*gold,.055f+.045f*gold } :
+            (t3_color){ 1.36f+.1f*gold,.64f+.09f*gold,.18f+.06f*gold };
+        }
         t3_release(im->mesh.materials[0]);
-        im->mesh.materials[0] = leaf;
+        im->mesh.materials[0] = m;
       }
       /* The shadow texels cannot resolve the interior leaf cards. Use the
        * outer half for both cascades, leaving the visible canopy intact. */
@@ -5496,6 +5508,11 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       if (rg == RG_MEADOW) dp += 1.35f + 0.85f * fbm(x / 5, z / 5, 1407, 2);
       float e = dp < 0 ? 0 : dp < 0.6f ? dp / 0.6f : dp < 2.6f ? 1 : dp < 4.5f ? 1 - (dp - 2.6f) / 1.9f : 0; /* a band 0.6 to 2.6 m out from the path's edge */
       float f = cw_clampf((dp - (rg == RG_MEADOW ? 1.5f : 4)) / 6, 0, 1) * (0.5f + 0.5f * fbm(x / 14, z / 14, 1401, 3)); /* the sward, in drifts, past 4 m */
+      /* Leave gaps between banks of oats along the orchard lane. */
+      if (rg == RG_MEADOW && e > 0) {
+        float patch = fbm(x/4.8f,z/3.6f,2317,3);
+        e *= .025f+.975f*smooth01(.45f,.66f,patch);
+      }
       edge[j * (R + 1) + 1 + i] = (uint8_t)(e * 255), field[j * (R + 1) + 1 + i] = (uint8_t)(f * 255);
     }
 }
