@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Ember Throne** has a new cast, regional lighting, denser planting and rebuilt landmarks from the village gate to the royal court. Characters turn their heads, plant their feet and follow slopes more naturally. Distant characters skip unnecessary animation work.
+- **Skate** adds a pier and palms to Sunnyside, morning light to Timber Yard, a sandstone canyon to Big Sky and a dusk skyline to Rooftops. The opening lesson now keeps controls clear of the board.
+- The examples build against Cartwheel Engine v0.127.3.
+
 ## 0.79.0
 
 - **Show controls: On / Off** in every game's Settings: Off hides the reminder of the buttons drawn during play
