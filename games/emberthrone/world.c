@@ -27,6 +27,7 @@
 #include "cartwheel/jobs.h"
 #include "cartwheel/physics_nodes.h"
 #include "cartwheel/profile.h"
+#include "cartwheel/quality.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/resource.h"
 #include "cartwheel/terrain.h"
@@ -3768,10 +3769,20 @@ static const int NEAR[RG_COUNT] = {
 void world_page(float x, float z, int region) {
   /* the marsh water only where it can be seen: from the marsh and within 40 m of it (its refraction copies the frame;
    * from the wood and the heights it is hidden behind the hills anyway) */
-  static int water = -1;
+  static int water = -1, mirror = -1;
   float wdx = fmaxf(fmaxf(213 - x, x - 323), 0), wdz = fmaxf(fmaxf(120 - z, z - 310), 0);
   int want = region == RG_MARSH || wdx * wdx + wdz * wdz < 40 * 40;
-  if (want != water) { cw_node w = cw_node_get(W_root, "World/Water"); if (w.id) cw_node_set(w, "visible", cw_val_bool(want)), cw_node_set(w, "refraction", cw_val_bool(want)); water = want; }
+  int reflect = want && cw_gfx_effective(CW_GFX_EFFECTS) == CW_QUALITY_ULTRA;
+  if (want != water || reflect != mirror) {
+    cw_node w = cw_node_get(W_root, "World/Water");
+    if (w.id) {
+      cw_node_set(w, "visible", cw_val_bool(want));
+      cw_node_set(w, "refraction", cw_val_bool(want));
+      cw_node_set(w, "reflection", cw_val_bool(reflect));
+    }
+    water = want;
+    mirror = reflect;
+  }
   int live = NEAR[CW_CLAMP(region, 0, RG_COUNT - 1)];
   if (live == g_world_paged) return;
   static int nobuild = -1;
@@ -3876,7 +3887,9 @@ void world_colour(float x, float y, float z, float dt) {
   t.sky[0] *= 1-.12f*snow;
   t.sky[2] *= 1+.09f*snow;
   t.amb[0] *= 1-.09f*snow;
-  t.expo *= 1+(.16f*crossing-.28f*court)*w[RG_MARSH]/sum;
+  /* The sunlit approach opens onto pale marble and water. Hold the
+   * exposure down here before the camera clears the last willows. */
+  t.expo *= 1-(.08f*crossing+.28f*court)*w[RG_MARSH]/sum;
   /* Deep shade between the towers and softer bounce on the lower court. */
   float keep = w[RG_KEEP]/sum*smooth01(120,139,z);
   float arcade = keep*(1-smooth01(185,201,z));
