@@ -2804,7 +2804,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 2.9f, 1.57f },
+  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 2.9f, 1.63f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */

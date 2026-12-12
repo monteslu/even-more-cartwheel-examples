@@ -26,23 +26,33 @@ function surfaceMaps(cap) {
     let rgb;
     if (!cap) {
       const root = smooth(.02,.65,v+.19*(cloud-.5));
-      rgb = blend([42,30,44],[204,154,114],.17+.82*root);
-      rgb = blend(rgb,[88,44,42],smooth(.58,.84,grain)*.76);
-      rgb = blend(rgb,[255,181,102],smooth(.76,1,v)*.86);
+      rgb = blend([35,21,37],[159,109,79],.2+.8*root);
+      rgb = blend(rgb,[68,30,32],smooth(.52,.87,grain)*.72);
+      // Fibres split lengthwise and gather under the overhanging skirt.
+      const fibre = smooth(.48,.94,streak)*smooth(.21,.57,grain);
+      const collar = 1-.12*Math.exp(-((v-.59+.08*(cloud-.5))**2)/.0032);
+      rgb = blend(rgb,[197,130,70],smooth(.8,1,v)*.68);
+      rgb = rgb.map(c => c*collar*(.8+.32*fibre));
     } else {
       const skin = smooth(.385,.43,v+.028*(cloud-.5));
-      const gill = (.5+.5*cos(tau*(u*64+.15*cloud)))**2;
-      const vein = .45+.55*gill;
+      // Primary ribs run all the way to the stipe. A shorter second
+      // set of folds fans out as the gap widens near the rim.
+      const angle = tau*(u*32+.24*cloud+.12*v);
+      const primary = (.5+.5*cos(angle))**3;
+      const fork = smooth(.12,.31,v+.1*(cloud-.5))*(.5-.5*cos(angle))**5;
+      const vein = .18+.82*(primary+.86*fork);
+      const occlusion = .22+.78*smooth(.085,.29,v);
       const rim = Math.exp(-((v-.39)**2)/.0012);
       const [dist,,seed] = cells(u,v*.8,31,56);
       const spots = (1-smooth(.04,.2,dist)) * smooth(.6,.91,seed)*smooth(.45,.55,v)*(1-smooth(.86,.98,v));
       const mottling = smooth(.27,.8,.68*cloud+.32*grain);
       const top = blend([69,17,41],[200,70,29],mottling);
-      rgb = blend([247,154*vein,57*vein],top,skin);
-      const light = Math.min(1,rim+spots);
+      const underside = [62+147*vein,18+88*vein,10+24*vein].map(c=>c*occlusion);
+      rgb = blend(underside,top,skin);
+      const light = Math.min(1,rim*.77+spots);
       rgb = blend(rgb,[255,214,117],light);
-      const e = clamp((1-skin)*vein*.98 + light);
-      glow.set([255*e,145*e,51*e],offset);
+      const e = clamp((1-skin)*vein*occlusion + light);
+      glow.set([255*e,126*e,34*e],offset);
     }
     const shade = .66+.35*grain+.17*cloud+.11*fleck+.06*streak;
     color.set(rgb.map(c=>clamp(c*shade,0,255)),offset);
@@ -112,7 +122,7 @@ function part(name,profile,segments,rows=profile.map((_,i)=>i)) {
   console.log(name,g.idx.length/3,'triangles');
 }
 part('Trunk',stem,16);
-part('TrunkFar',stem,8,[0,2,4,8,10]);
+part('TrunkFar',stem,10,[0,2,4,5,6,7,8,10]);
 part('Crown',cap,36);
 part('CrownMid',cap,18,[0,1,3,5,7,9,11]);
 part('CrownFar',cap,10,[0,5,8,11]);
