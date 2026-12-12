@@ -7,8 +7,8 @@
  *   Civic Plaza  a city block: streets with lanes, crossings and parked cars round the plaza, sidewalks with trees and
  *                lamps, mid-rise facades with shopfronts and awnings, towers further out, a skyline to the horizon;
  *                a bright hazy morning, soft shadows.
- *   Big Sky      an event out in the open: golden grassland, a gravel car park of cars and vans, tents and bleachers by
- *                the mega ramp, mesas and mountains far off; clear noon light under a deep sky.
+ *   Big Sky      an event out in the open: sandstone bluffs, a gravel car park of cars and vans, tents and bleachers by
+ *                the mega ramp, light towers over the finish and long afternoon shadows.
  *   Rooftops     downtown at sunset: the street runs on past both fences, taller buildings close in north and south
  *                with lit windows and neon blade signs, a skyline all round; the sun on the horizon, warm and long.
  *   Timber Yard  a lumber yard: a gravel yard of board stacks and log piles, a sawmill shed of corrugated sheet, pine
@@ -471,6 +471,7 @@ static float forest_floor(float x, float z) {
   return lo*(1-f) + hi*(v/rad[i+1]) + ring_y[i+1][j]*(f-v/rad[i+1]);
 }
 
+static void canyon_rim(mesh_build *ground);
 static void build_ground(cw_node parent, t3_material *mats[3]) {
   v3 c = vmul(vadd(G_LO, G_HI), 0.5f);
   const float RMAX = 1700;
@@ -516,6 +517,7 @@ static void build_ground(cw_node parent, t3_material *mats[3]) {
       if (i == 0) mb_tri(b, v[0], v[2], v[3]);
       else mb_quad(b, v[0], v[1], v[2], v[3]);
     }
+  if (G_PARK == PARK_MEGA) canyon_rim(&mb[0]);
   for (int z = 0; z < 3; z++) {
     if (!mb[z].nv) { mb_free(&mb[z]); continue; }
     t3_geometry *g = mb_finish(&mb[z]);
@@ -1136,7 +1138,109 @@ static void set_plaza(cw_node parent) {
   skyline(parent, 160, tint);
 }
 
-static void set_mega(cw_node parent) {
+/* Eroded sandstone in the distance. The same ring profile supplies
+ * ledges on the opposite sides of a canyon. Long vertical fractures
+ * follow a single radial sample through the strata. */
+static void mesa(mesh_build *b, float x, float z, float height, float rx, float rz, unsigned seed) {
+  static const float level[] = { -0.18f, .09f, .21f, .39f, .43f, .44f, .57f, .61f, .86f, .88f, .90f, .98f, 1 };
+  static const float width[] = { 1.33f, 1.06f, .81f, .75f, .71f, .59f, .57f, .52f, .47f, .44f, .46f, .42f, .37f };
+  static const float value[] = { .56f, .98f, .86f, .67f, .92f, .73f, .92f, .67f, .74f, .44f, .92f, .84f, 1 };
+  enum { N = 24, L = sizeof level / sizeof *level };
+  v3 rim[L][N];
+  float shade[N], ledge[L];
+  /* Vary the caprock depth and the foot of the cliff by formation. */
+  float belt = .32f*(sh01(1,0,seed)-.5f);
+  for (int j=0; j<L; j++)
+    ledge[j] = level[j] + belt*4*level[j]*(1-level[j]);
+  for (int i = 0; i < N; i++) {
+    float s, c;
+    cw_sincos(2*PI_F*i/N, &s, &c);
+    float cut = sh01(i, 1, seed);
+    float radius = .62f + .36f*cut + .27f*snoise(c*2, s*2, seed);
+    float tilt = (sh01(i, 2, seed)-.5f)*.087f + c*.03f;
+    shade[i] = .58f + .45f*cut;
+    for (int j = 0; j < L; j++) {
+      float r = radius * width[j] * (.96f + .08f*sh01(i,j+3,seed));
+      rim[j][i] = V(x + rx*c*r, height*(ledge[j]+tilt), z + rz*s*r);
+    }
+  }
+  for (int j=0; j<L; j++) {
+    t3_color rock = j == 4 || j == 10 ? lin(.96f,.59f,.38f) :
+                    j < 3 ? lin(.96f,.54f,.31f) : lin(.86f,.43f,.27f);
+    for (int i=0; i<=N; i++) {
+      int k = i%N;
+      v3 p = rim[j][k];
+      v3 dy = vsub(rim[CW_MIN(j+1,L-1)][k],rim[CW_MAX(j-1,0)][k]);
+      v3 da = vsub(rim[j][(k+1)%N],rim[j][(k+N-1)%N]);
+      v3 n = vnorm(vcross(dy,da));
+      int a = mb_vert(b,p,n,(float)i*7/N,p.y*.33f);
+      float light = value[j]*shade[k];
+      mb_color(b,a,rock.r*light,rock.g*light,rock.b*light);
+      if (j && i) mb_quad(b,a-N-2,a-1,a,a-N-1);
+    }
+  }
+  int first = b->nv-N-1;
+  int top = mb_vert(b,V(x,height,z),V(0,1,0),0,0);
+  mb_color(b,top,.57f,.26f,.13f);
+  for (int i=0;i<N;i++) mb_tri(b,top,first+i+1,first+i);
+}
+
+static void canyon_rim(mesh_build *ground) {
+  /* The gap in the skyline frames the landing from the tower. */
+  static const float bluffs[][5] = {
+    {-75, 154, 49, 57, 38}, {-53, 149, 64, 15, 20}, {-35, 152, 32, 11, 9},
+    { 41, 164, 61, 26, 34}, { 59, 161, 51, 14, 19}, { 86, 174, 41, 42, 35},
+    {142,  76, 40, 39, 59}, {158,   7, 34, 48, 39}, {137, -25, 58, 19, 13},
+    {152, -41, 48, 24, 22}, {120,-121, 39, 47, 57},
+    { 44,-152, 46, 59, 37}, { 15,-150, 54, 14, 19}, {-61,-159, 27, 48, 39},
+    {-142,-67, 47, 51, 48}, {-127,-12, 37, 15, 14}, {-132, 27, 66, 30, 21},
+    {-144, 60, 48, 53, 38}
+  };
+  for (int i=0; i<(int)(sizeof bluffs / sizeof *bluffs); i++) {
+    const float *p = bluffs[i];
+    mesa(ground,p[0]*1.11f,p[1]*1.12f,p[2]*(.58f+.39f*sh01(i,0,401)),p[3],p[4],665u+i);
+  }
+}
+
+/* Portable lighting rigs beyond the fence. Build into the same two
+ * batches as the car park, including the reflector faces. */
+static void floodlights(float x, float z, float yaw) {
+  static const float frame[] = { .22f, .25f, .28f }, lens[] = { 1, .92f, .73f };
+  float s,c;
+  cw_sincos(yaw,&s,&c);
+  v3 right = V(c,0,-s), front = V(-s,0,-c);
+  wbox(SB_METAL,V(x,.5f,z),yaw,V(1.45f,.68f,1.35f),STEEL,0,true,false);
+  for (int side = -1; side <= 1; side += 2) {
+    v3 p = vadd(V(x,1,z),vmul(right,.85f*side));
+    cyl(SB_METAL,p,vadd(p,V(0,14,0)),.12f,6,frame,false);
+    for (int i=0; i<6; i++) {
+      v3 a = vadd(p,V(0,2.2f*i,0));
+      cyl(SB_METAL,a,vadd(vadd(a,V(0,2.2f,0)),vmul(right,-1.7f*side)),.063f,4,STEEL,false);
+    }
+  }
+  v3 head = V(x,15.5f,z);
+  wbox(SB_METAL,head,yaw,V(2.6f,1.3f,.39f),frame,0,true,true);
+  for (int i=0; i<8; i++) {
+    v3 l = vadd(vadd(head,vmul(right,(i%4-1.5f)*1.24f)),V(0,i<4?-.61f:.61f,0));
+    l = vadd(l,vmul(front,.46f));
+    wbox(SB_GLOW,l,yaw,V(.49f,.48f,.08f),lens,0,true,true);
+  }
+}
+
+static void set_mega(void) {
+  /* White distance marks with a longer tick every ten metres. */
+  static const float chalk[] = { .86f, .83f, .73f }, ember[] = { 1, .39f, .13f };
+  for (int s=-1; s<=1; s+=2) {
+    float x = 7.0f*s;
+    flat(SB_PAINT,x-.09f,-61,x+.09f,43,.006f,chalk);
+    for (int z=-60; z<=40; z+=2) {
+      float end = x + s*(z%10 ? .66f : 1.4f);
+      flat(SB_PAINT,fminf(x+.09f*s,end),z,fmaxf(x+.09f*s,end),z+.24f,.006f,z%10 ? chalk : ember);
+    }
+    floodlights(21*s,76,.27f*s);
+    floodlights(45,42*s,PI_F*.5f);
+  }
+
   /* the gravel car park east of the fence: rows of cars and vans */
   float px = G_HI.x + 12;
   for (int row = 0; row < 3; row++)
@@ -1162,10 +1266,25 @@ static void set_mega(cw_node parent) {
     cyl(SB_METAL, V(x, 0, z), V(x, 7, z), 0.06f, 5, WHITE, false);
     wbox(SB_PAINT, V(x, 5.6f, z + 0.7f), 0, V(0.02f, 1.2f, 0.6f), NEON[i % 6], 0, false, false);
   }
-  static float xz[2 * 1600];
+  /* Saguaros and their offshoots break up the foot of the cliffs.
+   * Root them on the rendered terrain so they follow its coarser slope. */
+  static const float sage[] = { .28f, .47f, .33f };
+  float xz[2 * 72];
   RNG = 5150;
-  int n = scatter(xz, 1600, 480, 160, 1300, 300, NULL);
-  forest(parent, broadleaf_geo(), xz, n, 31, 1.4f, false);
+  int n = scatter(xz, 72, 72, 90, 146, 300, NULL);
+  for (int i=0; i<n; i++) {
+    float x = xz[2*i], z = xz[2*i+1];
+    v3 p = V(x,forest_floor(x,z)-.2f,z);
+    float h = rr(1.4f,6.8f), r = .09f + .03f*h;
+    cyl(SB_PAINT,p,vadd(p,V(0,h,0)),r,6,sage,true);
+    float a = cw_atan2(z,x) + rr(-.75f,.75f);
+    for (int s=-1; s<=1 && h>3; s+=2) {
+      v3 root = vadd(p,V(0,h*rr(.26f,.57f),0));
+      v3 elbow = vadd(root,V(-s*cw_sin(a)*r*3.7f,r*1.5f,s*cw_cos(a)*r*3.7f));
+      cyl(SB_PAINT,root,elbow,.75f*r,5,sage,false);
+      cyl(SB_PAINT,vsub(elbow,V(0,r*.56f,0)),vadd(elbow,V(0,h*rr(.16f,.41f),0)),.80f*r,5,sage,true);
+    }
+  }
 }
 
 static void set_roofs(cw_node parent) {
@@ -1282,10 +1401,10 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .zenith = { 0.22f, 0.46f, 0.92f }, .horizon = { 0.86f, 0.92f, 1.0f }, .cloud = { 1.0f, 1.0f, 1.0f }, .fog = { 0.58f, 0.7f, 0.9f }, .fog_density = 0.0012f,
     .ground_near = { 0.45f, 0.62f, 0.32f }, .ground_far = { 0.5f, 0.58f, 0.42f }, .rock = { 0.6f, 0.58f, 0.55f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 1.0f, .glow = 1.2f },
-  /* Big Sky: clear noon, a deep blue */
-  { .time = 13.0f, .north = 30, .sun_energy = 4.4f, .sky_energy = 1.8f, .mie = 0.25f, .rayleigh = 1.4f, .exposure = -0.9f, .hemi = 0.08f, .lm_gain = 0.6f,
-    .zenith = { 0.08f, 0.3f, 0.82f }, .horizon = { 0.66f, 0.8f, 0.98f }, .cloud = { 1.0f, 1.0f, 1.0f }, .fog = { 0.55f, 0.7f, 0.95f }, .fog_density = 0.0008f,
-    .ground_near = { 0.78f, 0.68f, 0.4f }, .ground_far = { 0.72f, 0.58f, 0.4f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
+  /* Big Sky: a late afternoon in red rock country */
+  { .time = 16.0f, .north = 324, .sun_energy = 5.1f, .sky_energy = 1.7f, .mie = 0.35f, .rayleigh = 1.3f, .exposure = -0.42f, .hemi = 0.31f, .lm_gain = 0.6f,
+    .zenith = { 0.10f, 0.45f, 0.81f }, .horizon = { 1.0f, 0.84f, 0.66f }, .cloud = { 1.0f, 0.92f, 0.85f }, .fog = { 0.64f, 0.68f, 0.87f }, .fog_density = 0.00185f,
+    .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
   { .time = 18.75f, .north = 100, .sun_energy = 5.5f, .sky_energy = 1.7f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 2.75f, .hemi = 0.24f, .lm_gain = 2.0f,
@@ -1320,7 +1439,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   switch (G_PARK) {
   case PARK_SUNNY: set_sunny(parent); sea(parent, G_HI.x + 50, G_HI.x + 54); break;
   case PARK_PLAZA: set_plaza(parent); break;
-  case PARK_MEGA: set_mega(parent); break;
+  case PARK_MEGA: set_mega(); break;
   case PARK_ROOFS: set_roofs(parent); break;
   default: set_barn(parent); break;
   }
@@ -1330,7 +1449,8 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     t3_material *m = sb_material(s);
     t3_mesh *me = t3_mesh_new(g, m);
     /* no scenery in the sun's map: it lies outside the park the map covers, and a town in the shadow pass costs more than it shows */
-    me->base.cast_shadow = false, me->base.receive_shadow = false;
+    me->base.cast_shadow = false;
+    me->base.receive_shadow = G_PARK == PARK_MEGA && s == SB_PAINT; /* painted runway */
     cw_node n = cw_node_new("Node3D", "Scenery");
     cw_node_add_child(parent, n);
     cw_node3d_set_object(n, &me->base);
