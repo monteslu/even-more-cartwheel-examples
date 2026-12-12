@@ -106,8 +106,10 @@ static void shell_sound(cw_shell_sound s, void *u) {
   (void)u;
   cw_audio_play(s == CW_SHELL_SND_MOVE ? snd_move : s == CW_SHELL_SND_BACK ? snd_back : snd_select, &(cw_play_desc){ .bus = cw_shell_sfx_bus(), .volume = 1 });
 }
+static bool front_menu;
 static void shell_screen(cw_shell_screen from, cw_shell_screen to, void *u) {
   (void)from, (void)u;
+  if (to == CW_SHELL_TITLE || to == CW_SHELL_PLAY) front_menu = to == CW_SHELL_TITLE;
   bool want = to == CW_SHELL_TITLE || to == CW_SHELL_PLAY;
   if (want && !cw_voice_is_playing(music)) music = cw_audio_play(snd_music, &(cw_play_desc){ .bus = cw_shell_music_bus(), .loop = true, .volume = 0.5f * tale_music_duck() });
   if (!want && cw_voice_is_playing(music)) cw_voice_stop(music, 0.3f);
@@ -284,6 +286,7 @@ static void save_journey(void) {
   cw_shell_save_commit();
 #endif
 }
+static void menu_art(cw_shell_screen sc, cw_vec2 cs, void *user);
 static void init(void *u) {
   (void)u;
   cw_project_load_input();
@@ -292,7 +295,7 @@ static void init(void *u) {
   G.attack = cw_action_find("attack"), G.heavy = cw_action_find("heavy"), G.dodge = cw_action_find("dodge"), G.use = cw_action_find("use");
   G.lock = cw_action_find("lock"), G.tonic = cw_action_find("tonic"), G.swap = cw_action_find("swap");
   G.guard = cw_action_find("guard"), G.special = cw_action_find("special");
-  cw_shell_init(&(cw_shell_desc){ .title = "EMBER THRONE", .subtitle = "one world, three wardens, a long way round", .max_players = MAXP, .shared_screen = true,
+  cw_shell_init(&(cw_shell_desc){ .title = "", .draw_background = menu_art, .accent = {1,.78f,.38f,1}, .max_players = MAXP, .shared_screen = true,
                                   .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .players_changed = players_changed,
                                   .sound = shell_sound, .screen_changed = shell_screen, .pause_item = pause_item, .prompts_setting = true,
                                   .settings_items = (tale_settings(SETTINGS), SETTINGS), .settings_item_count = 2 });
@@ -458,50 +461,254 @@ static void fixed_update(void *u, double dt) {
 
 /* ── the HUD ────────────────────────────────────────────────────────── */
 static cw_color rgba(float r, float g, float b, float a) { return (cw_color){ r, g, b, a }; }
-static cw_text_style tstyle(float size, cw_color c) { return (cw_text_style){ .size = size, .color = c, .outline_width = size * 0.09f, .outline_color = rgba(0, 0, 0, 0.9f) }; }
+static cw_text_style tstyle(float size, cw_color c) { return (cw_text_style){ .size = size, .color = c, .outline_width = size * 0.065f, .outline_color = rgba(0, 0, 0, .92f*c.a) }; }
 static cw_text_metrics measure(const char *s, float size) { cw_text_style st = tstyle(size, rgba(1, 1, 1, 1)); return cw_font_measure(font, s, &st); }
 static cw_text_metrics text(const char *s, float x, float y, float size, cw_color c, cw_text_align al) {
   cw_text_style st = tstyle(size, c);
   if (al != CW_ALIGN_LEFT) { cw_text_metrics m = cw_font_measure(font, s, &st); x -= al == CW_ALIGN_CENTER ? m.width * 0.5f : m.width; }
   return cw_r2d_text(font, s, cw_v2(x, y), &st);
 }
+/* Capitals cut on a 100-unit grid. The heavy strokes have wedge serifs.
+ * Draw the outlines in canvas units so the lettering scales with the menu. */
+typedef struct { float x, y, scale; int shadow; } inscription;
+static void cut(inscription p, float x0, float y0, float x1, float y1,
+                float x2, float y2, float x3, float y3) {
+  const float x[] = {x0,x1,x2,x3}, y[] = {y0,y1,y2,y3};
+  const uint32_t idx[] = {0,1,2,0,2,3};
+  cw_vertex2d v[4] = {0};
+  for (int i=0; i<4; i++) {
+    float h = y[i]*.01f;
+    v[i].pos = cw_v2(p.x+p.scale*x[i], p.y+p.scale*y[i]);
+    v[i].color = p.shadow ? rgba(.05f,.016f,.012f,.94f) : rgba(1,.99f-.21f*h,.83f-.4f*h,1);
+  }
+  cw_r2d_triangles((cw_texture){0},v,4,idx,6);
+}
+static void stem(inscription p, float x, float w) {
+  cut(p,x-w,0,x+w,0,x+w,100,x-w,100);
+  cut(p,x-16,0,x+16,0,x+w,6,x-w,6);
+  cut(p,x-w,94,x+w,94,x+16,100,x-16,100);
+}
+static void bowl(inscription p, float x, float y, float rx, float ry, bool whole) {
+  for (int i=0; i<(whole?48:24); i++) {
+    float a = (i-12)*CW_TAU/48, b = (i-11)*CW_TAU/48;
+    float c = cw_cos(a), s = cw_sin(a), d = cw_cos(b), t = cw_sin(b);
+    cut(p,x+rx*c,y+ry*s,x+rx*d,y+ry*t,x+(rx-11)*d,y+(ry-4)*t,x+(rx-11)*c,y+(ry-4)*s);
+  }
+}
+static void capital(inscription p, char letter) {
+  switch (letter) {
+  case 'E':
+    stem(p,14,5.7f);
+    cut(p,14,0,72,0,72,4,14,4);
+    cut(p,60,4,72,0,74,19,71,19);
+    cut(p,14,45,60,45,60,49,14,49);
+    cut(p,52,47,61,36,61,58,52,47);
+    cut(p,14,96,73,96,73,100,14,100);
+    cut(p,59,96,76,79,79,79,73,100);
+    break;
+  case 'M':
+    stem(p,12,2.2f);
+    stem(p,91,5.7f);
+    cut(p,10,0,23,0,57,80,51,101);
+    cut(p,49,94,87,0,92,0,51,101);
+    break;
+  case 'B': case 'R':
+    stem(p,14,5.7f);
+    cut(p,14,0,40,0,40,4,14,4);
+    cut(p,14,46,40,46,40,50,14,50);
+    bowl(p,40,25,letter=='R'?34:31,25,false);
+    if (letter=='B') {
+      bowl(p,40,73,36,27,false);
+      cut(p,14,96,40,96,40,100,14,100);
+    } else {
+      cut(p,33,48,47,48,79,97,66,97);
+      cut(p,64,94,77,94,92,103,71,101);
+    }
+    break;
+  case 'T':
+    stem(p,43,5.7f);
+    cut(p,1,0,85,0,85,5,1,5);
+    cut(p,1,0,14,4,1,20,-2,20);
+    cut(p,72,4,85,0,88,20,85,20);
+    break;
+  case 'H':
+    stem(p,14,5.7f);
+    stem(p,78,5.7f);
+    cut(p,14,45,78,45,78,50,14,50);
+    break;
+  case 'O': bowl(p,48,50,47,52,true); break;
+  case 'N':
+    stem(p,13,2.2f);
+    stem(p,78,2.2f);
+    cut(p,9,0,23,0,80,82,80,103);
+    break;
+  }
+}
+static void title_mark(cw_vec2 cs) {
+  const char *letters = "EMBER THRONE";
+  const int advances[] = {100,124,100,98,106,52,106,114,107,116,114,76};
+  float width = 0;
+  for (int i=0; letters[i]; i++) width += advances[i];
+  float u = fminf(cs.y/1080,cs.x/1480), cx = cs.x*.5f, y = cs.y*.237f;
+  for (int pass=1; pass>=0; pass--) {
+    inscription p = {cx-width*u*.5f, y+pass*4*u, u, pass};
+    for (int i=0; letters[i]; i++) {
+      capital(p,letters[i]);
+      p.x += advances[i]*u;
+    }
+  }
+  cw_color gold = rgba(1,.72f,.36f,.93f);
+  cw_vec2 sun = cw_v2(cx,y-94*u);
+  cw_r2d_circle_lines(sun,37*u,2*u,64,gold);
+  cw_r2d_circle_lines(sun,28*u,1.4f*u,64,gold);
+  for (int i=0; i<32; i++) {
+    float a = i*CW_TAU/32, c = cw_cos(a)*u, s = cw_sin(a)*u;
+    float len = i%2 ? 46 : i%4 ? 54 : i%8 ? 63 : i%16 ? 78 : 124;
+    cw_vec2 ray[] = {cw_v2(cx+37*c-2*s,sun.y+37*s+2*c),cw_v2(cx+len*c,sun.y+len*s),
+                     cw_v2(cx+37*c+2*s,sun.y+37*s-2*c)};
+    cw_r2d_polygon(ray,3,gold);
+  }
+  for (int i=0; i<4; i++) {
+    float c = cw_cos(i*CW_PI/2)*u, s = cw_sin(i*CW_PI/2)*u, len = i%2 ? 58 : 21;
+    cw_vec2 ray[] = {cw_v2(cx-8*s,sun.y+8*c),cw_v2(cx+len*c,sun.y+len*s),cw_v2(cx+8*s,sun.y-8*c)};
+    cw_r2d_polygon(ray,3,rgba(1,.91f,.69f,1));
+  }
+  float foot = y+147*u;
+  for (int side=-1; side<=1; side+=2) {
+    float d = u*side;
+    cw_vec2 line[] = {cw_v2(cx+18*d,foot-1.6f*u),cw_v2(cx+510*d,foot),cw_v2(cx+18*d,foot+1.6f*u)};
+    cw_r2d_polygon(line,3,gold);
+    cw_r2d_line(cw_v2(cx+7*d,foot),cw_v2(cx,foot+8*u),2*u,gold);
+    cw_r2d_line(cw_v2(cx+7*d,foot),cw_v2(cx,foot-8*u),2*u,gold);
+  }
+}
+
+static void menu_art(cw_shell_screen sc, cw_vec2 cs, void *user) {
+  (void)user;
+  if (sc != CW_SHELL_TITLE && sc != CW_SHELL_LOADING) {
+    float alpha = sc == CW_SHELL_PAUSE ? .36f : sc == CW_SHELL_JOIN ? .48f : .71f;
+    cw_r2d_rect(cw_rect_make(0,0,cs.x,cs.y),rgba(.025f,.022f,.046f,alpha));
+    if (sc == CW_SHELL_PAUSE && !S.a[1].used)
+      cw_prompt_text(font,"{ui_accept}: a second player joins",-1,cw_v2(cs.x*.98f,cs.y*.025f),cs.y*.025f,rgba(1,1,1,.82f),CW_ALIGN_RIGHT); /* prompt-ok: shell join */
+    return;
+  }
+  if (sc == CW_SHELL_LOADING) {
+    cw_r2d_rect(cw_rect_make(0,0,cs.x,cs.y),rgba(.028f,.033f,.065f,1));
+    title_mark(cs);
+    return;
+  }
+  /* Concentrate shade behind the lettering and leave the arches open. */
+  const float y[] = {0,.18f,.30f,.45f,.60f,.78f,1};
+  const float a[] = {.57f,.67f,.76f,.24f,.17f,.12f,.76f};
+  const uint32_t idx[] = {0,1,2,0,2,3};
+  for (int i=0; i<6; i++) {
+    cw_vertex2d v[4] = {0};
+    for (int k=0; k<4; k++) {
+      int j = i+(k>=2);
+      v[k].pos = cw_v2((k==1 || k==2) ? cs.x : 0, y[j]*cs.y);
+      v[k].color = rgba(.026f,.035f,.08f,a[j]);
+    }
+    cw_r2d_triangles((cw_texture){0},v,4,idx,6);
+  }
+  float u = cs.y/1080;
+  static float time;
+  time += cw_frame_dt();
+  for (int i=1; i<=90; i++) {
+    float t = i*.618034f+time*(.016f+.003f*(i%7));
+    float life = t-floorf(t), r = (1+i%3)*u;
+    float x = cs.x*((i*331%997)/997.f+.03f*cw_sin(time*.54f+i));
+    float y0 = cs.y*(1-life);
+    float f = cw_sin(CW_PI*life);
+    cw_r2d_circle(cw_v2(x,y0),r*3,10,rgba(1,.28f,.04f,.13f*f));
+    cw_r2d_line(cw_v2(x,y0),cw_v2(x+r*.6f,y0-r*1.6f),r,rgba(1,.63f,.21f,.85f*f));
+  }
+  title_mark(cs);
+}
+
+static void jewel(float x, float y, float w, float h, cw_color color) {
+  cw_vec2 p[] = {cw_v2(x-w,y), cw_v2(x,y-h), cw_v2(x+w,y), cw_v2(x,y+h)};
+  cw_r2d_polygon(p,4,color);
+}
+
+/* Narrow rails catch the light above the fill. Keep the length of the
+ * coloured part proportional to the resource, even down to the last hit. */
 static void bar(float x, float y, float w, float h, float k, cw_color c, cw_color back) {
-  cw_r2d_rect(cw_rect_make(x - 2, y - 2, w + 4, h + 4), rgba(0, 0, 0, 0.6f));
-  cw_r2d_rect(cw_rect_make(x, y, w, h), back);
-  cw_r2d_rect(cw_rect_make(x, y, w * cw_clampf(k, 0, 1), h), c);
+  float r = h*.5f, u = h*.12f, fill = w*cw_clampf(k,0,1);
+  cw_color gold = rgba(.94f,.74f,.44f,.95f), ink = rgba(.045f,.027f,.038f,.95f);
+  cw_r2d_rect(cw_rect_make(x-u,y-2*u,w+2*u,h+4*u),ink);
+  for (int side=-1; side<=1; side+=2) {
+    float cap = side<0 ? x : x+w;
+    jewel(cap,y+r,r+2*u,r+2*u,ink);
+    jewel(cap,y+r,r,r,gold);
+    jewel(cap,y+r,r*.63f,r*.63f,ink);
+    cw_r2d_rect(cw_rect_make(x,y+r+side*(r+.6f*u)-u*.4f,w,.8f*u),gold);
+  }
+  cw_r2d_rect(cw_rect_make(x,y,w,h),back);
+  if (fill>0) {
+    cw_r2d_rect(cw_rect_make(x,y,fill,h),c);
+    cw_r2d_rect(cw_rect_make(x,y+r,fill,r),rgba(.08f,.012f,.04f,.26f));
+    cw_r2d_rect(cw_rect_make(x,y+u,fill,u),rgba(1,.94f,.73f,.48f));
+    float glint = fminf(fill,1.3f*u);
+    cw_r2d_rect(cw_rect_make(x+fill-glint,y,glint,h),rgba(1,.9f,.71f,.86f));
+  }
 }
 
 static void hud_player(int i, float u, cw_vec2 cs) {
   const actor *p = &S.a[i];
-  float x = i == 0 ? 28 * u : cs.x - 28 * u - 420 * u, y = 26 * u;
-  float hw = (300 + 1.0f * (float)(p->hp_max - 100)) * u, sw = (240 + 1.0f * (p->stamina_max - 100)) * u;
-  float bs = 26 * u;
+  float hw = (300 + (float)(p->hp_max-100))*u, sw = (232 + (p->stamina_max-100))*u;
+  float bs = 26*u, y = 22*u;
   char b[48];
-  snprintf(b, sizeof b, "P%d", i + 1);
-  cw_text_metrics nm = text(b, x, y - 4 * u, bs, i == 0 ? rgba(0.4f, 1, 0.95f, 1) : rgba(1, 0.55f, 0.5f, 1), CW_ALIGN_LEFT);
-  float bx = x + nm.width + 14 * u;
+  snprintf(b,sizeof b,"P%d",i+1);
+  bool pair = S.a[1].used;
+  float rad = pair ? fmaxf(25*u, measure(b,bs).width*.65f) : 23*u;
+  float bx = i ? cs.x-36*u-fmaxf(hw,sw+140*u) : 44*u+rad*2;
+  float x = bx-18*u-rad, cy = y+18*u;
+  cw_color gold = rgba(1,.8f,.48f,1), ink = rgba(.048f,.04f,.07f,.96f);
+  cw_r2d_circle(cw_v2(x,cy),rad+4*u,40,ink);
+  cw_r2d_circle_lines(cw_v2(x,cy),rad,2*u,40,gold);
+  cw_color seat = i ? rgba(1,.55f,.45f,1) : rgba(.48f,.97f,.88f,1);
+  if (pair) {
+    text(b,x,cy-measure(b,bs).height*.5f,bs,seat,CW_ALIGN_CENTER);
+  } else {
+    for (int j=0; j<12; j++) {
+      float a = j*CW_TAU/12;
+      jewel(x+rad*cw_cos(a),cy+rad*cw_sin(a),2*u,3*u,gold);
+    }
+    jewel(x,cy,15*u,28*u,gold);
+    jewel(x,cy,12*u,22*u,ink);
+    jewel(x,cy,8*u,16*u,seat);
+    jewel(x,cy,3*u,10*u,rgba(1,1,.91f,1));
+  }
   bool low = p->hp < p->hp_max / 4;
   float pulse = low ? 0.5f - 0.5f * cw_cos((float)S.tick * CW_TAU / 72.0f) : 0; /* low: a slow swell toward a lighter red (never a blink) */
-  bar(bx, y, hw, 18 * u, (float)p->hp / (float)p->hp_max, rgba(0.92f + 0.08f * pulse, 0.2f + 0.3f * pulse, 0.25f + 0.15f * pulse, 1), rgba(0.25f, 0.05f, 0.06f, 0.85f));
-  bar(bx, y + 28 * u, sw, 12 * u, p->stamina / p->stamina_max, rgba(0.35f, 0.95f, 0.45f, 1), rgba(0.06f, 0.2f, 0.08f, 0.85f));
+  bar(bx, y, hw, 18 * u, (float)p->hp / (float)p->hp_max, rgba(.87f+.13f*pulse,.17f+.30f*pulse,.23f+.15f*pulse,1), rgba(0.25f, 0.05f, 0.06f, 0.85f));
+  bar(bx, y + 26 * u, sw, 12 * u, p->stamina / p->stamina_max, rgba(.23f,.85f,.65f,1), rgba(0.06f, 0.2f, 0.08f, 0.85f));
   { /* the ember meter: full, the special is ready */
     bool full = p->meter >= 100;
     float glow = full ? 0.5f - 0.5f * cw_cos((float)S.tick * CW_TAU / 90.0f) : 0;
-    bar(bx + sw + 18 * u, y + 28 * u, 120 * u, 12 * u, p->meter / 100, rgba(1, 0.55f + 0.25f * glow, 0.15f + 0.3f * glow, 1), rgba(0.22f, 0.1f, 0.03f, 0.85f));
+    bar(bx + sw + 18 * u, y + 26 * u, 120 * u, 12 * u, p->meter / 100, rgba(1, 0.55f + 0.25f * glow, 0.15f + 0.3f * glow, 1), rgba(0.22f, 0.1f, 0.03f, 0.85f));
     if (full && i == 0) cw_prompt_text(font, "{special}: ember strike", 0, cw_v2(bx + sw + 146 * u, y + 20 * u), bs, rgba(1, 0.85f, 0.55f, 1), CW_ALIGN_LEFT);
   }
-  /* the flask: a round shape with its count; the keys */
+  /* The tonic and the two wards of the keep. */
   float fy = y + 56 * u, iu = u * cw_text_drawn_size(font, bs) / bs;
-  cw_r2d_circle(cw_v2(bx + 12 * iu, fy + 14 * iu), 11 * iu, 16, rgba(0.35f, 1, 0.55f, 0.95f));
-  cw_r2d_rect(cw_rect_make(bx + 8 * iu, fy - 4 * iu, 8 * iu, 9 * iu), rgba(0.7f, 0.5f, 0.3f, 1));
+  cw_vec2 vial = cw_v2(bx+12*iu,fy+14*iu);
+  cw_r2d_circle(vial,14*iu,24,ink);
+  cw_r2d_circle_lines(vial,11*iu,2*iu,24,gold);
+  if (p->tonics) cw_r2d_circle(cw_v2(vial.x,vial.y+2*iu),7*iu,16,seat);
+  cw_r2d_circle(cw_v2(vial.x-4*iu,vial.y-3*iu),2*iu,8,rgba(1,1,1,1));
+  cw_r2d_rect(cw_rect_make(bx+8*iu,fy-4*iu,8*iu,9*iu),ink);
+  cw_r2d_rect(cw_rect_make(bx+6*iu,fy-6*iu,12*iu,5*iu),gold);
   snprintf(b, sizeof b, "%d", p->tonics);
   cw_text_metrics tm = text(b, bx + 30 * iu, fy, bs, rgba(1, 1, 1, 1), CW_ALIGN_LEFT);
   float kx = bx + 30 * iu + tm.width + 24 * u;
   for (int k = 0; k < 2; k++) {
     bool have = (S.sv.keys >> k) & 1;
-    cw_color kc = k == 0 ? rgba(1, 0.8f, 0.3f, have ? 1 : 0.25f) : rgba(0.75f, 0.55f, 1, have ? 1 : 0.25f);
-    cw_r2d_circle(cw_v2(kx + 9 * iu, fy + 8 * iu), 7 * iu, 14, kc);
-    cw_r2d_rect(cw_rect_make(kx + 6 * iu, fy + 12 * iu, 5 * iu, 16 * iu), kc);
+    cw_color kc = k == 0 ? rgba(1, 0.8f, 0.3f, have ? 1 : 0.48f) : rgba(0.75f, 0.55f, 1, have ? 1 : 0.48f);
+    cw_r2d_circle(cw_v2(kx+9*iu,fy+7*iu),10*iu,16,ink);
+    cw_r2d_circle_lines(cw_v2(kx+9*iu,fy+7*iu),7*iu,3*iu,16,kc);
+    cw_r2d_rect(cw_rect_make(kx+6*iu,fy+14*iu,6*iu,16*iu),ink);
+    cw_r2d_rect(cw_rect_make(kx+7*iu,fy+14*iu,4*iu,15*iu),kc);
+    cw_r2d_rect(cw_rect_make(kx+10*iu,fy+23*iu,7*iu,4*iu),kc);
     kx += 30 * iu;
   }
   if (p->weapon == 1) text("STONEBREAKER", kx + 12 * u, fy, bs, rgba(1, 0.75f, 0.4f, 1), CW_ALIGN_LEFT);
@@ -518,8 +725,8 @@ static void hud(void) {
     return;
   }
   for (int i = 0; i < MAXP; i++) if (S.a[i].used) hud_player(i, u, cs);
-  { /* the join line: the first minute of play, and whenever the game is paused (then it fades out of the way) */
-    float ja = cw_shell_screen_now() == CW_SHELL_PAUSE ? 0.55f : 0.55f * cw_clampf((float)(3600 - S.sv.play_ticks) / 120.0f, 0, 1);
+  { /* Fade the join hint after the first minute of play. */
+    float ja = .82f * cw_clampf((float)(3600 - S.sv.play_ticks) / 120.0f, 0, 1);
     if (!S.a[1].used && ja > 0.01f) cw_prompt_text(font, "{ui_accept}: a second player joins", -1, cw_v2(cs.x - 28 * u, 28 * u), bs, rgba(1, 1, 1, ja), CW_ALIGN_RIGHT); /* prompt-ok: the join press is the shell's */
   }
   /* the lock reticle: a diamond over the target */
@@ -576,11 +783,27 @@ static void hud(void) {
     cw_prompt_text(font, "{attack}: cut   {heavy}: heavy   {dodge}: roll   {guard}: guard, tap as it lands to parry   {lock}: lock on   {tonic}: drink", 0, cw_v2(cs.x * 0.5f, cs.y - 60 * u), bs, rgba(1, 1, 1, 0.85f), CW_ALIGN_CENTER);
   }
   /* banners: a region's name, an item found, a boss */
-  if (S.banner_t > 0 && cw_shell_screen_now() != CW_SHELL_PAUSE) {
-    float a = cw_clampf((float)S.banner_t / 40.0f, 0, 1), y = cs.y * 0.24f;
+  if (S.banner_t > 0) {
+    float a = cw_clampf((float)S.banner_t / 40.0f, 0, 1), y = cs.y * (.25f+.11f*(cw_text_scale()-1));
     char b[96];
     const char *line = S.banner_kind == 0 ? REGION_NAME[CW_CLAMP(S.banner_item, 0, RG_COUNT - 1)] : S.banner_kind == 1 ? sim_item_name(S.banner_item) : S.banner_kind == 2 ? "WARDEN FALLEN" : S.banner_kind == 4 ? KIND[S.banner_item].name : "LOCKED";
-    y += text(line, cs.x * 0.5f, y, 56 * u, rgba(1, 0.9f, 0.6f, a), CW_ALIGN_CENTER).height;
+    cw_text_metrics title = measure(line, 48*u);
+    float cx = cs.x*.5f, mid = y+title.height*.5f;
+    float wing = fminf(cx*.95f,title.width*.5f+150*u);
+    for (int side=-1; side<=1; side+=2) {
+      cw_vertex2d strip[4] = {0};
+      for (int k=0; k<4; k++) {
+        bool outer = k==1 || k==2;
+        strip[k].pos = cw_v2(cx+(outer ? side*wing : 0),mid+(k<2 ? -1 : 1)*(title.height*.5f+7*u));
+        strip[k].color = rgba(.026f,.023f,.05f,outer ? 0 : .77f*a);
+      }
+      cw_r2d_triangles((cw_texture){0},strip,4,(uint32_t[]){0,1,2,0,2,3},6);
+      float end = cx+side*(title.width*.5f+25*u);
+      cw_color gold = rgba(1,.83f,.53f,a);
+      jewel(end,mid,6*u,9*u,gold);
+      cw_r2d_line(cw_v2(end,mid),cw_v2(cx+side*wing,mid),1.8f*u,gold);
+    }
+    y += text(line,cx,y,48*u,rgba(1,.91f,.72f,a),CW_ALIGN_CENTER).height;
     if (S.banner_kind == 2 && S.banner_item) { snprintf(b, sizeof b, "%s and a heart vessel", sim_item_name(S.banner_item)); text(b, cs.x * 0.5f, y + 6 * u, 30 * u, rgba(1, 1, 1, a), CW_ALIGN_CENTER); }
     if (S.banner_kind == 1 && S.banner_item == IT_MAUL) cw_prompt_text(font, "{swap}: change weapon   it breaks cracked stone", 0, cw_v2(cs.x * 0.5f, y + 8 * u), bs, rgba(1, 1, 1, a), CW_ALIGN_CENTER);
     if (S.banner_kind == 3) text("the gate wants the Sun Key and the Moon Key", cs.x * 0.5f, y + 6 * u, 30 * u, rgba(1, 1, 1, a), CW_ALIGN_CENTER);
@@ -640,6 +863,15 @@ static void render(void *u, double alpha) {
       else cw_node3d_look_at(G.camera, (t3_vec3){ cp.x - sinf(ya) * cosf(pa), cp.y + sinf(pa), cp.z - cosf(ya) * cosf(pa) }, (t3_vec3){ 0, 1, 0 });
     }
 #endif
+    if (sc == CW_SHELL_TITLE || (front_menu && (sc == CW_SHELL_JOIN || sc == CW_SHELL_SETTINGS))) {
+      world_page(60,156,RG_KEEP);
+      /* Trace a slow oval through the arcade. Follow the slope so the
+       * throne stays centred between the menu and the button prompts. */
+      float drift = cw_sin(t*.18f), travel = 3.4f*cw_cos(t*.18f);
+      cw_node3d_set_position(G.camera, (t3_vec3){60.3f+.64f*drift+.075f*travel, 28.7f-.12f*travel, 156+travel});
+      cw_node3d_look_at(G.camera, (t3_vec3){55,51,91}, (t3_vec3){0,1,0});
+      cw_node_set(G.camera,"fov",cw_val_float(47));
+    }
     view_lod(G.camera, h);
     t3_vec3 p = cw_node3d_position(G.camera);
     if (G.cam_n >= 2 && S.tick > 2 && S.state == GS_PLAY) {
@@ -679,7 +911,7 @@ static void render(void *u, double alpha) {
     G.t_view += (wall_s() - t0) * 1000;
   }
   bool show = !cw_test_env("ADV_NO_HUD") && !g_hide_hud; /* (cw_test_env: a cart host delivers it at frame 2) */
-  if (show && G.in_match && (sc == CW_SHELL_PLAY || sc == CW_SHELL_PAUSE)) hud();
+  if (show && G.in_match && cw_shell_hud_shown()) hud();
   cw_quality_auto_measure(sc == CW_SHELL_PLAY);
   double now = wall_s();
   if (G.t_last > 0) G.t_frame += (now - G.t_last) * 1000;

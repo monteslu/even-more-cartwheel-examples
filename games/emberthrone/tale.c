@@ -546,5 +546,11 @@ bool tale_flag(const char *f) { return T.st && cw_story_flag(T.st, f); }
 
 void tale_draw(cw_font font) {
   if (!T.st) return;
-  cw_story_draw(T.st, font, (cw_rect){ 0 });
+  cw_rect area = {0};
+  if (!tale_blocking() && cw_story_aside(T.st)) {
+    /* Leave room for the player's inventory without shrinking the captions. */
+    cw_vec2 cs = cw_r2d_canvas_size();
+    area = cw_rect_make(0,cs.y*(.055f+.035f*(cw_text_scale()-1)),cs.x,cs.y);
+  }
+  cw_story_draw(T.st, font, area);
 }
