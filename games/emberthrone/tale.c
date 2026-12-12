@@ -149,6 +149,9 @@ static void npcs_build(cw_node root) {
     const wobj *o = &g_obj[k];
     float side = cw_cos(o->yaw), fwd = -cw_sin(o->yaw);
     float x = o->x + side * 1.9f, z = o->z + fwd * 1.9f;
+    /* The wood trail crosses the south side of the arch. Stand on
+     * the north verge so the returning camera clears the keeper. */
+    if (o->region == RG_WOOD) z = o->z - 2.25f;
     npc_add(root, "models/warden.glb", s & 1 ? C_KEEPER2 : C_KEEPER, x, z, o->yaw + CW_PI * 0.75f, s & 1 ? 0.97f : 1.0f,
             s & 1 ? (t3_color){ 0.55f, 0.75f, 0.62f } : (t3_color){ 0.75f, 0.62f, 0.45f });
   }

@@ -3090,7 +3090,14 @@ int world_glowcaps(const t3_vec3 **out) {
 static void build_wood(void) {
   const int R = RG_WOOD;
   shrine(R, 448, 322, -CW_PI / 2);
-  for (int k = 0; k < 9; k++) { float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "rock_moss_a" : "outcrop_a", x, z, a, k % 2 ? 0.8f : 0.48f, 1.45f, 0.21f, 0.78f, k % 2 ? 0.56f : 2.15f); }
+  /* Open the stone circle where the trail enters and leaves it.
+   * Leave the paired mossy rocks on the outside of each bend. */
+  for (int k = 0; k < 9; k++) {
+    float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9;
+    if (k == 1) z += 5;
+    if (k == 5) z -= 5;
+    prop_solid(R, k % 2 ? "rock_moss_a" : "outcrop_a", x, z, a, k % 2 ? 0.8f : 0.48f, 1.45f, 0.21f, 0.78f, k % 2 ? 0.56f : 2.15f);
+  }
   chest(R, 510, 362, 0, IT_CHARM, 11);
   /* Anchor each pool of warm light to the underside of a mature cap.
    * The little fruiting bodies at its foot share the same instanced tile. */
