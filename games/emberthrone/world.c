@@ -634,11 +634,12 @@ static void meadow_tread(int row, float x, float y, float z, float width, float 
     bool border = col==0 || col==5;
     float wear = hash01(row,col,832), bevel = .027f + wear*.024f;
     const float *uv = face[(row*5+col*3)%8];
-    float light = (border ? .208f : .39f) + wear*.081f;
+    float light = (border ? .212f : .328f) + wear*.062f;
     float front = z + depth*.5f + .02f;
     float height[] = { y-rise-.04f, y-bevel, y, y };
     float at[] = { front, front, front-bevel, z-depth*.5f-.012f };
-    float shade[] = { .27f, .67f, 1.04f, .61f };
+    /* Keep consecutive risers close to the tread in shade as the camera climbs. */
+    float shade[] = { .58f, .74f, .72f, .56f };
     mb_reserve(b,12,18);
     for (int f=0; f<3; f++) {
       int start = b->nv;
