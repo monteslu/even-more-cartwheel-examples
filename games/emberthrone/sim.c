@@ -264,8 +264,9 @@ static void camera_step(const input *in) {
   if (t && alive(t)) {
     /* locked: behind the player, looking past them at the target */
     float b = bearing(p, t) + CW_PI; /* the camera's yaw points the view along the bearing */
-    /* Ease past the alternating light wells and piers during lock-on. */
-    float rate = world_region_at(c.x, c.z) == RG_UNDER ? 2.2f : 4.0f;
+    /* Ease past alternating light wells and the sunlit canyon fins. */
+    int region = world_region_at(c.x, c.z);
+    float rate = region == RG_UNDER ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
     S.cam_yaw = turn_to(S.cam_yaw, b, rate * dt);
     float want_p = -0.22f - 0.1f * (scale_of(t) - 1);
     S.cam_pitch += (want_p - S.cam_pitch) * 0.08f;

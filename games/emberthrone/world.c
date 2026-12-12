@@ -3185,11 +3185,11 @@ static const look LOOK[RG_COUNT] = {
    * that lays the hollow out in planes of depth and fades the far ranges into the light */
   { { 0.8f, 0.74f, 0.64f }, 0.0017f, { .34f, .61f, 1 }, 1.4f, { .36f, .68f, 1 }, { .34f, .36f, .51f }, 1.83f, { 1, .77f, .52f }, 5.6f, 1.46f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
-  { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
+  { { 0.7f, 0.66f, 0.86f }, 0.0022f, { .45f, .63f, 1 }, .86f, { .46f, .59f, 1 }, { .49f, .36f, .37f }, 1.35f, { 1, .82f, .6f }, 3.4f, 1.25f },
   /* the marsh: teal and violet, a thicker cool mist */
-  { { 0.18f, 0.34f, 0.41f }, 0.0056f, { 0.7f, 0.87f, 1 }, 0.82f, { 0.55f, 0.69f, 1 }, { 0.29f, 0.4f, 0.32f }, 1.32f, { 1, 0.84f, 0.71f }, 3.3f, 1.12f },
+  { { 0.18f, 0.34f, 0.41f }, 0.0056f, { .74f, .8f, 1 }, 2.18f, { .55f, .63f, 1 }, { .34f, .38f, .46f }, 3.27f, { 1, .84f, .71f }, 3.3f, 1.58f },
   /* the keep: a crimson sunset, ember haze */
-  { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .62f, .68f, .95f }, .63f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, .94f, { 1, .68f, .4f }, 3.45f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
+  { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .59f, .67f, .95f }, 1.16f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, 1.75f, { 1, .68f, .4f }, 3.45f, 1.24f },
   /* the heights: cold bright air, blue shadows on the snow */
   { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .78f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.24f, { 1, .62f, .32f }, 4.12f, 1.04f },
   /* the Underway: cool light wells and warm braziers */
@@ -3249,7 +3249,8 @@ void world_colour(float x, float y, float z, float dt) {
   /* Open country needs a firmer black point under the broad skylight.
    * Follow the same feathered region weights as the light. */
   static float grade;
-  float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE])/sum;
+  float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
+                       .33f*w[RG_MARSH]+.1f*w[RG_KEEP])/sum;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
@@ -3514,6 +3515,8 @@ static void build_flora(void) {
     t3_object *fo = o ? t3_object_get_by_name(o, "CrownFar") : NULL, *mo = o ? t3_object_get_by_name(o, "CrownMid") : NULL;
     t3_mesh *tm = first_mesh(o ? t3_object_get_by_name(o, "Trunk") : NULL), *cm = first_mesh(o ? t3_object_get_by_name(o, "Crown") : NULL);
     t3_mesh *distant = o && !getenv("ADV_PROBE_FULLBARK") ? first_mesh(t3_object_get_by_name(o, "TrunkFar")) : NULL;
+    if (tm && b->sp == SP_WILLOW)
+      tm->materials[0]->color = (t3_color){ .38f, .29f, .25f };
     if (tm && b->sp == SP_BIRCH)
       tm->materials[0]->color = (t3_color){ 0.34f, 0.29f, 0.22f };
     t3_mesh *fm = fo ? first_mesh(fo) : cm, *mm = mo ? first_mesh(mo) : cm;
