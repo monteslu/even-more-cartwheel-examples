@@ -27,6 +27,17 @@ try {
   assert.equal(await h.read('game.hearts'), hearts + 1)
   for (const key of ['game.deaths', 'bot.stuck', 'view.cam_blocked'])
     assert.equal(await h.read(key), 0, key)
+  // Stay with the player through the return duel. A boulder used to
+  // trap the player at the cliff turn near frame 2380.
+  await h.step(1850)
+  assert.ok(await h.read('game.route') >= 41, 'missed the cliff road')
+  for (const key of ['game.deaths', 'bot.stuck', 'view.cam_blocked', 'cw.three.undrawn'])
+    assert.equal(await h.read(key), 0, key)
+  assert.equal(await h.read('level.coplanar_baked'), 8)
+  const ground = await h.command('grounding all')
+  assert.equal(ground.world_checked, 1)
+  assert.equal(ground.floating, 0)
+  assert.equal(ground.world_bad, 0)
 } finally {
   await h.close()
 }

@@ -17,7 +17,7 @@
 #include "game.h"
 
 int g_fx_level = 2;
-static cw_node FX_SPARK, FX_DUST, FX_RUBBLE, FX_MOTES, FX_BLOOM, FX_EMBER, FX_SPORES;
+static cw_node FX_SPARK, FX_DUST, FX_RUBBLE, FX_MOTES, FX_BLOOM, FX_EMBER, FX_SPORES, FX_SNOW;
 #define NIMP 4
 static struct { cw_node node; int tick; float peak; t3_vec3 at; } IMP[NIMP];
 static int imp_next;
@@ -104,6 +104,16 @@ void fx_init(cw_node root) {
   cw_node_set(FX_SPORES, "turbulence", cw_val_float(.62f));
   cw_node_set(FX_SPORES, "camera_fade", cw_val_float(1.6f));
   cw_node_set(FX_SPORES, "color_ramp", cw_val_string("0 1 1 1 0, 0.18 1 1 1 0.9, 0.65 1 0.8 0.5 0.7, 1 1 0.5 0.3 0"));
+  FX_SNOW = pool(w, "FxSnow", 1536, 32, 3.7f, .65f, 2.1f, 26, (t3_vec3){ .37f, -.58f, .17f },
+                 .049f, cw_val_color(.83f,.93f,1,1), 1.35f);
+  cw_node_set(FX_SNOW, "blend", cw_val_enum("ALPHA"));
+  cw_node_set(FX_SNOW, "emission_shape", cw_val_enum("BOX"));
+  cw_node_set(FX_SNOW, "emission_extents", cw_val_vec3(10, 2.6f, 10));
+  cw_node_set(FX_SNOW, "damping", cw_val_float(.36f));
+  cw_node_set(FX_SNOW, "turbulence", cw_val_float(.54f));
+  cw_node_set(FX_SNOW, "camera_fade", cw_val_float(2.7f));
+  cw_node_set(FX_SNOW, "soft_distance", cw_val_float(.2f));
+  cw_node_set(FX_SNOW, "color_ramp", cw_val_string("0 1 1 1 0, 0.21 1 1 1 .74, 0.7 .9 .95 1 .69, 1 .8 .9 1 0"));
   /* the impact lights: a few small warm lights that swell and fade where blows land */
   for (int i = 0; i < NIMP; i++) {
     char nm[16];
@@ -303,6 +313,16 @@ void fx_tick(float t) {
   static float next;
   if (t < next) return;
   next = t + 0.12f;
+  /* Snow blows over the pass in world space. Only new gusts track the
+   * group so flakes already in flight never turn with the camera. */
+  if (g_fx_level > 0 && ((g_world_paged >> RG_HEIGHTS) & 1)) {
+    t3_vec3 p = S.cam_pos;
+    if (p.y>34 && world_region_at(p.x,p.z)==RG_HEIGHTS) {
+      float gust = cw_sin(t*1.31f)+.44f*cw_sin(t*2.39f);
+      t3_vec3 at = {p.x-1.7f, p.y+1.6f, p.z-1.2f};
+      cw_particles_burst(FX_SNOW, at, (t3_vec3){.88f+.33f*gust,-.82f,.42f+.3f*gust});
+    }
+  }
   /* Drift down from one nearby cluster at a time. The same pool serves
    * all players and goes idle when the last spores have faded. */
   if (g_fx_level > 0 && ((g_world_paged >> RG_WOOD) & 1)) {

@@ -1322,6 +1322,28 @@ static float wood_trail(float x, float z) {
   return (1-smooth01(width-.65f,width+.92f,wear))*smooth01(402,406,x)*(1-smooth01(510,515,x));
 }
 
+/* Broken paving leads through the snow from the switchback to the
+ * shrine, up to the bell towers and back west along the cliff. */
+static float frost_road(float x, float z) {
+  if (x<372 || x>461 || z<91 || z>138) return 0;
+  static const float path[][2] = {
+    {376,118},{390,121},{407,128},{418,130},{424,120},
+    {433,115},{440,109},{446,107},{454,101},{440,98},{422,100},{399,101},{376,98}
+  };
+  float d2=36;
+  for (int k=1; k<CW_ARRAY_LEN(path); k++) {
+    float dx=x-path[k-1][0], dz=z-path[k-1][1];
+    float u=path[k][0]-path[k-1][0], v=path[k][1]-path[k-1][1];
+    float t=cw_clampf((dx*u+dz*v)/(u*u+v*v),0,1);
+    dx-=t*u, dz-=t*v;
+    d2=fminf(d2,dx*dx+dz*dz);
+  }
+  if (d2>=25) return 0;
+  float drift=fbm(x/5,z/4,8014,3);
+  float width=1.05f+1.36f*drift;
+  return 1-smooth01(width-.69f,width+1.1f,sqrtf(d2)+1.45f*(vnoise(x/2,z/2,8015)-.5f));
+}
+
 /* the terrain's samples as the land has them (cw_parallel_for rows: each reads the analytic land only, the same bits on
  * any thread), kept from the shaping to the painting */
 static struct { float *h, oy; int *pt, *rgn, *ov, *bl; } SHAPE;
@@ -1409,6 +1431,15 @@ static void paint_land(void) {
         float trail = wood_trail((float)x, (float)z);
         if (trail > .95f) base = over = 2, blend = 0;
         else if (trail > .05f) over = 2, blend = (int)(255*trail);
+      }
+      if (rgn[i]==RG_HEIGHTS && slope<.61f && pt[i]==1) {
+        float road=frost_road(x,z);
+        if (road>.03f) {
+          float drift=fbm(x/4.f,z/6.f,8020,3);
+          float wear=road*(.29f+.71f*smooth01(.235f,.70f,drift));
+          base=1, over=6, blend=(int)(wear*255);
+          if (wear>.94f) base=over=6, blend=0;
+        }
       }
       float verge = cutting_edge(x,z);
       if (verge < 8 && slope < .85f) {
@@ -2653,6 +2684,50 @@ static void frost_course(float x, float z, float y0, float y1, float r0, float r
     b->ni += 6;
   }
 }
+/* Each shard has its own broken edge. Sample a ring of shared points
+ * so the tilted top stays closed along the entire circumference. */
+static void frost_shaft(float x, float z, float base, float top, int seed) {
+  enum { N=24 };
+  float edge[N][3];
+  for (int i=0;i<N;i++) {
+    float a=i*CW_TAU/N;
+    float r=.75f+.08f*(i%3!=0)+.06f*(hash01(i,seed,5010)-.5f);
+    edge[i][0]=r*cw_sin(a);
+    edge[i][1]=top+.18f+.23f*cw_cos(a+seed)+.22f*(hash01(i/2,seed,5011)-.5f);
+    edge[i][1]=fmaxf(base+.05f,edge[i][1]);
+    edge[i][2]=r*cw_cos(a);
+  }
+  mbuf *b=&MB[RG_HEIGHTS][MT_FLAG];
+  mb_reserve(b,N*7,N*9);
+  for (int i=0;i<N;i++) {
+    const float *l=edge[i], *r=edge[(i+1)%N];
+    float dx=r[0]-l[0], dz=r[2]-l[2], len=sqrtf(dx*dx+dz*dz);
+    uint32_t start=b->nv;
+    float patina=.81f+.26f*hash01(i,seed,5013);
+    for (int j=0;j<7;j++) {
+      const float *e=(j==1||j==2||j==5)?r:l;
+      int v=b->nv++;
+      float *p=b->p+3*v, *n=b->n+3*v, *c=b->c+3*v;
+      float scale=j<2 ? 1.08f : j==6 ? 0 : 1;
+      p[0]=x+scale*e[0], p[1]=j<2 ? base : j==6 ? top+.22f : e[1], p[2]=z+scale*e[2];
+      if (j<4) {
+        n[0]=-dz/len, n[1]=0, n[2]=dx/len;
+        b->uv[2*v]=(i+(e==r))*2.f/N;
+        b->uv[2*v+1]=-p[1]/2.8f;
+      } else {
+        n[0]=0, n[1]=1, n[2]=0;
+        b->uv[2*v]=p[0]/3;
+        b->uv[2*v+1]=p[2]/3;
+      }
+      float shade=j<2 ? .54f : j>=4 ? 2.4f : patina;
+      c[0]=shade, c[1]=shade*1.03f, c[2]=shade*1.08f;
+    }
+    uint32_t q[]={start,start+1,start+2,start,start+2,start+3,start+4,start+5,start+6};
+    memcpy(b->ix+b->ni,q,sizeof q);
+    b->ni+=9;
+  }
+}
+
 static void frost_beacon(float x, float z, float scale) {
   const int R = RG_HEIGHTS;
   float base = ground_min(x,z,4*scale,4*scale,0)-1;
@@ -2700,7 +2775,7 @@ static void frost_beacon(float x, float z, float scale) {
   frost_course(x,z,y+3.7f*scale,top,.24f*scale,.24f*scale,MT_IRON,2);
   frost_course(x,z,y+2.3f*scale,y+3.97f*scale,1.14f*scale,.4f*scale,MT_IRON,4.6f);
   frost_course(x,z,y+1.7f*scale,y+2.3f*scale,1.55f*scale,1.14f*scale,MT_IRON,5);
-  lantern(R,x,y+1.36f*scale,z,1,.42f,.09f,65*scale);
+  lantern(R,x,y+1.36f*scale,z,1,.31f,.045f,94*scale);
 }
 /* The solid low barrier stays in the box catalogue. Open timber
  * trusses let the player see down into the gorge between posts. */
@@ -2743,6 +2818,7 @@ static void build_heights(void) {
   lamp_post(R,354,112,-1.3f);
   lamp_post(R,375,113,0);
   lamp_post(R,410,136,2.9f);
+  lamp_post(R,456.2f,101.45f,-2.45f);
   house(R, 450, 140, 7, 6, 2.4f, 2, false);
   house(R, 404, 92, 6, 5, 1.8f, 1, false);
   dress(R, 455, 146, 7);
@@ -2754,9 +2830,15 @@ static void build_heights(void) {
     float top = y+.9f+3.6f*hash01(k,0,910);
     frost_course(x,z,base,y+.42f,1.53f,1.29f,MT_STONE,.83f);
     frost_course(x,z,y+.42f,y+.6f,1.29f,1,MT_FLAG,.8f);
-    frost_course(x,z,y+.6f,top,.89f,.77f,MT_MARBLE,.58f);
-    frost_course(x,z,top,top+.21f,.93f,.96f,MT_FLAG,.87f);
-    frost_course(x,z,top+.21f,top+.27f,.96f,.001f,MT_MARBLE,1.7f);
+    /* A bronze collar and fluted shaft under a fractured crown. */
+    frost_course(x,z,y+.6f,y+.69f,1.02f,1.02f,MT_IRON,2.7f);
+    frost_course(x,z,y+.69f,y+.81f,1.02f,.84f,MT_STONE,.78f);
+    frost_shaft(x,z,y+.785f,top,k);
+    if (top>y+1.72f) {
+      frost_course(x,z,y+1.26f,y+1.32f,.84f,.92f,MT_STONE,.92f);
+      frost_course(x,z,y+1.32f,y+1.4f,.92f,.92f,MT_IRON,3.2f);
+      frost_course(x,z,y+1.4f,y+1.48f,.92f,.82f,MT_STONE,.92f);
+    }
     col_box(R,x,(base+top)/2,z,.96f,(top-base)/2+.12f,.96f,a);
   }
   chest(R, 455, 100, -CW_PI / 2, IT_HEART, 10);
@@ -3337,6 +3419,8 @@ static void stones_rows(int j0, int j1, int worker, void *ctx) {
       /* Leave the walk from the terrace ramp to the chest clear on
        * both stone layers, including the return along the lower lip. */
       if (dist2(cx,cz,202,105) < 11*11) v = 0;
+      /* Keep the narrow turn between the beacon and the cliff clear. */
+      if (dist2(cx,cz,375,97) < 5*5) v = 0;
       raw[j * (R + 1) + 1 + i] = v, kept += v != 0;
       canyon[j * (R + 1) + 1 + i] = rg == RG_CANYON ? v : 0, kept_canyon += rg == RG_CANYON && v;
     }
@@ -3877,7 +3961,7 @@ static const look LOOK[RG_COUNT] = {
   /* the keep: a crimson sunset, ember haze */
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .59f, .67f, .95f }, 1.16f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, 1.75f, { 1, .68f, .4f }, 3.45f, 1.24f },
   /* the heights: cold bright air, blue shadows on the snow */
-  { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .89f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.37f, { 1, .62f, .32f }, 4.12f, 1.09f },
+  { { .19f, .34f, .55f }, .0032f, { .44f, .64f, 1 }, .89f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.37f, { 1, .62f, .32f }, 4.12f, 1.09f },
   /* the Underway: cool light wells and warm braziers */
   { { .11f, .28f, .42f }, .016f, { .5f, .72f, 1 }, 1.12f, { .4f, .69f, 1 }, { .56f, .35f, .26f }, 1.4f, { 1, .85f, .68f }, 2.1f, 1.51f },
   /* the spire's downs: wind, a high clear sky */
@@ -4481,7 +4565,8 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
         }
         if (rg == RG_HEIGHTS) {
           float u = x-bed[0];
-          z = bed[1]+(z-bed[1])*.52f+.29f*u+.62f*cw_sin(u*1.26f+b);
+          z = bed[1]+(z-bed[1])*.81f+.29f*u+.62f*cw_sin(u*1.26f+b);
+          if (frost_road(x,z)>.22f || fbm(x/2,z/3,8019,2)<.34f) continue;
         }
         if (rg == RG_WOOD && wood_trail(x,z) > .35f) continue;
         int paint;
