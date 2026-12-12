@@ -594,6 +594,10 @@ static void stairs(int rg, int mt, float ax, float az, float ay, float bx, float
         float t = ((float)i + 1.5f) / (float)n, cx = ax + dx * t + ox, cz = az + dz * t + oz, top = ay + rise * (float)(i + 2) + 0.9f;
         float lo = ground_min(cx, cz, 0.3f, depth * 1.5f, yaw) - 0.5f;
         box_add(rg, MT_STONE, cx, (lo + top) / 2, cz, 0.3f, (top - lo) / 2, depth * 1.5f + 0.01f, yaw, true);
+        if (rg==RG_CANYON) {
+          mb_box(&MB[rg][MT_STONE_RED],cx,top+.078f,cz,.41f,.101f,depth*1.49f,yaw,3);
+          mb_box(&MB[rg][MT_FLAG],cx,top+.202f,cz,.34f,.049f,depth*1.45f,yaw,4);
+        }
       }
     }
 }
@@ -955,14 +959,15 @@ static void crown(int rg, float x, float y, float z, float hr, float hy, float c
   cw_shape3d_box(W_body[rg], &sd, (t3_vec3){ hr, hy, hr }, (cw_xform3){ .p = { x, y + cy, z }, .q = { 0, 0, 0, 1 } });
 }
 /* the props that also block (a tree trunk, a boulder, a pillar, a brazier): a box in the region's body */
-static void prop_solid(int rg, const char *file, float x, float z, float yaw, float scale, float r, float sink, float hr, float h) {
+static cw_node prop_solid(int rg, const char *file, float x, float z, float yaw, float scale, float r, float sink, float hr, float h) {
   cw_node n = prop(rg, file, x, z, yaw, scale, r, sink, true);
-  if (!n.id) return;
+  if (!n.id) return n;
   t3_vec3 p = cw_node3d_position(n);
   col_box(rg, x, p.y + h / 2, z, hr, h / 2, hr, yaw);
   if (!strcmp(file, "tree")) crown(rg, x, p.y, z, 2.0f * scale, 1.4f * scale, 4.8f * scale);
   if (!strcmp(file, "tree_gold")) crown(rg, x, p.y, z, 1.6f * scale, 1.2f * scale, 3.5f * scale);
   if (!strcmp(file, "mangrove")) crown(rg, x, p.y, z, 2.0f * scale, 1.2f * scale, 3.8f * scale);
+  return n;
 }
 
 /* ── the objects the rules touch ───────────────────────────────────── */
@@ -1487,7 +1492,149 @@ static void build_meadow(void) {
   foe(K_RAIDER, R, 2, 194, 240, 2.0f);
   foe(K_LANCER, R, 2, 182, 236, 2.8f);
 }
+/* The Thornwarden guards the sun key. Twelve bronze thorns mark the
+ * hours around a dark disc. The floor and the relief over the north
+ * wall use the same drawing, turned upright and scaled for the relief. */
+static void sun_dial(bool upright) {
+  enum { N = 96 };
+  static const float hue[][3] = {
+    { .60f,.68f,.68f }, { 1.55f,.84f,.27f }, { .83f,.51f,.35f },
+    { .68f,.44f,.37f }, { .43f,.49f,.45f }, { 1.06f,.81f,.51f }
+  };
+  static const int bands[] = { 0,1,3,1,2,1,0,4,1,3,5,3,0,1,2,0 };
+  mbuf *b = &MB[RG_CANYON][MT_FLAG];
+  float scale = upright ? .56f : 1;
+  for (int i=0; i<N; i++) {
+    for (int k=0; k<(int)CW_ARRAY_LEN(bands); k++) {
+      int first=b->nv, colour=bands[k];
+      if (k==10 && i%4) colour=4;
+      if (k==14 && i%2) colour=3;
+      if (upright) {
+        if (k==6 || k==3 || k==7) colour=1;
+        if (k==8 || k==0) colour=4;
+      }
+      float shade=.79f+.21f*hash01(i/2,k,941);
+      if (upright && (k==8 || k==0)) shade*=.47f;
+      mb_reserve(b,4,6);
+      for (int j=0; j<4; j++) {
+        int edge=i+j%2, ring=k+j/2;
+        float a=CW_TAU*edge/N, u=abs(edge%8-4)*.25f;
+        float tip=5.32f+4.55f*u*u, root=3.19f+1.42f*(1-u);
+        float radii[]={0,1.83f,1.98f,2.51f,2.62f,root,root+.10f,tip,tip+.135f,
+                       10.51f,10.68f,11.23f,11.39f,12.72f,12.89f,14.18f,14.29f};
+        float r=scale*radii[ring], x=r*cw_sin(a), y=r*cw_cos(a);
+        int v=b->nv++;
+        float lift = ring==16 ? -.062f : .032f;
+        if (upright) lift=ring==16 ? 0 : .35f+.09f*(ring==4 || ring==8);
+        b->p[3*v]=160+x;
+        b->p[3*v+1]=upright ? 41.6f+y : 27+lift;
+        b->p[3*v+2]=upright ? 50.7f+lift : 70+y;
+        b->n[3*v]=0, b->n[3*v+1]=!upright, b->n[3*v+2]=upright;
+        b->uv[2*v]=x/7+.1f*k, b->uv[2*v+1]=y/7+(i/8)*.15f;
+        float tint=shade;
+        if (k==6) tint*=(i%8<4 ? 1.16f : .88f)*(.84f+.21f*(j/2));
+        for (int m=0; m<3; m++) b->c[3*v+m]=hue[colour][m]*tint;
+      }
+      int skip=k ? 0 : 3;
+      uint32_t ix[]={first,first+1,first+2,first+2,first+1,first+3};
+      if (!upright) for (int t=0; t<6; t+=3) { uint32_t q=ix[t]; ix[t]=ix[t+1]; ix[t+1]=q; }
+      memcpy(b->ix+b->ni,ix+skip,(6-skip)*sizeof(*ix)), b->ni+=6-skip;
+    }
+  }
+}
+
+/* Recessed panels in the cut behind the old pillars. Each bay faces
+ * the centre. Positive depth comes forward from the stone towards play. */
+static void sun_block(float a, float x, float y, float z, float w, float h, float d, int finish) {
+  static const float colour[][3] = {
+    { .84f,.72f,.59f }, { .32f,.35f,.40f }, { 1.51f,.74f,.24f }, { 1.06f,.92f,.71f }
+  };
+  mbuf *b=&MB[RG_CANYON][finish ? MT_FLAG : MT_STONE_RED];
+  float s=cw_sin(a), c=cw_cos(a), r=20.45f-z;
+  int start=b->nv;
+  mb_box(b,160+s*r+c*x,y,70-c*r+s*x,w*.5f,h*.5f,d*.5f,-a,finish ? 6 : 4);
+  for (int v=start; v<b->nv; v++) {
+    float value=.68f+.32f*smooth01(26,34,b->p[3*v+1]);
+    for (int j=0; j<3; j++) b->c[3*v+j]*=colour[finish][j]*value;
+  }
+}
+
+static void thorn_court(void) {
+  sun_dial(false);
+  /* Leave a full opening for the stair and its two flanking slopes. */
+  for (int i=-8; i<=8; i++) {
+    /* The return from the high bridge approaches from the east, then
+     * cuts diagonally across this quadrant to the stair. */
+    if (i>=5) continue;
+    float a=CW_TAU*i/20, top=34.6f+2.62f*hash01(i,5,949);
+    if (abs(i)<2) top=39;
+    if (abs(i)>6) top-=2;
+    sun_block(a,0,(top+17)/2,0,6.61f,top-17,1.5f,0);
+    /* Stop a dodge and the camera at the plinth, outside the 19 m ring. */
+    col_box(RG_CANYON,160+20.45f*cw_sin(a),(top+17)/2,70-20.45f*cw_cos(a),
+            3.31f,(top-17)/2,1.28f,-a);
+    /* The stair passes the back of the last two bays. Return their
+     * plinths into the hillside and frame the upper landing. */
+    if (abs(i)>=7) {
+      float e=i<0?-1:1;
+      sun_block(a,0,20.6f,-.7f,6.83f,6.9f,.99f,0);
+      sun_block(a,0,19.8f,-.93f,7.02f,1.26f,2.08f,1);
+      sun_block(a,0,20.51f,-.94f,6.96f,.32f,2.01f,3);
+      sun_block(a,0,24.1f,-.89f,6.92f,.41f,1.12f,3);
+      sun_block(a,0,27.3f,-.84f,5.41f,5.83f,.38f,1);
+      for(int end=-1;end<=1;end+=2) {
+        sun_block(a,end*2.55f,24.8f,-.91f,.73f,14.3f,1.35f,0);
+        sun_block(a,end*2.55f,30.6f,-.86f,.96f,.58f,1.61f,3);
+      }
+      sun_block(a,e*.1f,27.3f,-1.12f,.46f,5.35f,.32f,2);
+      /* Cap the exposed end of each terrace. */
+      if (abs(i)==8) {
+        sun_block(a,3.14f*e,24.6f,0,1.26f,15.7f,2.7f,0);
+        sun_block(a,3.15f*e,24.26f,0,1.62f,.45f,3.02f,3);
+        sun_block(a,3.15f*e,30.78f,0,1.61f,.24f,2.98f,2);
+        sun_block(a,3.15f*e,32.26f,0,1.79f,.56f,3.12f,3);
+        sun_block(a,3.15f*e,32.76f,0,1.47f,.48f,2.92f,1);
+      }
+    }
+    sun_block(a,0,27.34f,.57f,6.34f,1.57f,1.23f,1);
+    sun_block(a,0,28.21f,.68f,6.27f,.25f,1.24f,3);
+    sun_block(a,0,top-.12f,.09f,6.54f,.43f,1.94f,3);
+    sun_block(a,0,top-.56f,.38f,6.43f,.22f,1.48f,1);
+    sun_block(a,0,(top+27.63f)/2,.76f,4.88f,top-29.14f,.21f,1);
+    for (int e=-1; e<=1; e+=2) {
+      float x=2.69f*e;
+      sun_block(a,x,(top+27)/2,.85f,.65f,top-26.8f,1,0);
+      sun_block(a,x,top-.69f,.92f,.86f,.47f,1.1f,3);
+      sun_block(a,x,28.6f,.94f,.87f,.55f,.98f,3);
+      sun_block(a,x,top-.99f,1,.78f,.15f,.97f,2);
+      sun_block(a,e*2.21f,(top+27.61f)/2,.9f,.083f,top-29.38f,.09f,2);
+    }
+    for (int k=-2; k<=2; k++) {
+      float h=(top-29.72f)*(1-.21f*abs(k));
+      sun_block(a,k*.71f,28.48f+h/2,.91f,k ? .21f : .42f,h,.23f,k ? 0 : 2);
+    }
+  }
+  /* North sanctuary. Bed the dial into a stepped wall with two tall
+   * tapering uprights either side, visible from the ravine below. */
+  sun_block(0,0,42,0,16.63f,16,2.22f,1);
+  sun_block(0,0,48.8f,-.22f,11,4.18f,2.4f,0);
+  sun_block(0,0,51.12f,-.19f,11.62f,.51f,2.69f,3);
+  sun_block(0,0,33.34f,.87f,17.61f,.56f,1.26f,3);
+  for (int e=-1; e<=1; e+=2) {
+    for (int k=0; k<3; k++) {
+      float x=e*(9.14f+1.91f*k), top=53.8f-4.56f*k;
+      sun_block(0,x,(top+25)/2,0,1.89f,top-25,3.2f,0);
+      sun_block(0,x,(top+28)/2,1.59f,.84f,top-31,.22f,1);
+      sun_block(0,x,(top+28)/2,1.76f,.17f,top-32,.18f,2);
+      sun_block(0,x,top-.68f,.12f,2.04f,.34f,3.41f,2);
+      sun_block(0,x,top,.06f,2.24f,.7f,3.73f,3);
+    }
+  }
+  sun_dial(true);
+}
+
 static void build_canyon(void) {
+  thorn_court();
   const int R = RG_CANYON;
   shrine(R, 150, 168, 0.3f);
   /* sandstone outcrops and columns of rock */
@@ -1496,8 +1643,14 @@ static void build_canyon(void) {
   static const float GOLD[][2] = { { 145, 145 }, { 176, 168 }, { 168, 118 }, { 136, 120 }, { 205, 98 } };
   for (int i = 0; i < 5; i++) flora_fixed(R, SP_ASPEN, GOLD[i][0], GOLD[i][1], 1.1f);
   /* stairs: up to the ring (with buttresses), up to the west ledge */
-  stairs(R, MT_STONE, 160, 103, 19.65f, 160, 86, 27.0f, 6.0f, true);
+  stairs(R, MT_FLAG, 160, 103, 19.65f, 160, 86, 27.0f, 6.0f, true);
   stairs(R, MT_STONE, 133, 142, 19.8f, 124, 121, 25.0f, 3.6f, false);
+  /* Pair of fire bowls at the foot of the ascent, flanking the first step. */
+  for (int side=-1; side<=1; side+=2) {
+    float x=160+side*3.37f;
+    cw_node bowl=prop_solid(R,"brazier",x,103.83f,0,1.26f,.49f,.04f,.46f,1.15f);
+    if (bowl.id) brazier_flame(R,x,cw_node3d_position(bowl).y+1.18f,103.83f);
+  }
   /* the ring: six pillars round the Thornwarden's floor */
   for (int k = 0; k < 6; k++) {
     float a = (float)k / 6 * CW_TAU + 0.26f, x = 160 + cw_cos(a) * 15, z = 70 + cw_sin(a) * 15;
@@ -3506,6 +3659,21 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.39f*high;
   t.sun_e *= 1-.33f*high;
   t.hemi *= 1-.19f*high;
+  /* Light bounced off the escarpment reaches under the dial. */
+  float ring = w[RG_CANYON]/sum*(1-smooth01(87,116,z));
+  /* The eastern cut faces the bright sky on the walk back from the bridge. */
+  float east = ring*smooth01(170,183,x);
+  t.amb_e *= 1+.78f*ring;
+  t.hemi *= 1+.71f*ring;
+  t.density += .0038f*ring-.0034f*east;
+  t.sun_e *= 1-.24f*ring;
+  /* Follow the shaded trail east. Keep the extra fill out of the
+   * rapid camera turn across the sunlit clearing to the west. */
+  float shade_end = lerpf(134,144,smooth01(171,178,x));
+  float pass = w[RG_CANYON]/sum*smooth01(98,110,z)*(1-smooth01(128,shade_end,z));
+  t.amb_e *= 1+.44f*pass;
+  t.hemi *= 1+.31f*pass;
+  t.expo *= 1+.14f*ring-.245f*east+.075f*w[RG_CANYON]/sum*(1-smooth01(114,130,z))+.126f*pass;
   /* Give the guide and the trees behind her some headroom in the morning light. */
   float grove = smooth01(249,275,z)*w[RG_MEADOW]/sum;
   t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.355f*grove;
@@ -3547,7 +3715,7 @@ void world_colour(float x, float y, float z, float dt) {
    * Follow the same feathered region weights as the light. */
   static float grade;
   float target = .67f+(.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
-                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade;
+                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
@@ -4334,7 +4502,7 @@ static bool place_cliffs_step(void) {
     {178, 100, 10, 21, -0.65f}, {188, 95, 11, 32, -0.3f},
     {122, 81, 13, 58, 0.6f}, {130, 72, 10, 46, 0.12f},
     {185, 65, 10, 35, -0.3f}, {194, 73, 14, 52, -0.55f},
-    {145, 46, 14, 64, 0.18f}, {165, 43, 10, 42, -0.3f}
+    {139, 40, 13, 54, 0.18f}, {173, 38, 10, 42, -0.3f}
   };
   for (int j = 0; j < (int)CW_ARRAY_LEN(fins); j++) {
     float x = fins[j][0], z = fins[j][1], w = fins[j][2], h = fins[j][3], yaw = fins[j][4];
