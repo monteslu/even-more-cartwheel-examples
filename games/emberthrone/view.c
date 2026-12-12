@@ -1829,11 +1829,16 @@ void view_fixed(void) {
       if (a->state != ST_MOVE && a->state != ST_IDLE_HOME) lx = lz = 0, sp = 0;
       bool facing = (i < MAXP && a->target >= 0) || (i >= MAXP && a->aggro && !a->token);
       if (!facing) lz = sp, lx = 0; /* running free it faces the way it goes */
-      /* the blend space's place eases toward the body's velocity (a tenth of a second or so): a start, a stop or a
-       * turn moves through the blend instead of jumping to the new clip */
-      /* a share of the way a tick, speeding up at most 4.8 m/s a second (a start runs through the walk), slowing at
-       * most 12 (a stop is quick, the feet barely slide) */
-      const float k = 0.2f, up = 0.08f, dn = 0.2f;
+      /* Player movement responds on the first tick. Pass through the
+       * walk over a few ticks instead of spending a second catching up.
+       * Ease away from the planted stand, then catch up on the first
+       * stride. Preserve lateral steps and action recoveries. */
+      static int slow_blend = -1;
+      if (slow_blend < 0) slow_blend = getenv("ADV_PROBE_SLOWBLEND") != NULL;
+      bool quick = i < MAXP && !slow_blend && !facing && a->state == ST_MOVE;
+      float k = quick ? .30f : .2f;
+      float up = quick ? .14f + .54f * cw_clampf((r->bs - .7f) / .85f, 0, 1) : .08f;
+      float dn = quick ? .58f : .2f;
       float tx = (lx - r->bx) * k, ty = (lz - r->by) * k, ts = (sp - r->bs) * k;
       bool faster = fabsf(lx) + fabsf(lz) > fabsf(r->bx) + fabsf(r->by);
       r->bx += cw_clampf(tx, faster ? -up : -dn, faster ? up : dn), r->by += cw_clampf(ty, faster ? -up : -dn, faster ? up : dn);
