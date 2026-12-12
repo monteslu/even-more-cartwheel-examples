@@ -102,13 +102,21 @@ static void guide_material(t3_object *o, void *u) {
     t3_material *mt = m->materials[i];
     if (!mt || !mt->name) continue;
     if (!strcmp(mt->name, "skin_teeth")) {
-      mt->color = (t3_color){ .55f, .45f, .365f };
+      mt->color = (t3_color){ .36f, .29f, .23f };
       mt->metalness = 0;
       mt->roughness = 1.6f;
       mt->specular_intensity = .1f;
     }
-    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .72f, .685f, .63f };
-    if (!strcmp(mt->name, "skin_skin")) mt->color = (t3_color){ .87f, .965f, .914f };
+    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .46f, .442f, .42f };
+    if (!strcmp(mt->name, "eye_eye")) mt->color = (t3_color){ .385f, .30f, .214f };
+    if (!strcmp(mt->name, "skin_skin")) {
+      mt->color = (t3_color){ .705f, .745f, .68f };
+      mt->normal_scale = (t3_vec2){ .44f, .44f };
+    }
+    if (!strcmp(mt->name, "robe_mantle")) {
+      mt->color = (t3_color){ .76f, .74f, .72f };
+      mt->normal_scale = (t3_vec2){ .5f, .5f };
+    }
   }
 }
 
@@ -550,8 +558,20 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
-  /* Leave room for the hem of the Guide's mantle during the push. */
-  if (T.cam_on && T.portrait == C_GUIDE && cw_story_active(T.st)) T.cam.look.y -= .062f;
+  /* The solo shot at the gate includes the hem of the mantle. In the
+   * orchard leave room for the Guide to look towards the Wanderer. */
+  if (T.cam_on && cw_story_active(T.st)) {
+    if (T.portrait == C_GUIDE) T.cam.look.y -= .062f;
+    const char *scene = cw_story_scene(T.st);
+    if (scene && !strcmp(scene, "intro") && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+      float x = T.cam.pos.x - T.cam.look.x, z = T.cam.pos.z - T.cam.look.z;
+      float c = cw_cos(-.20f), s = cw_sin(-.20f);
+      T.cam.pos.x = T.cam.look.x + x*c + z*s;
+      T.cam.pos.z = T.cam.look.z + z*c - x*s;
+      T.cam.look.x += .046f*z;
+      T.cam.look.z -= .046f*x;
+    }
+  }
   bool fill = false;
   /* Stay on the open shoulder during the push, clear of the king's
    * cloak and on the side of the Tidecaller's uncovered eye. */

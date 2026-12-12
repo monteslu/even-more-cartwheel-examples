@@ -101,6 +101,7 @@ function compactFace(g) {
 // to the other jaw stretches an incisor across the mouth. Weld UV seams
 // for connectivity only and give each tooth its median jaw displacement.
 function rigidTeeth(g, jaw) {
+  const front = [];
   const links = Array.from({ length: g.pos.length / 3 }, () => new Set());
   const roots = new Map();
   for (let i = 0; i < links.length; i++) {
@@ -130,11 +131,48 @@ function rigidTeeth(g, jaw) {
     if (Math.max(...heights) - Math.min(...heights) > .025) continue;
     const ids = [...part].sort((a,b) => pos[a*3+1] - pos[b*3+1]);
     const mid = ids[Math.floor(ids.length / 2)] * 3;
+    const x = ids.reduce((sum, v) => sum + g.pos[v*3], 0) / ids.length;
+    if (Math.abs(x) < .015 && pos[mid+1] < -.016) front.push(ids);
     for (const v of ids) {
       pos.copyWithin(3*v, mid, mid+3);
       nrm.fill(0, 3*v, 3*v+3);
     }
   }
+  return front;
+}
+
+// The Guide's upper arch stops at the premolars. Reflect the six lower
+// front teeth across the bite, just forward of the lower row. Keep the
+// head weights and UVs, with no jaw or lip deformation on the upper row.
+function guideUpperTeeth(g, front) {
+  if (front.length !== 6) throw Error('Unexpected Guide dental mesh');
+  const ids = front.flat(), count = g.pos.length / 3;
+  const upper = new Map(ids.map((v, i) => [v, count + i]));
+  const triangles = [];
+  for (let i = 0; i < g.idx.length; i += 3) {
+    const [a,b,c] = g.idx.subarray(i, i+3);
+    if (upper.has(a)) triangles.push(upper.get(a), upper.get(c), upper.get(b));
+  }
+  g.idx = Uint32Array.from([...g.idx, ...triangles]);
+  for (const [key, size] of Object.entries({ pos:3, nrm:3, uv:2, joints:4, weights:4 })) {
+    const src = g[key], dst = new src.constructor(src.length + ids.length * size);
+    dst.set(src);
+    for (const [v, u] of upper) dst.set(src.subarray(size*v, size*(v+1)), size*u);
+    g[key] = dst;
+  }
+  for (const [v,u] of upper) {
+    g.pos[v*3+1] -= .003;
+    g.pos[v*3+2] += .003;
+    g.pos[u*3+1] = 2*1.53825 - g.pos[u*3+1];
+    g.pos[u*3+2] += .010;
+    g.nrm[u*3+1] *= -1;
+  }
+  for (const t of g.targets) for (const key of ['pos','nrm']) {
+    const a = new Float32Array(g.pos.length);
+    a.set(t[key]);
+    t[key] = a;
+  }
+  return triangles.length / 3;
 }
 
 // A fan of overlapping locks. Carry the jaw's speech motion down each
@@ -263,6 +301,14 @@ function emit(name) {
   const d = load(name);
   d.name = name;
   if (name === 'guide') guideMantle(d);
+  // The transferred jaw opens 33 mm and pulls the lip 27 mm back.
+  // Shorten both opposing shapes together to keep the lips meeting.
+  if (name === 'guide') for (const group of d.groups) if (group.targets) {
+    for (const key of ['jawOpen', 'mouthClose']) {
+      const target = group.targets[d.targetNames.indexOf(key)];
+      for (const a of [target.pos, target.nrm]) for (let i = 0; i < a.length; i++) a[i] *= .82;
+    }
+  }
   if (name === 'raider') raiderShawl(d, TEX);
   if (name === 'wayfarer') wayfarerVest(d, TEX);
   if (name === 'guide' || name === 'emberking') {
@@ -292,7 +338,8 @@ function emit(name) {
     }
     compactFace(face);
     compactFace(dentalMesh);
-    rigidTeeth(dentalMesh, d.targetNames.indexOf('jawOpen'));
+    const front = rigidTeeth(dentalMesh, d.targetNames.indexOf('jawOpen'));
+    if (name === 'guide') d.tris += guideUpperTeeth(dentalMesh, front);
     compactFace(hair);
     if (name === 'emberking') kingBeard(d, hair, face);
   }
