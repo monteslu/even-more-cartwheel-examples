@@ -203,16 +203,9 @@ layer7_albedo = "textures/terrain/ash_ah.png"
 layer7_normal = "textures/terrain/ash_nr.png"
 layer7_uv_scale = 0.4
 
-; the grass: tufts of twelve tapering blades curved over, each tuft its own shade (tint_jitter), rooted in the colour
-; of the ground under it, lit the same from both sides, bending in the wind with gusts running over the meadow, their
-; edges smooth (alpha to coverage, hashed alpha under TAA); fourteen tufts a square metre out to 20 m, so the meadow reads
-; as a sward up to the trees rather than clumps on bare ground; each tuft crosses into the far LOD (six wide blades
-; curved the same way) and dissolves over its last 8 m at its own distance (DITHER: one LOD of a tuft at a time, no coincident
-; blades), never popping as a line; the tufts vary by a fifth (more speckles the field in motion:
-; tests/emberthrone-grass-walk.mjs). The short Turf below fills the ground between them near the eye. The tufts are the
-; game's (tools/make-grass.mjs: the engine tuft's proportions, each blade turning over through its upper half, a far level
-; of its own; they shimmer less in motion than the engine's straighter tuft); colour tints the engine's built-in tuft only
-; (the walk check's 0.59.0 control draws it)
+; The photographed tuft crosses three cards at each root. Match the depth pass's
+; alpha cutoff in colour too. A hashed discard after a blade has written depth
+; leaves black pinholes along the trail. TAA still filters the moving edges.
 [node name="Grass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/meadow_blades.glb"
 color = color(0.92, 0.95, 0.85, 1)
@@ -231,7 +224,7 @@ wind_frequency = 0.7
 wind_direction = vec2(0.8, 0.6)
 wind_gust = 0.45
 wind_gust_scale = 14
-smooth_alpha = true
+smooth_alpha = false
 two_sided_lighting = true
 tint_jitter = 0.3
 root_from_terrain = true
@@ -297,10 +290,8 @@ knob = SCATTER
 cast_shadow = true
 seed = 4
 
-; the short turf under the tufts (tools/make-grass.mjs: thirty-six fine curled blades a hand high over a 20 cm disc), dense
-; and only near the eye, where the ground between the tufts showed bare; it dissolves out by 8 m, where the tufts already
-; hide the ground at a glancing look. Last of the layers, so the stones and pebbles keep their places (world.c reads them
-; by index). The same wind, roots, bending and shadow as the tufts.
+; Two shorter cards fill the spaces close to the camera. Keep the same
+; coverage rule as the taller grass. Both come from tools/make-real-grass.mjs.
 [node name="Turf" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/meadow_turf.glb"
 density = 5
@@ -360,7 +351,7 @@ crest_foam = 0.025
 ; along the paths' edges (world/foliage_edge.png), bushes, ferns, flowers and clumps of grass in drifts out in the sward
 ; (world/foliage_field.png), the grasses and bushes on the canyon's sand too (layers 41: grass, sand, moss); world.c
 ; foliage_maps writes both once the world is built, nothing on a path, a stair, a
-; building, an object or the bot's way. Smoothed alpha edges (smooth_alpha) on these textured cards as on the grass. After the turf: the layers before keep their places (world.c reads them by index).
+; building, an object or the bot's way. After the turf: the layers before keep their places (world.c reads them by index).
 [node name="PathGrass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/verge_oats.glb"
 density = 14
@@ -544,6 +535,8 @@ seed = 12
 [node name="FieldGrass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/verge_oats.glb"
 density = 2.6
+; Switch to the lighter mesh at the same distance as PathGrass.
+lod_distance = 11
 density_map = "world/foliage_field.png"
 layers = 41
 min_slope = 30

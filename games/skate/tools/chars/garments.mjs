@@ -34,9 +34,14 @@ function paint(w, h, px) {
 
 // ── the back prints: coverage of each colour at (x, y) metres from the print's centre (x to the viewer's right seen from behind)
 const PRINTS = {
-  // a low sun cut by three bars, in a thin outer ring
-  sun: (x, y) => { const r = Math.hypot(x, y), e = 0.0025; const disc = smooth(0.112 + e, 0.112 - e, r) * (1 - [-0.012, -0.042, -0.072].reduce((q, b) => Math.max(q, smooth(0.009 + e, 0.009 - e, Math.abs(y - b)) * smooth(-0.002, 0.004, -y)), 0));
-    return [disc, smooth(0.006, 0.0035, Math.abs(r - 0.13))]; },
+  // Two ridges cut across a sunset print, with a break for the waterline.
+  sun: (x, y) => {
+    const disc = smooth(.147,.143,Math.hypot(x,y));
+    const peak = .072 - Math.abs(x+.021)*1.15;
+    const ridge = Math.max(peak,.043-Math.abs(x-.081)*.88,.024-Math.abs(x+.119)*.85);
+    const water = y<-.049 && Math.sin((y+.049)*203+x*9)>.1;
+    return [disc,disc*smooth(ridge+.002,ridge-.002,y),disc*(water || (y<peak && y>peak-.025 && x<-.021) ? 1 : 0)];
+  },
   // three nested arcs over a dot
   arcs: (x, y) => { const r = Math.hypot(x, y + 0.04), up = smooth(-0.002, 0.003, y + 0.04), band = (r0, r1) => smooth(r0 - 0.002, r0 + 0.002, r) * smooth(r1 + 0.002, r1 - 0.002, r) * up;
     return [band(0.105, 0.128) + smooth(0.026, 0.022, r), band(0.072, 0.094), band(0.04, 0.061)]; },
@@ -55,6 +60,7 @@ const PRINTS = {
  */
 export function shirtTex(spec, d) {
   const base = srgb(spec.colors.shirt), inks = spec.inks.map(srgb), seed = spec.name.length * 31 + 7, print = PRINTS[spec.print];
+  const panel = srgb(spec.panel), tape = srgb(0xf8e4b7);
   const shade = (o, k) => { o.c[0] *= k; o.c[1] *= k; o.c[2] *= k; };
   return paint(512, 512, (u, v, o) => {
     const grain = fbm(u, v, 24, 3, seed) - 0.5, fz = fbm(u, v, 64, 1, seed + 1) - 0.5;
@@ -84,6 +90,13 @@ export function shirtTex(spec, d) {
         const edge = Math.max(ridge(px - 0.163, 0.003) * smooth(slant - 0.004, slant + 0.01, y) * smooth(bot + 0.002, bot - 0.01, y), ridge(y - slant, 0.003) * smooth(0.168, 0.16, px));
         hgt += 0.15 * inside - 0.4 * edge; valley += 0.5 * edge;
       }
+      // Raglan inset over the shoulder seam. Piping follows the bias cut.
+      const shoulder = Math.min(Math.abs(x),Math.abs(du(u,.25)*d.C));
+      const welt = y - .034 - Math.max(0,shoulder-.084)*1.35;
+      mix(o.c,panel,smooth(.002,-.002,welt)*.92);
+      mix(o.c,tape,ridge(welt-.006,.0035));
+      hgt += .15*ridge(welt,.004);
+      if (fromHem<.017) mix(o.c,panel,.87);
       // the print on the back (plastisol: a little raised, smoother, cracked here and there)
       if (print) {
         const yc = spec.printY ?? 0.42, py = -(y - yc * d.H), cov = print(-x, py);
@@ -96,6 +109,10 @@ export function shirtTex(spec, d) {
       }
     } else if (v >= 0.62 && v < 0.9) { // ── the sleeves
       const vs = (v - 0.62) / 0.28, y = vs * d.SH, ins = Math.abs(du(u, 0.5)), cuffW = d.long ? 0.05 : 0.02, fromEnd = d.SH - y;
+      mix(o.c,panel,.92);
+      const trim = d.long ? .12 : .048;
+      if (fromEnd < trim) mix(o.c,base,.94);
+      mix(o.c,tape,ridge(fromEnd-trim,.006)+ridge(fromEnd-trim-.019,.003));
       if (d.long) { // bunched at the inside of the elbow, stacked over the cuff
         const el = d.elbow * d.SH, ringy = ringFolds(u, y, 0.028, seed + 11);
         const atElbow = gauss(y - el, 0.05) * (0.45 + 0.55 * gauss(ins, 0.22)), stack = smooth(0.18, 0.06, fromEnd - cuffW) * smooth(0, 0.01, fromEnd - cuffW);

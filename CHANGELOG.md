@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.81.0
+
+- **Ember Throne**: The Wanderer relaxes her guard and follows the Guide with her eyes during the opening conversation. A new close-up shows her reaction before the player chooses a reply. The woodland keeps its rocky skyline with lighter distant meshes.
+- **Skate**: All four riders have new faces, proportions, clothing and stances. Their shoulders roll through turns and landings, and fingers curl on grabs.
+
 ## 0.80.0
 
 - **Ember Throne** has a new cast, regional lighting, denser planting and rebuilt landmarks from the village gate to the royal court. Characters turn their heads, plant their feet and follow slopes more naturally. Distant characters skip unnecessary animation work.

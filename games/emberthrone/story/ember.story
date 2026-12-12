@@ -31,7 +31,9 @@ scene intro save
   say guide calm "You came. Good. I was afraid the cold had taken the road."
   shot two guide wanderer
   say guide "Three wardens hold the land. Two of them hold keys: the Sun Key in the Amber Canyon, the Moon Key in the Tidemarsh."
+  shot push wanderer guide dur=5 dist=1.9
   say guide anger:0.5 "Behind the Ember Keep a king hoards the fire that should warm us all. The keys open his gate."
+  shot two guide wanderer
   choice "Answer the guide" timeout=14 default=1
     option "I will bring you the keys."
       say wanderer "I will bring you the keys."

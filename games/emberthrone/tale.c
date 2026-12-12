@@ -52,6 +52,7 @@ static struct {
   int cast[C_N];               /* the script's index of each */
   npc npc[MAXNPC];
   int nnpc, guide;             /* the guide's npc index */
+  t3_vec3 guide_eye;           /* the director tracks the animated head */
   bool guide_set; float guide_x, guide_z;
   cw_face *face_actor[MAXA];   /* faces on the rigs (made when a rig's model appears) */
   t3_object *face_inst[MAXA];
@@ -102,13 +103,21 @@ static void guide_material(t3_object *o, void *u) {
     t3_material *mt = m->materials[i];
     if (!mt || !mt->name) continue;
     if (!strcmp(mt->name, "skin_teeth")) {
-      mt->color = (t3_color){ .55f, .45f, .365f };
+      mt->color = (t3_color){ .36f, .29f, .23f };
       mt->metalness = 0;
       mt->roughness = 1.6f;
       mt->specular_intensity = .1f;
     }
-    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .72f, .685f, .63f };
-    if (!strcmp(mt->name, "skin_skin")) mt->color = (t3_color){ .87f, .965f, .914f };
+    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .46f, .442f, .42f };
+    if (!strcmp(mt->name, "eye_eye")) mt->color = (t3_color){ .385f, .30f, .214f };
+    if (!strcmp(mt->name, "skin_skin")) {
+      mt->color = (t3_color){ .705f, .745f, .68f };
+      mt->normal_scale = (t3_vec2){ .44f, .44f };
+    }
+    if (!strcmp(mt->name, "robe_mantle")) {
+      mt->color = (t3_color){ .76f, .74f, .72f };
+      mt->normal_scale = (t3_vec2){ .5f, .5f };
+    }
   }
 }
 
@@ -212,6 +221,8 @@ static void on_shot(const cw_story_shot *s, void *u) {
   (void)u;
   if (!T.dir) return;
   T.portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 ? s->subj[0] : -1;
+  if (s->type == CW_SHOT_PUSH && s->nsubj == 2 && s->subj[0] == C_WANDERER && s->subj[1] == C_GUIDE)
+    T.portrait = C_WANDERER;
   if (s->type == CW_SHOT_RELEASE) { back_to_play(); return; }
   /* In close quarters the low reverse angle on the wanderer can be
    * inside the king's cape. Cut to the wanderer's face from eye height. */
@@ -315,6 +326,7 @@ void tale_build(cw_node root) {
   npcs_build(root);
   T.court_fill = cw_node_new("OmniLight3D", "CourtBounce");
   cw_node_add_child(root, T.court_fill);
+  cw_node_set(T.court_fill, "fog_energy", cw_val_float(0));
   cw_node_set(T.court_fill, "color", cw_val_color(.51f, .73f, 1, 1));
   cw_node_set(T.court_fill, "range", cw_val_float(3.6f));
   cw_node_set(T.court_fill, "energy", cw_val_float(3.6f));
@@ -341,6 +353,16 @@ void tale_save(void) {
   if (!T.st || S.ladder >= 0) return;
   size_t n = cw_story_save(T.st, S.sv.story, sizeof S.sv.story);
   if (n > sizeof S.sv.story) cw_error("tale: the story's save needs %zu bytes (save_data.story holds %zu)", n, sizeof S.sv.story);
+}
+
+bool tale_intro_guide(t3_vec3 *eye) {
+  if (!T.st || !cw_story_active(T.st) || T.guide < 0 || T.guide >= T.nnpc) return false;
+  const char *scene = cw_story_scene(T.st);
+  if (!scene || strcmp(scene, "intro")) return false;
+  const npc *n = &T.npc[T.guide];
+  if (!n->shown) return false;
+  *eye = T.guide_eye;
+  return true;
 }
 
 bool tale_king_portrait(void) { return T.court_portrait && T.portrait == C_KING; }
@@ -431,6 +453,7 @@ static void subjects(void) {
       s = (cw_dir_subject){ .eye = { head.x + cw_sin(n->yaw) * 0.08f, head.y, head.z + cw_cos(n->yaw) * 0.08f }, .chest = { n->x, n->y + 1.3f, n->z },
                             .feet = { n->x, n->y, n->z }, .face = { cw_sin(n->yaw), 0, cw_cos(n->yaw) }, .radius = 0.25f, .head_radius = 0.14f, .visible = n->shown };
     } else { cw_director_set_subject(T.dir, c, NULL); continue; }
+    if (c == C_GUIDE) T.guide_eye = s.eye;
     cw_director_set_subject(T.dir, c, &s);
   }
   /* a second player and the nearest foes are in the way, never framed */
@@ -549,8 +572,22 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
-  /* Leave room for the hem of the Guide's mantle during the push. */
-  if (T.cam_on && T.portrait == C_GUIDE && cw_story_active(T.st)) T.cam.look.y -= .062f;
+  /* The solo shot at the gate includes the hem of the mantle. In the
+   * orchard leave room for the Guide to look towards the Wanderer. */
+  if (T.cam_on && cw_story_active(T.st)) {
+    if (T.portrait == C_GUIDE) T.cam.look.y -= .062f;
+    const char *scene = cw_story_scene(T.st);
+    if (scene && !strcmp(scene, "intro") && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+      float x = T.cam.pos.x - T.cam.look.x, z = T.cam.pos.z - T.cam.look.z;
+      float angle = T.portrait == C_WANDERER ? .37f : -.20f;
+      float c = cw_cos(angle), s = cw_sin(angle);
+      T.cam.pos.x = T.cam.look.x + x*c + z*s;
+      T.cam.pos.z = T.cam.look.z + z*c - x*s;
+      float lead = T.portrait == C_WANDERER ? -.074f : .046f;
+      T.cam.look.x += lead*z;
+      T.cam.look.z -= lead*x;
+    }
+  }
   bool fill = false;
   /* Stay on the open shoulder during the push, clear of the king's
    * cloak and on the side of the Tidecaller's uncovered eye. */

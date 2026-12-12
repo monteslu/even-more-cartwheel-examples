@@ -129,8 +129,13 @@ patches; plywood with seams, screw rows and scuffs; painted steel with chipped f
 with windows. Decals on top: wax along every ledge and coping (dark and glossy), our own tags and stickers on the
 walls, skid marks on the ground, each kept only where all four corners lie on its surface.
 
-The skaters are skinned glbs made by tools/chars/make-skaters.mjs (the brawler example's character generator, copied
-and given four skaters' outfits). src/pose.c poses them every frame from the board's state, no clips: per state it
+Run `node games/skate/tools/chars/make-textures.mjs` from the repository root to prepare the shared fabrics.
+Then run `node games/skate/tools/chars/make-skaters.mjs` to regenerate the four skinned GLBs. The skaters
+share a 40-joint skeleton. Each clavicle carries the arm socket and shares the weight of the sleeve with
+the upper arm. The fingers curl around the deck on a grab. Facial morphs handle blinks, exertion and impact.
+
+Each rider has a distinct stance. Kai leads with a low shoulder, Nova opens her arms wider, Dex bends
+deeper and Marlo stands taller. These offsets affect presentation only. Each frame, src/pose.c
 asks for where each foot stands on the deck and how it turns, how far the knees bend, where the hips sit and how far
 the pelvis, chest and head turn toward the nose, and eases the body toward it; the hips' height is solved from the
 knee bend wanted, and the legs (and a grab's hand) with two-bone IK onto the deck as it is drawn. The targets follow

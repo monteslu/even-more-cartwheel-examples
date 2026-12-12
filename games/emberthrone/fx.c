@@ -120,6 +120,7 @@ void fx_init(cw_node root) {
     snprintf(nm, sizeof nm, "Impact%d", i);
     IMP[i].node = cw_node_new("OmniLight3D", nm);
     cw_node_add_child(w, IMP[i].node);
+    cw_node_set(IMP[i].node, "fog_energy", cw_val_float(0));
     cw_node_set(IMP[i].node, "color", cw_val_color(1, 0.62f, 0.32f, 1));
     cw_node_set(IMP[i].node, "energy", cw_val_float(0));
     cw_node_set(IMP[i].node, "range", cw_val_float(3.2f));

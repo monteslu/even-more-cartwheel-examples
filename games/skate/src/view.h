@@ -89,6 +89,9 @@ typedef struct rider_pose {
 } rider_pose;
 #define RIG_MAXB 96
 typedef struct rig {
+  t3_object *model; /* borrowed from the rider for facial morphs */
+  int style; /* SKIN_FILES order */
+  int clavicle[2], knuckle[2], tip[2], thumb[2];
   bool bound;
   cw_pose pose;
   int hips, spine, chest, neck, head, ua_l, la_l, h_l, ua_r, la_r, h_r, ul_l, ll_l, f_l, ul_r, ll_r, f_r;
