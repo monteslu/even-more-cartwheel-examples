@@ -1350,6 +1350,50 @@ static void moon_arc(float x, float y, float z, float radius, float half_arc, in
   }
 }
 
+/* Cut the court into concentric courses. Two staggered rows of petals
+ * open toward the arcade. The bronze seams follow the petal outlines. */
+static void lotus_court(void) {
+  mbuf *b = &MB[RG_MARSH][MT_FLAG];
+  enum { SECTORS = 96 };
+  static const float palette[][3] = {
+    { .15f,.31f,.37f }, { 1.68f,.97f,.34f }, { .38f,.73f,.68f },
+    { .94f,1.18f,1.14f }, { .25f,.26f,.42f }, { .42f,.51f,.6f }
+  };
+  static const int stone[] = { 1,0,1,2,1,3,1,4,1,0,1,5,0,1,4 };
+  /* Top faces share their positions at every course. The outer lip
+   * returns into the cobbles, well clear of the pillars' bases. */
+  for (int i = 0; i < SECTORS; i++) {
+    float phase = CW_TAU*i/SECTORS;
+    for (int k = 0; k < (int)CW_ARRAY_LEN(stone); k++) {
+      int colour = stone[k];
+      if (k == 11 && i%4 == 0) colour = 1;
+      float value = .8f+.2f*hash01(i/3,k,398);
+      int first = b->nv;
+      mb_reserve(b,4,6);
+      for (int j = 0; j < 4; j++) {
+        int side = j%2, radial = k+j/2;
+        float a = phase+side*CW_TAU/SECTORS, c = cw_cos(a), s = cw_sin(a);
+        float u = (float)((i+side)%12)/6-1, v = 1-fabsf(u);
+        float inner = 3.15f+2.65f*(1-u*u);
+        float outer = 6.1f+3.12f*(1-v*v);
+        float r[] = { 0,.69f,1.22f,1.42f,inner,inner+.115f,outer,outer+.13f,
+                      9.6f,9.79f,10.16f,10.24f,11.12f,11.46f,11.62f,11.69f };
+        float dx = r[radial]*c, dz = r[radial]*s;
+        int p = b->nv++;
+        b->p[p*3] = 276+dx, b->p[p*3+1] = radial == (int)CW_ARRAY_LEN(stone) ? 10.95f : 11.027f, b->p[p*3+2] = 276+dz;
+        b->n[p*3] = 0, b->n[p*3+1] = 1, b->n[p*3+2] = 0;
+        b->uv[2*p] = dx/6+k*.15f, b->uv[2*p+1] = dz/6+(i/6)*.27f;
+        float tint = value;
+        if (k == 3 || k == 5) tint *= (.55f+.43f*(j/2))*(i%12 < 6 ? 1 : .76f);
+        for (int n = 0; n < 3; n++) b->c[3*p+n] = palette[colour][n]*tint;
+      }
+      uint32_t ix[] = {first,first+1,first+2,first+2,first+1,first+3};
+      int begin = k ? 0 : 3; /* a fan at the centre */
+      memcpy(b->ix+b->ni,ix+begin,(6-begin)*sizeof(*ix)), b->ni+=6-begin;
+    }
+  }
+}
+
 static void tide_temple(void) {
   const int R = RG_MARSH;
   mbuf *b = &MB[R][MT_MARBLE], *base = &MB[R][MT_FLAG];
@@ -1386,14 +1430,14 @@ static void tide_temple(void) {
     }
   }
   /* Broad slabs follow the road grade up from the pool. */
-  for (int step = 0; step < 11; step++) {
-    float z = 248.5f+step, x = 272+(z-246)*2/13;
+  for (int step = 0; step < 14; step++) {
+    float z = 248.5f+step, x = 272+fminf(z-246,13)*2/13;
     for (int k = -2; k <= 2; k++) {
       int first = b->nv;
       mb_box(b, x+1.21f*k, 0, z, .597f, .22f, .494f, .15265f, 3);
       for (int j = first; j < b->nv; j++) {
         float *p = b->p+3*j;
-        p[1] += world_height(p[0],p[2])-.19f;
+        p[1] += world_height(p[0],p[2])-(step==10 || step==11 ? .136f : .178f);
         float shade = (abs(k)==2 ? .65f : .36f)+.14f*hash01(k,step,753);
         b->c[3*j] = shade*.78f, b->c[3*j+1] = shade, b->c[3*j+2] = shade;
       }
@@ -1440,6 +1484,7 @@ static void build_marsh(void) {
   }
   water_lilies();
   tide_temple();
+  lotus_court();
   for (int k = 0; k < 10; k++) {
     float x = 262 + (float)(k % 5) * 7, z = k < 5 ? 263 : 289;
     prop_solid(R, "pillar", x, z, 0, 1.15f, 0.6f, 0.05f, 0.5f, 5.2f);
