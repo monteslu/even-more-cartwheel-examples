@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.80.0
 
 - **Ember Throne** has a new cast, regional lighting, denser planting and rebuilt landmarks from the village gate to the royal court. Characters turn their heads, plant their feet and follow slopes more naturally. Distant characters skip unnecessary animation work.
 - **Skate** adds a pier and palms to Sunnyside, morning light to Timber Yard, a sandstone canyon to Big Sky and a dusk skyline to Rooftops. The opening lesson now keeps controls clear of the board.
