@@ -72,6 +72,11 @@ typedef struct rig {
   float root_yaw;
   t3_vec3 drawn_at;  /* where the root stands now (placed by anim_advance): what the recorders measure against */
   float drawn_yaw;
+  int pivot_ticks;
+  bool pivot_left;
+  float pivot_yaw;
+  t3_vec3 pivot_at;
+  float pivot_dx, pivot_dz;
   float gv[5];       /* ground speed of walk, run, back, strafe left, strafe right (m/s, from the clips' planted feet) */
 } rig;
 static rig RIG[MAXA];
@@ -1395,6 +1400,59 @@ static void cmd_trail(int argc, const char **argv, cw_reply *rp) {
   cw_reply_printf(rp, "{\"ticks\":%d,\"mean_m\":%.3f,\"max_m\":%.3f,\"solve_mean_m\":%.3f,\"solve_max_m\":%.3f}", TRL.n, TRL.n ? TRL.sum / TRL.n : 0, TRL.max, TRL.n ? TRL.msum / TRL.n : 0, TRL.mmax);
 }
 
+/* A free reversal can put the body in reverse before the leading
+ * foot lands. Shorten that step and pivot over it for a few ticks.
+ * Work on the animated pose before terrain placement and spring bones. */
+static void pivot_step(rig *r) {
+  int tick = 13 - r->pivot_ticks;
+  if (r->pivot_ticks > 0) r->pivot_ticks--;
+  if (!r->bound) {
+    if (!cw_pose_bind(&r->pose, cw_node3d_object(r->model))) { r->pivot_ticks = 0; return; }
+    r->bound = true;
+  }
+  cw_pose *p = &r->pose;
+  cw_pose_capture(p);
+  int left = cw_pose_find(p,"FootL"), right = cw_pose_find(p,"FootR");
+  if (left < 0 || right < 0) { r->pivot_ticks = 0; return; }
+  if (tick == 1) {
+    t3_vec3 l = cw_pose_model_position(p,left), right_pos = cw_pose_model_position(p,right);
+    r->pivot_left = l.z > right_pos.z;
+    t3_vec3 foot = r->pivot_left ? l : right_pos;
+    /* Only redirect a descending step. Once the ankle is down, a
+     * new landing point would pull the planted leg out of stance. */
+    if (foot.z < .36f || foot.y < .14f || foot.y > .27f) { r->pivot_ticks = 0; return; }
+    /* Aim just outside the original track. The inside foot needs
+     * less lateral reach as the hip turns past the support foot. */
+    bool outside = (wrapf(r->drawn_yaw-r->pivot_yaw) < 0) == r->pivot_left;
+    float side = (r->pivot_left ? 1 : -1) * (outside ? .12f : .045f);
+    float c = cw_cos(r->pivot_yaw), s = cw_sin(r->pivot_yaw);
+    r->pivot_at.x += c*side;
+    r->pivot_at.z -= s*side;
+  }
+  int hip = cw_pose_find(p,r->pivot_left ? "UpperLegL" : "UpperLegR");
+  int knee = cw_pose_find(p,r->pivot_left ? "LowerLegL" : "LowerLegR");
+  int foot = r->pivot_left ? left : right;
+  if (hip < 0 || knee < 0) return;
+  t3_vec3 a = cw_pose_model_position(p,foot);
+  float c = cw_cos(r->drawn_yaw), s = cw_sin(r->drawn_yaw);
+  float dx = r->pivot_at.x-r->drawn_at.x, dz = r->pivot_at.z-r->drawn_at.z;
+  float x = c*dx-s*dz, z = s*dx+c*dz;
+  x = r->pivot_left ? cw_clampf(x,.085f,.32f) : cw_clampf(x,-.32f,-.085f);
+  float k = cw_clampf(tick/5.f,0,1)*cw_clampf((13-tick)/6.f,0,1);
+  k *= .65f+.35f*k;
+  /* An interrupted turn must also unwind without a one-frame snap. */
+  float tx = (x-a.x)*k, tz = (cw_clampf(z,-.48f,.48f)-a.z)*k;
+  r->pivot_dx += cw_clampf(tx-r->pivot_dx,-.11f,.11f);
+  r->pivot_dz += cw_clampf(tz-r->pivot_dz,-.11f,.11f);
+  if (!r->pivot_ticks && k == 0 && r->pivot_dx == 0 && r->pivot_dz == 0) return;
+  t3_vec3 target = { a.x+r->pivot_dx, a.y, a.z+r->pivot_dz };
+  cw_ik2_opts opts = CW_IK2_OPTS_DEFAULT;
+  opts.use_end_rotation = true;
+  opts.end_rotation = cw_pose_model_rotation(p,foot);
+  cw_ik_two_bone(p,hip,knee,foot,target,&opts);
+  cw_pose_flush(p);
+}
+
 /* the clips advance and the figures are placed at the end of the app's fixed_update (view_fixed's last step); the engine's
  * scene runner then solves the skeleton modifiers again on what they wrote (cw_skeleton_modifiers_refresh, cartwheel/ik.h
  * PIPELINE), so the look, the feet and the rest adjust this tick's pose and that is what is drawn */
@@ -1406,7 +1464,10 @@ static void anim_advance(void) {
     r->root_due = false;
     if (!r->adv_due) continue;
     r->adv_due = false;
-    if (r->made && r->tree.id && cw_node_valid(r->tree)) cw_animtree_advance(r->tree, r->adv_dt);
+    if (r->made && r->tree.id && cw_node_valid(r->tree)) {
+      cw_animtree_advance(r->tree, r->adv_dt);
+      if (r->pivot_ticks || r->pivot_dx || r->pivot_dz) pivot_step(r);
+    }
   }
 }
 
@@ -1902,6 +1963,18 @@ void view_fixed(void) {
       /* the leans: into a turn by its sideways pull (speed x turn rate), forward into a start and back into a stop */
       float yr = wrapf(a->yaw - r->last_yaw) * TPS, acc = (a->speed - r->last_speed) * TPS;
       bool moving = a->state == ST_MOVE && !newst;
+      /* Only a running player reversing freely on the ground. Project
+       * the landing a little under two ticks into the new direction. */
+      if (!moving || !a->mv.on_floor || facing || r->fresh || sp < 4) r->pivot_ticks = 0;
+      else if (i < MAXP && !r->pivot_ticks && sp > 4 && r->last_speed > 4 &&
+               vx*cw_sin(r->last_yaw)+vz*cw_cos(r->last_yaw) < -.85f*sp &&
+               !getenv("ADV_PROBE_NOPIVOT")) {
+        r->pivot_ticks = 12;
+        r->pivot_yaw = r->last_yaw;
+        r->pivot_at = a->mv.position;
+        r->pivot_at.x += 1.7f*vx/TPS;
+        r->pivot_at.z += 1.7f*vz/TPS;
+      }
       float ws = moving ? cw_clampf(yr * a->speed / 8.0f, -1, 1) : 0, wf = moving ? cw_clampf(acc / 16.0f, -1, 1) : 0;
       r->lean_s += (ws - r->lean_s) * 0.12f, r->lean_f += (wf - r->lean_f) * 0.1f;
       float ls = i == 0 && LEAN_FORCE[0] < 98 ? LEAN_FORCE[0] : r->lean_s, lf = i == 0 && LEAN_FORCE[1] < 98 ? LEAN_FORCE[1] : r->lean_f;

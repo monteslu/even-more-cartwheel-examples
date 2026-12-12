@@ -1,4 +1,4 @@
-// node tests/emberthrone-stride.mjs [gl|webgpu] [--reverse]
+// node tests/emberthrone-stride.mjs [gl|webgpu] [--reverse|--pivot|--pivot-right|--pivot-late]
 // Use the playable cart. The second run on the level road starts from
 // rest with a different idle phase than the first, then brakes in place.
 import assert from 'node:assert/strict'
@@ -8,10 +8,13 @@ import { openCart, call } from './lib/romdev.mjs'
 
 const gpu = process.argv[2] ?? 'gl'
 assert.ok(['gl', 'webgpu'].includes(gpu))
-const reverse = process.argv.includes('--reverse')
-const disable = reverse ? ' ADV_PROBE_NOLEAD=1' : ' ADV_PROBE_SLOWBLEND=1'
+const late = process.argv.includes('--pivot-late')
+const pivot = late || process.argv.includes('--pivot') || process.argv.includes('--pivot-right')
+const lead = late ? 52 : process.argv.includes('--pivot-right') ? 22 : 50
+const reverse = pivot || process.argv.includes('--reverse')
+const disable = pivot ? ' ADV_PROBE_NOPIVOT=1' : reverse ? ' ADV_PROBE_NOLEAD=1' : ' ADV_PROBE_SLOWBLEND=1'
 const finish = reverse
-  ? [[50, { axes: { ly: -1 } }], [58, { axes: { ly: 1 } }], [42]]
+  ? [[lead, { axes: { ly: -1 } }], [58, { axes: { ly: 1 } }], [92-lead]]
   : [[90, { axes: { ly: -1 } }], [60]]
 const steps = [[20], [2, { start: true }], [18], [2, { start: true }], [1],
   [56, { east: true }], [41], [120, { axes: { ly: -1 } }], [90],
@@ -36,6 +39,11 @@ async function capture(control) {
     const trace = []
     for (let i = 0; i < rows; i += 30) trace.push(...await h.command('motion get ' + i + ' 30'))
     assert.equal(trace.length, rows)
+    if (pivot) {
+      const i = 250 + lead
+      assert.ok(trace[i][10] > trace[i-1][10] && trace[i-1][10] < trace[i-2][10])
+      return { bones, trace }
+    }
     if (reverse) {
       assert.ok(trace[300][10] > trace[299][10] && trace[299][10] < trace[298][10])
       assert.ok(trace.slice(300, 304).every(r => r[4] < 0 && !r[11] && !r[12] && !r[13]))
@@ -54,7 +62,7 @@ async function capture(control) {
 
 // Use the drawn root and yaw to project each ankle onto the level
 // ground. Count low ankles as a proxy for contact, including toe-off.
-function drift({ bones, trace }, begin, end) {
+function drift({ bones, trace }, begin, end, minimum = 8, height = .13) {
   let sum = 0, count = 0, peak = 0
   for (const foot of ['FootL', 'FootR']) {
     const index = bones.indexOf(foot)
@@ -66,7 +74,7 @@ function drift({ bones, trace }, begin, end) {
     }
     for (let i = begin; i < end; i++) {
       const a = trace[i-1], b = trace[i]
-      if (Math.max(a[j+1], b[j+1]) > .13) continue
+      if (Math.max(a[j+1], b[j+1]) > height) continue
       const [x, z] = point(a), [u, v] = point(b)
       const distance = Math.hypot(u - x, v - z)
       sum += distance
@@ -74,7 +82,7 @@ function drift({ bones, trace }, begin, end) {
       count++
     }
   }
-  assert.ok(count >= 8, 'too few near-ground samples')
+  assert.ok(count >= minimum, 'too few near-ground samples')
   return { count, mean: sum / count, peak, sum }
 }
 
@@ -103,7 +111,24 @@ function leads({ bones, trace }) {
 }
 
 const revised = await capture(false), old = await capture(true)
-if (reverse) {
+if (late) {
+  // Two ticks later the foot already touches the road. Leave it alone.
+  assert.ok(revised.trace[302][21 + 7*revised.bones.indexOf('FootL') + 1] < .13)
+  assert.deepEqual(revised.trace, old.trace)
+} else if (pivot) {
+  // The controller reverses instantly and the body takes 17 ticks to turn.
+  // Keep all the low samples and check the airborne approach too.
+  const begin = 250 + lead, end = begin + 17
+  const before = drift(old, begin, end, 6), after = drift(revised, begin, end, 6)
+  console.log(gpu, lead, { before, after })
+  assert.equal(after.count, before.count)
+  assert.ok(after.peak < before.peak * .9 && after.sum < before.sum * .95)
+  assert.ok(drift(revised, begin, end, 34, Infinity).peak <= drift(old, begin, end, 34, Infinity).peak)
+  for (const [i, row] of revised.trace.entries()) {
+    assert.deepEqual(row.slice(0,17), old.trace[i].slice(0,17), 'changed controller or target at ' + i)
+    if (i < begin || i >= end) assert.deepEqual(row, old.trace[i], 'pivot outside turn at ' + i)
+  }
+} else if (reverse) {
   assert.ok(leads(revised), 'expected the head to lead the turn smoothly')
   assert.ok(!leads(old), 'head lead control should fail')
   for (const name of ['FootL', 'FootR']) {
