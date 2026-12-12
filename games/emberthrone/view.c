@@ -59,7 +59,7 @@ typedef struct rig {
   int shadow;        /* casting the sun's shadow now (-1 unknown) */
   bool fresh;        /* made this tick: placed at once where its actor stands */
   int act;           /* the action playing over the locomotion (ACT index), -1 none */
-  float free_run;
+  float free_run, look_lead;
   cw_blend_id gait;  /* restart the player's legs independently of actions */
   float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, carry, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
   t3_vec3 cape_at;   /* where the cape's top edge hangs (model frame, the figure at rest) */
@@ -1135,7 +1135,7 @@ static void tree_make(rig *r, int kind) {
   }
   cw_animtree_set_root(t, base);
   cw_animtree_set_param(t, "rate", 1);
-  r->free_run = 0;
+  r->free_run = r->look_lead = 0;
   r->act = -1, r->armed = -1;
 }
 static void act_play(rig *r, const char *c, float rate) {
@@ -1930,6 +1930,14 @@ void view_fixed(void) {
         }
         threat = tg >= 0;
       }
+      /* Look 80 ms into a free turn, capped just under 49 degrees.
+       * A visible threat or a lock always takes priority. */
+      static int no_lead = -1;
+      if (no_lead < 0) no_lead = getenv("ADV_PROBE_NOLEAD") != NULL;
+      bool turning = !no_lead && tg < 0 && quick && moving && sp > 2;
+      /* Filter brief corrections in facing before aiming the head. */
+      float lead = turning ? cw_clampf(yr * .08f, -.85f, .85f) : 0;
+      r->look_lead += (lead - r->look_lead) * .25f;
       float want = 0;
       if (tg >= 0 && tg < MAXA && S.a[tg].used && S.a[tg].state != ST_DEAD) {
         want = a->state == ST_MOVE || a->state == ST_IDLE_HOME ? 1 : a->state == ST_ATTACK ? 0.5f : a->state == ST_HURT || a->state == ST_DRINK ? 0.7f : 0;
@@ -1940,6 +1948,16 @@ void view_fixed(void) {
         float g = 0.25f;
         r->look_at = (t3_vec3){ r->look_at.x + (hp.x - r->look_at.x) * g, r->look_at.y + (hp.y - r->look_at.y) * g, r->look_at.z + (hp.z - r->look_at.z) * g };
         for (int k = 0; k < 3; k++) cw_node_set(r->look[k], "target_position", cw_val_vec3(r->look_at.x, r->look_at.y, r->look_at.z));
+      } else if (turning && fabsf(r->look_lead) > .02f) {
+        float yaw = a->yaw + r->look_lead;
+        t3_vec3 at = { a->mv.position.x + cw_sin(yaw) * 5,
+                       a->mv.position.y + 1.6f, a->mv.position.z + cw_cos(yaw) * 5 };
+        float g = r->look_w < .02f ? 1 : .65f;
+        r->look_at.x += (at.x - r->look_at.x) * g;
+        r->look_at.y += (at.y - r->look_at.y) * g;
+        r->look_at.z += (at.z - r->look_at.z) * g;
+        for (int k = 0; k < 3; k++) cw_node_set(r->look[k], "target_position", cw_val_vec3(r->look_at.x, r->look_at.y, r->look_at.z));
+        want = .85f;
       }
       if (i == 0 && LOOK_FORCE < 998) { /* (the test of the look: a point 5 m off, that far round) */
         float yw = a->yaw + LOOK_FORCE * CW_PI / 180;

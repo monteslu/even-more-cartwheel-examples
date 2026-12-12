@@ -1,4 +1,4 @@
-// node tests/emberthrone-stride.mjs [gl|webgpu]
+// node tests/emberthrone-stride.mjs [gl|webgpu] [--reverse]
 // Use the playable cart. The second run on the level road starts from
 // rest with a different idle phase than the first, then brakes in place.
 import assert from 'node:assert/strict'
@@ -8,18 +8,23 @@ import { openCart, call } from './lib/romdev.mjs'
 
 const gpu = process.argv[2] ?? 'gl'
 assert.ok(['gl', 'webgpu'].includes(gpu))
+const reverse = process.argv.includes('--reverse')
+const disable = reverse ? ' ADV_PROBE_NOLEAD=1' : ' ADV_PROBE_SLOWBLEND=1'
+const finish = reverse
+  ? [[50, { axes: { ly: -1 } }], [58, { axes: { ly: 1 } }], [42]]
+  : [[90, { axes: { ly: -1 } }], [60]]
 const steps = [[20], [2, { start: true }], [18], [2, { start: true }], [1],
   [56, { east: true }], [41], [120, { axes: { ly: -1 } }], [90],
-  [90, { axes: { ly: -1 } }], [60]].map(([frames, port = {}]) => ({ frames, input: { ports: [port] } }))
+  ...finish].map(([frames, port = {}]) => ({ frames, input: { ports: [port] } }))
 
 async function capture(control) {
   const dir = resolve('out/emberthrone-stride', gpu)
   mkdirSync(dir, { recursive: true })
-  const path = resolve(dir, 'stride.cwfd')
+  const path = resolve(dir, reverse ? 'reverse.cwfd' : 'stride.cwfd')
   const h = await openCart('emberthrone', {
     gpu, seed: 1, tag: 'stride',
     load: { preferredSize: { width: 1920, height: 1080 },
-      firstCommand: 'env ADV_QUALITY=3 ADV_NO_HUD=1' + (control ? ' ADV_PROBE_SLOWBLEND=1' : '') }
+      firstCommand: 'env ADV_QUALITY=3 ADV_NO_HUD=1' + (control ? disable : '') }
   })
   try {
     assert.equal(h.gpu, gpu)
@@ -31,6 +36,12 @@ async function capture(control) {
     const trace = []
     for (let i = 0; i < rows; i += 30) trace.push(...await h.command('motion get ' + i + ' 30'))
     assert.equal(trace.length, rows)
+    if (reverse) {
+      assert.ok(trace[300][10] > trace[299][10] && trace[299][10] < trace[298][10])
+      assert.ok(trace.slice(300, 304).every(r => r[4] < 0 && !r[11] && !r[12] && !r[13]))
+      assert.ok(trace[304][12], 'expected a threat after the turn starts')
+      return { bones, trace }
+    }
     assert.ok(trace.slice(250, 340).every(r => r[6] === 5.4))
     assert.ok(trace.slice(340, 370).every(r => r[6] === 0))
     assert.ok(trace.slice(249, 370).every(r => Math.abs(r[9] - trace[249][9]) < .005))
@@ -76,8 +87,34 @@ function assess(run) {
     stride.mean < .01 && brake.mean < .015 && brake.peak < .065
 }
 
+// During the first four ticks of the reversal, the body turns right
+// before a threat comes into view. Measure the head relative to the root.
+function leads({ bones, trace }) {
+  const head = bones.indexOf('Head')
+  assert.ok(head >= 0)
+  const j = 17 + 7 * head
+  const yaw = trace.slice(299, 304).map(r => {
+    const [x, y, z, w] = r.slice(j, j+4)
+    return Math.atan2(2*(w*y + x*z), 1 - 2*(x*x + y*y)) * 180 / Math.PI
+  })
+  console.log(gpu, 'head yaw', yaw.map(Math.round))
+  return yaw[4] < -15 && yaw[4] > -35 &&
+    yaw.slice(1).every((angle, i) => angle < yaw[i] && yaw[i] - angle < 13)
+}
+
 const revised = await capture(false), old = await capture(true)
-assert.ok(assess(revised), 'excessive low ankle motion')
-assert.ok(!assess(old), 'the original slow blend should fail')
+if (reverse) {
+  assert.ok(leads(revised), 'expected the head to lead the turn smoothly')
+  assert.ok(!leads(old), 'head lead control should fail')
+  for (const name of ['FootL', 'FootR']) {
+    const j = 17 + 7 * revised.bones.indexOf(name)
+    assert.ok(j >= 17)
+    for (const [i, r] of revised.trace.entries())
+      assert.deepEqual(r.slice(j, j+7), old.trace[i].slice(j, j+7), name + ' at row ' + i)
+  }
+} else {
+  assert.ok(assess(revised), 'excessive low ankle motion')
+  assert.ok(!assess(old), 'the original slow blend should fail')
+}
 for (let i = 0; i < revised.trace.length; i++)
   assert.deepEqual(revised.trace[i].slice(6, 11), old.trace[i].slice(6, 11), 'changed movement at row ' + i)
