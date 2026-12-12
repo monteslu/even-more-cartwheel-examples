@@ -10,3 +10,6 @@ retarget.map.chest = Spine2
 retarget.map.upper_chest = Chest
 # the clips this figure plays (view.c ACTS and the locomotion)
 retarget.clips = idle idle_w walk_w run_w walk_back strafe_l strafe_r rest lying roll backstep hit hit_hard knockdown getup slash1 slash2 slash3 heavy swing slam kneel rise drink pickup push
+# its images as KTX2 (Basis Universal UASTC: about a byte a texel, compressed on the GPU as BC7 or ASTC)
+texture.format = ktx2
+texture.mode = uastc

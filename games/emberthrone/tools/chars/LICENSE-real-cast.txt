@@ -1,0 +1,25 @@
+The realistic cast's sources (tools/chars/fetch-real.sh fetches and checks them; tools/chars/build-real-cast.sh builds
+the figures in assets/models from them).
+
+MakeHuman assets: CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+  The MakeHuman community's asset packs (https://static.makehumancommunity.org/assets/assetpacks.html), each asset
+  listed there and in the pack's own index (packs/<pack>.json: "license": "CC0") as CC0:
+    makehuman_system_assets_cc0.zip  the base mesh's skins (young/middleage/old caucasian), eyes, eyebrows, eyelashes,
+                                     teeth, hair (ponytail01, short02, short04, long01); MakeHuman's own assets,
+                                     released as CC0 in September 2020 (their files say so)
+    skins02_cc0.zip                  toigo_light_skin_female_freckles (CC0)
+    suits02_cc0.zip                  rehmanpolanski_viking_tunic, _pants, _boots; donitz_monk_robe (CC0)
+    faceunits01.zip                  the 52 ARKit face units as MakeHuman targets (Mika Suominen, CC0)
+  sha256 of each download: in fetch-real.sh. The base mesh, its macro targets and the game-engine skeleton with its
+  weights come with MPFB's own data (MakeHuman's, CC0 as above).
+  Material variants whose files still carry an older AGPL header (some hair colours, some community skins) are not
+  used: the hair is coloured here from the base texture.
+
+ambientCG PBR materials: CC0 1.0 Universal, https://ambientcg.com (https://docs.ambientcg.com/license/)
+  Fabric019, Fabric030, Fabric031 (wool and linen), Leather014, Leather026, Leather037, Chainmail004, Metal038 (steel),
+  Metal047B (copper, the bronze), Metal048C (gold), Metal053C and Metal055A (iron); the 2K PNG sets, sha256 in
+  fetch-real.sh.
+
+MPFB 2.0.18 (the MakeHuman plugin for Blender, GPL-3.0-or-later, https://extensions.blender.org/add-ons/mpfb/) and
+Blender (GPL) are tools run at build time; nothing of either ships, only the meshes and textures made with them.
+CC0 asks for nothing; the credit is given anyway.

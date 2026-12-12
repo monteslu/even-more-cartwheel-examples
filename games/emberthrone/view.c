@@ -111,8 +111,9 @@ static const cw_ragdoll_part PARTS[] = {
 
 /* the scale each model was generated at (tools/chars/make-characters.mjs SPECS scale): ragdoll radii follow it */
 static const float GEN_SCALE[K_KINDS] = { 1.02f, 1.06f, 1.0f, 1.3f, 1.08f, 1.75f, 1.5f, 1.95f };
-/* the ankle above the sole at that scale's 1 (tools/chars/out/cc0/<name>.json, FootL): the feet sit on the ground */
-static const float ANKLE[K_KINDS] = { 0.068f, 0.086f, 0.085f, 0.086f, 0.088f, 0.086f, 0.068f, 0.086f };
+/* the ankle above the sole at that scale's 1 (tools/chars/out/real/<name>.json, ankle: the boots' soles on the ground):
+ * the feet sit on the ground */
+static const float ANKLE[K_KINDS] = { 0.081f, 0.082f, 0.081f, 0.082f, 0.083f, 0.082f, 0.082f, 0.082f };
 
 static void shadows(t3_object *o) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) o->cast_shadow = !(o->name && !strncmp(o->name, "Hair", 4)), o->receive_shadow = true;
