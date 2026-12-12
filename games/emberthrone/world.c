@@ -1941,6 +1941,19 @@ static void build_keep(void) {
   wall(R, MT_STONE_RED, 82, 192, 82, 202, 3.4f, 1.0f);
   dress(R, 50, 216, 8), dress(R, 78, 216, 9);
   /* the long ramp's walls, with a side door back down to the courtyard (opened from above) */
+  /* Keep the lens on the road side of the arcade. A sweep above the
+   * low coping otherwise slips between piers and hides the hero's feet.
+   * Leave the postern open for the return trip. */
+  for (int i = 0; i < 3; i++) {
+    float start = i == 2 ? 164 : 127, end = i == 1 ? 161 : 189;
+    float z = (start+end)*.5f, x = 58+(z-125)*5/67+(i ? 5.35f : -5.35f);
+    float s, c;
+    cw_sincos(.07449f*.5f, &s, &c);
+    cw_shape3d_def sd = cw_shape3d_default_def();
+    sd.layer = 3;
+    cw_shape3d_box(W_body[R], &sd, (t3_vec3){ .5f, 8, (end-start)*.5014f },
+                   (cw_xform3){ .p = {x,29,z}, .q = {0,s,0,c} });
+  }
   royal_arcade(-1);
   royal_arcade(1);
   barrier(OB_DOOR, R, MT_WOOD, 66.15f, 162.5f, CW_PI / 2 + 0.0745f, 3.2f, 3.0f, 0.35f, 0, 8, -1);
@@ -2931,7 +2944,16 @@ static void wb_merge(int r) {
       t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, b->uv, b->nv, 2));
       t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, b->c, b->nv, 3));
       t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, b->ix, b->ni, 1));
-      t3_mesh *mesh = t3_mesh_new(g, world_material_vc(m));
+      /* Keep the fine masonry relief quieter than the doorways and actors. */
+      t3_material *mat = world_material_vc(m);
+      if (r == RG_KEEP && (m == MT_STONE_RED || m == MT_FLAG)) {
+        mat = t3_material_clone(mat);
+        float relief = m == MT_STONE_RED ? .36f : .52f;
+        mat->normal_scale = (t3_vec2){relief, relief};
+        mat->ao_map_intensity = .63f;
+      }
+      t3_mesh *mesh = t3_mesh_new(g, mat);
+      if (mat != MAT_VC[m]) t3_release(mat);
       mesh->base.cast_shadow = true, mesh->base.receive_shadow = true;
       char nm[24];
       snprintf(nm, sizeof nm, "Build%d_%d", r, m);
@@ -3381,7 +3403,7 @@ void world_colour(float x, float y, float z, float dt) {
    * Follow the same feathered region weights as the light. */
   static float grade;
   float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
-                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum;
+                       (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }

@@ -261,6 +261,13 @@ static void camera_step(const input *in) {
   bool stick = fabsf(cx) > 0.15f || fabsf(cy) > 0.15f;
   S.cam_idle = stick ? 0 : S.cam_idle + 1;
   const actor *t = p->target >= 0 ? &S.a[p->target] : NULL;
+  /* Along the narrow arcade, gain height as the lock swings across
+   * the road. The camera has less room to pull back here. */
+  float road = 0;
+  if (np == 1 && S.region == RG_KEEP && c.z > 121 && c.z < 196) {
+    float lateral = fabsf(c.x - 58 - (c.z-125)*5/67);
+    road = cw_clampf((7-lateral)*.5f,0,1) * cw_clampf(fminf(c.z-121,196-c.z)/8,0,1);
+  }
   bool reframe = false;
   if (t && alive(t)) {
     /* locked: behind the player, looking past them at the target */
@@ -268,6 +275,7 @@ static void camera_step(const input *in) {
     /* Ease past alternating light wells and the sunlit canyon fins. */
     int region = world_region_at(c.x, c.z);
     float rate = region == RG_UNDER ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
+    rate = lerpf(rate, 2.65f, road);
     /* A reverse lock on the Tidecaller can put the lens between
      * the two actors looking at the floor. Cut to the fitted pair
      * on acquisition, then ease small corrections during combat. */
@@ -315,7 +323,9 @@ static void camera_step(const input *in) {
     S.cam_lock += ((lk ? 1.0f : 0.0f) - S.cam_lock) * 0.1f;
     if (reframe) S.cam_lock = 1;
     if (S.cam_lock < 0.002f) S.cam_lock = 0;
-    const float SIDE = 0.5f;
+    /* When the duel spans the ramp, use its length to frame both bodies. */
+    float transverse = cw_sin(S.cam_yaw + .5f - .07449f);
+    const float SIDE = .5f + .94f*road*transverse*transverse;
     if (!lk) S.cam_lock_of = -1; /* (taken again later: fitted afresh) */
     if (lk) {
       float hs = KIND[t->kind].scale;
@@ -370,7 +380,9 @@ static void camera_step(const input *in) {
     }
   }
   /* the view direction and the wanted position */
-  float sp = cw_sin(S.cam_pitch), cp = cw_cos(S.cam_pitch), sy = cw_sin(S.cam_yaw + side_off), cyw = cw_cos(S.cam_yaw + side_off);
+  float across = cw_sin(S.cam_yaw + side_off - .07449f);
+  float pitch = S.cam_pitch - .17f*road*S.cam_lock*across*across;
+  float sp = cw_sin(pitch), cp = cw_cos(pitch), sy = cw_sin(S.cam_yaw + side_off), cyw = cw_cos(S.cam_yaw + side_off);
   t3_vec3 dir = { sy * cp, -sp, cyw * cp }; /* from the target back toward the camera */
   t3_vec3 tgt = { tx, ty, tz };
   float want = S.cam_dist_want;
@@ -418,6 +430,12 @@ static void camera_step(const input *in) {
     }
   }
   S.cam_pos = cp3, S.cam_target = look;
+  if (road > 0 && S.cam_lock > 0) {
+    float close = road*S.cam_lock*cw_clampf(1-S.cam_dist/want,0,1);
+    S.cam_target.x = lerpf(look.x,hx,.36f*close);
+    S.cam_target.y = lerpf(look.y,hy-CAM_LOOK_H+.95f,close);
+    S.cam_target.z = lerpf(look.z,hz,.36f*close);
+  }
   { /* the check: nothing solid between the player's head and the lens (counted, never expected) */
     cw_ray_hit3d rh;
     t3_vec3 d3 = { cp3.x - tgt.x, cp3.y - tgt.y, cp3.z - tgt.z };
