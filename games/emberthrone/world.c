@@ -2709,6 +2709,46 @@ static void meadow_gate(void) {
   }
 }
 
+/* A blind arcade on the inside of the lower court. Align the spring
+ * stones with the existing piers and leave the wall collision intact. */
+static void court_bays(float x, float z, float yaw, float length) {
+  mbuf *b = &MB[RG_KEEP][MT_FLAG];
+  float s = cw_sin(yaw), c = cw_cos(yaw);
+  int bays = (int)(length/4.6f);
+  float stride = length/bays;
+  int start = b->nv;
+  for (int i = 0; i < bays; i++) {
+    float u = (i+.5f)*stride-length*.5f;
+    float span = stride*.5f-.34f;
+    for (int side = -1; side <= 1; side += 2) {
+      float d = u+side*span;
+      mb_box(b,d,.86f,.64f,.175f,1.04f,.145f,0,3);
+      mb_box(b,d,.28f,.65f,.25f,.23f,.19f,0,3);
+      mb_box(b,d,1.83f,.66f,.27f,.12f,.21f,0,3);
+    }
+    int ring = b->nv;
+    arch_rings(b,0,0,0,2.5f,1,.13f);
+    float sx = span/2.95f, sy = .45f;
+    for (int v = ring; v < b->nv; v++) {
+      float *p = b->p+3*v, *n = b->n+3*v;
+      p[0] = u+p[0]*sx;
+      p[1] = 1.92f+p[1]*sy;
+      p[2] += .648f;
+      n[0] /= sx;
+      n[1] /= sy;
+      float inv = 1/sqrtf(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+      for (int k = 0; k < 3; k++) n[k] *= inv;
+    }
+    mb_box(b,u,3.19f,.71f,.19f,.34f,.17f,0,2);
+  }
+  for (int v = start; v < b->nv; v++) {
+    float *p = b->p+3*v, *n = b->n+3*v;
+    float u = p[0], w = p[2], nx = n[0], nz = n[2];
+    p[0] = x+c*u+s*w, p[1] += 22, p[2] = z-s*u+c*w;
+    n[0] = nx*c+nz*s, n[2] = nz*c-nx*s;
+  }
+}
+
 static void build_keep(void) {
   meadow_gate();
   const int R = RG_KEEP;
@@ -2743,6 +2783,11 @@ static void build_keep(void) {
   wall(R, MT_STONE_RED, 46, 192, 58, 192, 3.4f, 1.0f);
   wall(R, MT_STONE_RED, 68, 192, 82, 192, 3.4f, 1.0f);
   wall(R, MT_STONE_RED, 82, 192, 82, 202, 3.4f, 1.0f);
+  court_bays(64,220,CW_PI,36);
+  court_bays(46,206,CW_PI/2,28);
+  court_bays(82,197,-CW_PI/2,10);
+  court_bays(52,192,0,12);
+  court_bays(75,192,0,14);
   dress(R, 50, 216, 8), dress(R, 78, 216, 9);
   /* the long ramp's walls, with a side door back down to the courtyard (opened from above) */
   /* Keep the lens on the road side of the arcade. A sweep above the
