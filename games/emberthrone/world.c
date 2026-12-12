@@ -1898,7 +1898,7 @@ static void lantern(int rg, float x, float y, float z, float r, float g, float b
   cw_node_add_child(W_region_node[rg], l);
   cw_node_set(l, "color", cw_val_color(r, g, b, 1));
   cw_node_set(l, "energy", cw_val_float(e));
-  cw_node_set(l, "range", cw_val_float(9));
+  cw_node_set(l, "range", cw_val_float(rg == RG_WOOD ? 16 : 9));
   cw_node3d_set_position(l, (t3_vec3){ x, y, z });
   if (nlamps < 64) LAMPS[nlamps++] = l;
 }
@@ -2092,7 +2092,7 @@ static void build_wood(void) {
       if (land_slope(px,pz) < .62f)
         flora_fixed(R,SP_GLOWCAP,px,pz,.13f+.055f*k+.13f*hash01(i,k,881));
     }
-    lantern(R,x,world_height(x,z)+s*2.48f,z,1,.49f,.17f,17*s);
+    lantern(R,x,world_height(x,z)+s*2.48f,z,1,.57f,.25f,32*s);
   }
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
   foe_r(K_RAIDER, R, 24, 482, 346, 2.0f, R_SHIELD);
@@ -2803,8 +2803,8 @@ static const look LOOK[RG_COUNT] = {
   { { 0.14f, 0.24f, 0.31f }, 0.011f, { 0.52f, 0.68f, 1 }, 0.38f, { 0.45f, 0.68f, 1 }, { 0.4f, 0.28f, 0.16f }, 0.6f, { 0.7f, 0.85f, 1 }, 1.4f, 0.9f },
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
-  /* the glowcap wood: deep green under the canopy, teal glow */
-  { { .08f, .20f, .29f }, .0064f, { .59f, .79f, 1 }, .72f, { .54f, .72f, 1 }, { .29f, .22f, .31f }, .94f, { 1, .71f, .43f }, 2.9f, 1.04f },
+  /* The wood: a blue skylight under the canopy against the amber gills. */
+  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 2.9f, 1.57f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -2983,6 +2983,9 @@ static void place_trees(void) {
         if (zr != rg || !((g->paints >> paint) & 1) || blend > 40) continue;
         float h0 = world_height(x, z), dx = world_height(x + 1.5f, z) - world_height(x - 1.5f, z), dz = world_height(x, z + 1.5f) - world_height(x, z - 1.5f);
         if (sqrtf(dx * dx + dz * dz) / 3 > 0.45f) continue;
+        /* Keep the shrine approach and the duel on the return under open sky. */
+        if (rg == RG_WOOD && dist2(x, z, 433, 316) < 7 * 7) continue;
+        if (rg == RG_WOOD && dist2(x, z, 482, 346) < 11 * 11) continue;
         if (rg == RG_MARSH && h0 < 7.05f) continue; /* not out in the deep water */
         if (!clear_of_things(x, z)) continue;
         int sp = hash01(cx, cz, 730 + (uint32_t)rg) < g->b_share ? g->b : g->a;
@@ -3159,6 +3162,8 @@ static void build_flora(void) {
 }
 /* Clumps at the feet of the field walls, spreading into the lanes.
  * One instance buffer per species, following the same ground as the trees. */
+typedef struct planting { const char *file; int count; float size; } planting;
+static void plant_beds(int rg, const float beds[][4], int nb, const planting *plants, int np);
 static void hollow_gardens(void) {
   static const float beds[][4] = {
     {154,272,3,6}, {166,268,3.5f,7}, {154,261,3,6}, {166,257,3,4},
@@ -3166,17 +3171,36 @@ static void hollow_gardens(void) {
     {167,226,4,8}, {150,217,6,4}, {169,216,5,4}, {145,261,4,4},
     {173,258,3,6}, {179,239,5,4}, {142,244,6,3}
   };
-  static const struct { const char *file; int count; float size; } plants[] = {
+  static const planting plants[] = {
     {"meadow_blades", 290, 1.38f}, {"fern", 7, 1.42f}, {"bush", 4, 1.44f},
     {"bush_flowers", 3, 1.24f}, {"flowers_b", 9, 1.7f}
   };
-  for (int p = 0; p < (int)CW_ARRAY_LEN(plants); p++) {
+  plant_beds(RG_MEADOW, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
+}
+static void wood_gardens(void) {
+  /* Ferns fill the damp hollows under the caps. Leave a winding strip
+   * of low moss between beds so feet and dropped items stay visible. */
+  static const float beds[][4] = {
+    {411,300,6,3}, {422,318,8,4}, {429,323,6,5}, {430,310,5,4},
+    {439,313,6,4}, {443,328,5,3}, {449,318,4,3}, {456,335,8,4},
+    {462,326,4,3}, {469,341,6,4}, {472,327,6,4}, {479,353,7,5},
+    {481,336,5,4}, {489,356,6,4}, {496,342,6,5}, {501,348,6,3},
+    {503,364,5,3}, {512,356,5,4}
+  };
+  static const planting plants[] = {
+    {"meadow_blades", 114, 1.05f}, {"fern", 15, 1.82f}, {"flowers_b", 8, 1.48f}
+  };
+  plant_beds(RG_WOOD, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
+}
+static void plant_beds(int rg, const float beds[][4], int nb, const planting *plants, int np) {
+  for (int p = 0; p < np; p++) {
     t3_object *o = prop_obj(plants[p].file);
     t3_mesh *src = o ? first_mesh(o) : NULL;
     if (!src) { if (o) t3_release(o); continue; }
-    static t3_mat4 instances[CW_ARRAY_LEN(beds) * 290];
+    static t3_mat4 instances[4350]; /* largest batch, the meadow grasses */
+    if (nb * plants[p].count > (int)CW_ARRAY_LEN(instances)) { t3_release(o); continue; }
     int count = 0;
-    for (int b = 0; b < (int)CW_ARRAY_LEN(beds); b++) {
+    for (int b = 0; b < nb; b++) {
       const float *bed = beds[b];
       for (int j = 0; j < plants[p].count; j++) {
         int key = 1700 + p * 7;
@@ -3185,7 +3209,7 @@ static void hollow_gardens(void) {
         float x = bed[0] + r * bed[2] * cw_cos(a), z = bed[1] + r * bed[3] * cw_sin(a);
         int paint;
         land(x, z, &paint, NULL);
-        if (paint == 2 || fabsf(x - 160) < 2 || land_slope(x, z) > 0.64f) continue;
+        if (paint == 2 || (rg == RG_MEADOW && fabsf(x - 160) < 2) || land_slope(x, z) > 0.64f) continue;
         float y = world_height(x,z);
         if (world_ground(x, z, y + 2) > y + 0.1f) continue;
         float s = plants[p].size * (0.72f + 0.6f * hash01(b, j, key + 2));
@@ -3198,10 +3222,10 @@ static void hollow_gardens(void) {
     if (count) {
       t3_instanced_mesh *im = t3_instanced_mesh_new(src->geometry, src->materials[0], count);
       for (int i = 0; i < count; i++) t3_instanced_mesh_set_matrix_at(im, i, &instances[i]);
-      im->mesh.base.cast_shadow = p == 2 || p == 3;
+      im->mesh.base.cast_shadow = rg == RG_MEADOW && (p == 2 || p == 3);
       im->mesh.base.receive_shadow = true;
       cw_node node = cw_node_new("MeshInstance3D", plants[p].file);
-      cw_node_add_child(W_region_node[RG_MEADOW], node);
+      cw_node_add_child(W_region_node[rg], node);
       cw_mesh3d_set_procedural(node, &im->mesh);
       cw_terrain_follow(W_terrain, &im->mesh.base);
       t3_release(im);
@@ -3211,6 +3235,7 @@ static void hollow_gardens(void) {
 }
 static void attach_flora(void) {
   hollow_gardens();
+  wood_gardens();
   for (int f = 0; f < nfb; f++) cw_node_add_child(W_region_node[FB[f].rg], FB[f].node);
 }
 /* the trees' level of detail from the camera, every frame (render only): full crowns near, the middle and far crowns farther,
