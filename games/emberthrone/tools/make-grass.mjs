@@ -291,5 +291,5 @@ write('beech_litter', litter, 1);
 
 const oats = { blades: 20, seg: 3, seed: 721, height: [0.32, 0.86], width: [0.019, 0.038],
   clump: 0.32, tilt: [0.08, 0.38], arch: [0.38, 1.18], droop: 0.12,
-  root: [40, 56, 32], tip: [196, 180, 92], dry: [255, 218, 146] };
+  root: [38, 52, 32], tip: [139, 137, 64], dry: [201, 159, 87] };
 writeLods('verge_oats', makeBlades(oats), makeBlades({ ...oats, blades: 7, seg: 2, width: [0.05, 0.075] }), 1);

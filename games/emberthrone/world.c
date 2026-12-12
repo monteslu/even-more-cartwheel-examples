@@ -874,15 +874,15 @@ static int shrine(int rg, float x, float z, float yaw) {
   cw_node_add_child(W_region_node[rg], c);
   t3_object *o = prop_obj("crystal");
   cw_node3d_set_object(c, o), t3_release(o);
-  cw_node3d_set_position(c, (t3_vec3){ x + cw_sin(yaw) * 0.18f, y + 2.56f, z + cw_cos(yaw) * 0.18f });
+  cw_node3d_set_position(c, (t3_vec3){ x + cw_sin(yaw) * .326f, cw_node3d_position(n).y + 2.65f, z + cw_cos(yaw) * .326f });
   cw_node3d_set_scale(c, (t3_vec3){ 0.44f, 0.44f, 0.44f });
   OBJ_PART[i] = c;
   cw_node l = cw_node_new("OmniLight3D", "ShrineLight");
   cw_node_add_child(W_region_node[rg], l);
   if (nlamps < 64) LAMPS[nlamps++] = l;
-  cw_node_set(l, "color", cw_val_color(0.45f, 0.95f, 1, 1));
-  cw_node_set(l, "energy", cw_val_float(9));
-  cw_node_set(l, "range", cw_val_float(9));
+  cw_node_set(l, "color", cw_val_color(.55f, .83f, .89f, 1));
+  cw_node_set(l, "energy", cw_val_float(1.65f));
+  cw_node_set(l, "range", cw_val_float(6));
   cw_node3d_set_position(l, (t3_vec3){ x, y + 2.2f, z });
   col_box(rg, x, y + 0.24f, z, 1.1f, 0.24f, 1.1f, 0);
   float s = cw_sin(yaw), c2 = cw_cos(yaw);
@@ -1581,18 +1581,12 @@ static void tide_shrine(void) {
   moon_arc(0, 0, 0, 10.3f, 2.53f, 25, false);
   for (int i = first; i < b->nv; i++) {
     float *p = b->p+i*3, *n = b->n+i*3, u = p[0], nx = n[0];
-    p[0] = x-.119f*p[2], p[1] = y+4.12f+.119f*p[1], p[2] = z+.119f*u;
+    p[0] = x-.119f*p[2], p[1] = y+4.49f+.119f*p[1], p[2] = z+.119f*u;
     n[0] = -n[2], n[2] = nx;
+    for (int k=0; k<3; k++) b->c[i*3+k] *= .22f;
   }
-  mb_box(b,x,y+2.83f,z,.32f,.06f,1.24f,0,2);
-  for (int k = -1; k <= 1; k += 2) {
-    float pz = z+k*.87f;
-    mb_box(b,x,y+2.65f,pz,.33f,.12f,.32f,0,2);
-    mb_box(b,x,y+.61f,pz,.34f,.24f,.29f,0,2);
-    mb_box(b,x,y+.87f,pz,.38f,.058f,.33f,0,2);
-    for (int side = -1; side <= 1; side += 2)
-      mb_box(b,x+.208f*side,y+1.67f,pz,.059f,.87f,.095f,0,1.35f);
-  }
+  /* The moon rests on the crest of the vaulted shrine. */
+  mb_box(b,x,y+3.045f,z,.13f,.105f,.15f,0,2);
 }
 static void build_marsh(void) {
   const int R = RG_MARSH;
@@ -3331,13 +3325,13 @@ static const look LOOK[RG_COUNT] = {
   /* the keep: a crimson sunset, ember haze */
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .59f, .67f, .95f }, 1.16f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, 1.75f, { 1, .68f, .4f }, 3.45f, 1.24f },
   /* the heights: cold bright air, blue shadows on the snow */
-  { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .78f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.24f, { 1, .62f, .32f }, 4.12f, 1.04f },
+  { { .39f, .59f, .97f }, .004f, { .44f, .64f, 1 }, .89f, { .4f, .61f, 1 }, { .43f, .37f, .65f }, 1.37f, { 1, .62f, .32f }, 4.12f, 1.09f },
   /* the Underway: cool light wells and warm braziers */
   { { .11f, .28f, .42f }, .016f, { .5f, .72f, 1 }, 1.12f, { .4f, .69f, 1 }, { .56f, .35f, .26f }, 1.4f, { 1, .85f, .68f }, 2.1f, 1.51f },
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
-  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 2.9f, 1.63f },
+  { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 3.14f, 1.77f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -3366,6 +3360,10 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.39f*high;
   t.sun_e *= 1-.33f*high;
   t.hemi *= 1-.19f*high;
+  /* Give the guide and the trees behind her some headroom in the morning light. */
+  float grove = smooth01(249,275,z)*w[RG_MEADOW]/sum;
+  t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.355f*grove;
+  t.expo *= 1-.11f*grove;
   /* Ease down out of the willow shade into the open, reflective court. */
   float court = smooth01(228, 260, z);
   /* Mist over the pool separates the arcade from the cliff beyond
@@ -3402,7 +3400,7 @@ void world_colour(float x, float y, float z, float dt) {
   /* Open country needs a firmer black point under the broad skylight.
    * Follow the same feathered region weights as the light. */
   static float grade;
-  float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
+  float target = .67f+(.33f*w[RG_MEADOW]+.12f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
                        (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));

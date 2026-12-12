@@ -3,7 +3,7 @@
 // trees, crystals, the tonic flask, the cloud layer). Every pixel and vertex is made here by our own code. The brazier and
 // the pillar are generated meshes instead (tools/make-ai-props.sh); the rocks, the oaks and birches, the barrel, crate,
 // sacks and cart and the building materials come from the Quaternius kits (tools/make-stylized.mjs). Run:
-//   node games/emberthrone/tools/make-world-assets.mjs [textures] [props]
+//   node games/emberthrone/tools/make-world-assets.mjs [textures] [props] [shrine]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -41,6 +41,9 @@ const SETS = {
 
 // ── props ───────────────────────────────────────────────────────────────
 const DEFS = {
+  shrine_slate: { set: 'slate_vein', metal: 0 },
+  electrum: { set: 'metal', tint: [.63,.32,.125], rough: .72, metal: .74, emissive: [.029,.013,.004] },
+  shrine_glass: { set: null, tint: [.015,.14,.145], rough: .41, emissive: [.017,.23,.19] },
   stone: { set: 'stone' }, stone_red: { set: 'stone_red' }, marble: { set: 'marble' }, flag: { set: 'flag' }, wood: { set: 'wood' }, iron: { set: 'iron', rough: 0.7 },
   steel: { set: 'metal', tint: [0.86, 0.88, 0.92], rough: 0.25, metal: 1 }, bronze: { set: 'metal', tint: [0.8, 0.52, 0.24], rough: 0.35, metal: 1 },
   gold: { set: 'metal', tint: [1.0, 0.76, 0.3], rough: 0.25, metal: 1, emissive: [0.12, 0.08, 0.02] },
@@ -59,7 +62,7 @@ const DEFS = {
 };
 class Mats {
   constructor(glb) { this.glb = glb; this.idx = {}; }
-  get(n) { if (this.idx[n] === undefined) { const d = DEFS[n]; if (!d) throw new Error('no material ' + n); this.idx[n] = this.glb.pbr(n, TEX, d.set, d); } return this.idx[n]; }
+  get(n) { if (this.idx[n] === undefined) { const d = DEFS[n]; if (!d) throw new Error('no material ' + n); this.idx[n] = this.glb.pbr(n, n === 'shrine_slate' ? shrineMaps : TEX, d.set, d); } return this.idx[n]; }
 }
 function writeProp(name, fn) {
   const glb = new Glb(), M = new Mats(glb), m = new Mesher();
@@ -175,14 +178,108 @@ function chestLid(m) { // hinged along its back edge at the origin
   m.cyl('wood', [0, 0.2, 0.31], 0.31, 1.0, { axis: 'x', n: 12, uv: 0.6 });
   for (const x of [-0.42, 0.42]) m.cyl('iron', [x, 0.2, 0.31], 0.325, 0.07, { axis: 'x', n: 12, uv: 0.4 });
 }
-function shrine(m) { // a save point: a stepped plinth, a standing ring of stone and a floating crystal (the crystal is its own glb)
-  m.cyl('flag', [0, 0.12, 0], 1.6, 0.24, { n: 24, uv: 1 });
-  m.cyl('stone', [0, 0.36, 0], 1.1, 0.24, { n: 20, uv: 1 });
-  for (const sx of [-1, 1]) m.box('stone', [sx * 0.85, 1.5, 0], [0.32, 2.1, 0.4], { uv: 1 });
-  m.box('stone', [0, 2.65, 0], [2.1, 0.32, 0.46], { uv: 1 });
-  for (const sx of [-1, 1]) m.box('glow_cyan', [sx * 0.85, 1.5, 0.21], [0.08, 1.4, 0.02], { uv: 0.3 });
+// The shrine's only stone texture is packed into the glb. Split mineral
+// seams run diagonally through the blue slate, with pale quartz in the cut.
+const shrineMaps = join(ROOT, '../../../out/shrine-maps');
+function slate(u, v, o) {
+  const grain = fbm(u,v,85,3,509), cloud = fbm(u,v,6,5,514);
+  const fold = v + u + .28*fbm(u,v,4,6,511);
+  const seam = 1-smooth(.001,.011,Math.abs(fold-Math.round(fold)));
+  const crack = 1-smooth(.002,.036,Math.abs(fbm(u,fold,5,5,513)-.47));
+  const value = .13+.26*cloud+.12*grain+.22*seam-.09*crack;
+  o.r = value*1.19; o.g = value*1.07; o.b = value*.95;
+  o.h = .24*cloud+.08*grain-.08*crack+.035*seam;
+  o.ro = .43+.28*grain; o.ao = 1-.31*crack;
 }
-function crystal(m) { blob(m, 'glow_cyan', [0, 0, 0], 0.32, { nu: 6, nv: 4, rough: 0.0, sy: 1.8, seed: 6 }); }
+
+// Turn a bevelled section around the vertical axis for the steps or
+// around Z for the arch. Each pair is radius and height (depth on the arch).
+function course(m, mat, section, centre, n, angle = 2*Math.PI, upright = false) {
+  const at = (r,h,c,s) => upright ? [r*c,centre+r*s,h] : [r*c,h,r*s];
+  const uv = ([x,y,z]) => [x*.54+(upright?0:y), (upright?y:z)*.54+(upright?z:y)];
+  for (let i=0; i<n; i++) {
+    const a = angle*i/n, b = angle*(i+1)/n;
+    const c = Math.cos((a+b)/2), s = Math.sin((a+b)/2);
+    for (let j=1; j<section.length; j++) {
+      const [r,h] = section[j-1], [q,k] = section[j];
+      const dr = q-r, dh = k-h, l = Math.hypot(dr,dh);
+      const normal = upright ? [dh*c/l,dh*s/l,-dr/l] : [dh*c/l,-dr/l,dh*s/l];
+      const points = [[r,h,a],[r,h,b],[q,k,b],[q,k,a]].map(([radius,height,t]) =>
+        at(radius,height,Math.cos(t),Math.sin(t)));
+      m.quad(mat,...points,normal,...points.map(uv));
+    }
+  }
+}
+
+function shrine(m) {
+  const rock = 'shrine_slate', gold = 'electrum';
+  // Keep the step heights and the opening of the collision model.
+  course(m,rock,[[1.58,-.06],[1.6,.08],[1.54,.15],[1.57,.205],[1.53,.24],
+    [1.16,.24],[1.09,.30],[1.09,.39],[1.13,.435],[1.085,.48],[.1,.48]],0,40);
+  m.cyl(gold,[0,.464,0],.105,.035,{n:16});
+  for (const [r,y] of [[1.57,.104],[1.095,.365]]) {
+    course(m,gold,[[r-.02,y-.018],[r+.017,y-.012],[r+.017,y+.012],[r-.02,y+.018]],0,40);
+  }
+  // The same inlaid sun that appears behind the throne.
+  for (const [r,y] of [[1.39,.245],[.96,.485],[.34,.485]]) {
+    course(m,gold,[[r+.016,y],[r-.016,y]],0,40);
+  }
+  for (let i=0; i<24; i++) {
+    const a = i*Math.PI/12, r = i%3 ? .58 : .91;
+    const tip = (x,z) => [x*Math.cos(a)-z*Math.sin(a),.487,x*Math.sin(a)+z*Math.cos(a)];
+    m.tri(gold,tip(.36,-.042),tip(r,0),tip(.36,.042),[0,1,0],[0,0],[1,.5],[0,1]);
+  }
+  for (const side of [-1,1]) {
+    const x = side*.85;
+    m.cyl(rock,[x,1.265,0],.189,1.23,{n:10,r1:.16,uv:1.3});
+    for (const [h,r,depth] of [[.56,.26,.18],[.708,.21,.11],[1.84,.22,.15]]) {
+      m.cyl(rock,[x,h,0],r,depth,{n:8,r1:r*.92,uv:1.2});
+      m.cyl(gold,[x,h+depth*.5,0],r+.009,.038,{n:12,uv:.6});
+    }
+    for (let k=0; k<6; k++) {
+      const a = k*Math.PI/3;
+      m.cyl(gold,[x+.167*Math.sin(a),1.267,.167*Math.cos(a)],.019,1.03,{n:5,caps:false});
+    }
+    for (const z of [-.192,.192])
+      m.box('shrine_glass',[x,1.27,z],[.037,.72,.018]);
+    m.cyl(rock,[x,2.14,0],.14,.47,{n:8,r1:.055});
+    m.cyl(gold,[x,2.475,0],.085,.25,{n:8,r1:.006});
+  }
+  const arch = (mat,profile) => course(m,mat,profile,1.85,36,Math.PI,true);
+  arch(rock,[[.68,-.165],[.72,-.203],[.96,-.203],[1.02,-.13],[1.02,.13],
+    [.96,.203],[.72,.203],[.68,.165],[.68,-.165]]);
+  for (const r of [.714,.942])
+    arch(gold,[[r+.025,-.21],[r-.019,-.22],[r-.028,-.16],[r-.028,.16],
+      [r-.019,.22],[r+.025,.21],[r+.025,-.21]].reverse());
+  // A comb of gilt rays rises above the carved vault.
+  for (let i=1; i<24; i++) {
+    const a = i*Math.PI/24, c = Math.cos(a), s = Math.sin(a);
+    const r = i===12 ? 1.57 : i%4===0 ? 1.42 : i%2===0 ? 1.28 : 1.16;
+    const at = (d,w,z) => [d*c-w*s,1.85+d*s+w*c,z];
+    for (const side of [-1,1]) {
+      const z = side*.214;
+      m.quad(i%2 ? gold : 'shrine_glass',at(.748,0,z),at(.82,.033,z),at(.905,0,z),at(.82,-.033,z),
+        [0,0,side],[0,.5],[.5,1],[1,.5],[.5,0]);
+      for (const f of [-1,1]) {
+        m.tri(gold,at(1.006,.042*f,0),at(1.006,0,.095*side),at(r,0,0),
+          [-s*f*.82,c*f*.82,.57*side],[0,0],[0,1],[1,.5]);
+      }
+    }
+  }
+  m.cyl(gold,[0,2.65,0],.24,.47,{axis:'z',n:20});
+  m.cyl(rock,[0,2.65,0],.20,.493,{axis:'z',n:20});
+}
+function crystal(m) {
+  // Flat facets retain the split between the dark edges and the bright core.
+  for (let i=0; i<8; i++) {
+    const a=i*Math.PI/4, b=a+Math.PI/4;
+    for (const s of [-1,1]) {
+      const point = t => [.31*Math.cos(t),0,.31*Math.sin(t)];
+      m.tri('shrine_glass',point(a),point(b),[0,.61*s,0],
+        [.89*Math.cos((a+b)/2),.45*s,.89*Math.sin((a+b)/2)],[0,0],[1,0],[.5,1]);
+    }
+  }
+}
 function tree(m) { // a broad leafy tree: a leaning trunk, three limbs, foliage in lumpy clusters
   lathe(m, 'bark', [[-0.3, 0.42], [0.2, 0.34], [1.8, 0.26], [3.4, 0.2]], { n: 10, uv: 1 });
   const limbs = [[1.2, 3.4, 0.4], [-1.0, 3.6, -0.6], [0.2, 4.1, 1.0]];
@@ -235,9 +332,14 @@ function grassTuft(m) { // reeds for the marsh edge
 if (want('textures')) {
   for (const [n, f] of Object.entries(SETS)) { const [t, s] = f(); writeSet(TEX, n, t, s); console.log('set', n); }
 }
+if (want('props') || want('shrine')) {
+  writeSet(shrineMaps, 'slate_vein', bake(512, slate), 2.4);
+  writeProp('shrine', shrine);
+  writeProp('crystal', crystal);
+}
 if (want('props')) {
   for (const [n, f] of [['sword', sword], ['maul', maul], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
-    ['chest', chest], ['chest_lid', chestLid], ['shrine', shrine], ['crystal', crystal], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
+    ['chest', chest], ['chest_lid', chestLid], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
     ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['lantern_post', lanternPost]]) writeProp(n, f);
   { const m0 = new Mesher(); }
   writeProp('key_sun', (m) => key(m, 'gold')());

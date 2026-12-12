@@ -515,6 +515,8 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
+  /* Leave room for the hem of the Guide's mantle during the push. */
+  if (T.cam_on && T.portrait == C_GUIDE && cw_story_active(T.st)) T.cam.look.y -= .062f;
   /* Stay on the open shoulder during the push, clear of the king's
    * cloak and on the side of the Tidecaller's uncovered eye. */
   if (T.cam_on && (T.portrait == C_KING || T.portrait == C_TIDE) && cw_story_active(T.st)) {

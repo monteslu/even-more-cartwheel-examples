@@ -10,6 +10,8 @@
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bake } from './make-textures.mjs';
+import { fbm, smooth, writeSet } from './texlib.mjs';
 import { Glb } from './gltf-writer.mjs';
 import { addRobeFront } from './robe-front.mjs';
 
@@ -50,11 +52,12 @@ function material(glb, d, g) {
   const o = { ext: sh.ext, extras: sh.extras, rough: 1, normal: 1, metal: 1 };
   if (g.key === 'leather' && d.name === 'wayfarer') o.tint = [0.47, 0.37, 0.26];
   if (g.cls === 'skin') o.normal = 0.6;
-  if (g.key === 'teeth') o.tint = [0.55, 0.465, 0.38];
+  if (g.key === 'teeth') o.tint = d.name === 'guide' ? [.49,.41,.335] : [.55,.465,.38];
+  if (d.name === 'guide' && g.key === 'skin') o.tint = [.97,1.12,1.07];
   if (g.cls === 'eye') {
     o.normal = 0.3;
     if (d.name === 'guide') {
-      o.tint = [0.68, 0.595, 0.52];
+      o.tint = [.52, .42, .334];
       o.ext.KHR_materials_clearcoat.clearcoatFactor = 0.24;
     } else if (g.glow) o.emissive = [2.5, 2.5, 2.5];
   }
@@ -136,9 +139,88 @@ function kingBeard(d, hair, face) {
   });
 }
 
+// The Guide's short travelling mantle. The warp follows the folds and
+// the embroidered border runs all the way round the scalloped hem.
+function guideMantle(d) {
+  const mat = 'guide_mantle';
+  const silk = bake(512, (u,v,o) => {
+    const noise = fbm(u,v,84,3,671);
+    const nap = .61+.35*noise+.19*fbm(u,v,9,5,672);
+    const line = (v0,w) => 1-smooth(w,w+.004,Math.abs(v-v0));
+    const x = Math.abs(u*32-Math.round(u*32));
+    const lozenge = x+Math.abs(v-.13)*7;
+    // Woven sun on the front panel. U wraps at the middle of the chest.
+    const dx = (u-Math.round(u))*3.15, dy = v-.437;
+    const radius = Math.hypot(dx,dy);
+    const phase = Math.atan2(dy,dx)*12;
+    const star = 1-smooth(.003,.012,Math.abs(radius-.083-.029*Math.cos(phase)));
+    const braid = 1-smooth(.005,.012,Math.abs(radius-.153));
+    const border = Math.max(star,braid,1-smooth(.019,.031,radius),line(.046,.008),line(.211,.006),line(.235,.002),
+      line(.676,.006),line(.705,.004),line(.956,.014),
+      1-smooth(.026,.058,Math.abs(lozenge-.4)),1-smooth(.085,.13,lozenge));
+    const ochre = v < .226 || v > .70;
+    const weave = Math.sin(2*Math.PI*(163*u+67*v));
+    const cloth = ochre ? [.49,.236,.108] : [.16,.314,.296];
+    const gold = [.82,.56,.30];
+    const rgb = cloth.map((c,i) => lerp(c,gold[i],border)*(nap+.09*weave));
+    [o.r,o.g,o.b] = rgb;
+    o.h = .09*noise+.022*weave+.18*border;
+    o.ro = .89-.31*border;
+    o.me = .13*border;
+  });
+  writeSet(TEX,mat,silk,1.35);
+  const pos=[], nrm=[], uv=[], joints=[], weights=[], idx=[];
+  const count=80;
+  // Rest-space section, from the turned hem up over the shoulders
+  // and back in under the neck. Increase the drop at the sternum.
+  const rows = [
+    [.292,.191,1.26,.11,.003],[.318,.216,1.263,.11,.025],
+    [.32,.215,1.285,.105,.085],[.316,.217,1.312,.104,.163],
+    [.313,.218,1.337,.102,.235],[.303,.216,1.365,.084,.32],
+    [.293,.208,1.40,.062,.411],[.277,.192,1.44,.055,.505],
+    [.247,.185,1.472,.053,.575],[.204,.172,1.489,.056,.633],
+    [.179,.16,1.497,.058,.674],[.191,.175,1.504,.060,.724],
+    [.186,.173,1.520,.059,.783],[.155,.144,1.527,.061,.833],
+    [.157,.149,1.535,.061,.87],[.135,.126,1.537,.057,.921],
+    [.106,.104,1.539,.052,.966],[.061,.064,1.49,.043,.993]
+  ];
+  const at = (i,j) => {
+    const [w,r,h,drop,v] = rows[j], a=i*2*Math.PI/count;
+    const c=Math.cos(a), s=Math.sin(a);
+    const fold=(.015*Math.sin(13*a+v*2)+.007*Math.cos(7*a-v*4))*(1-.63*v);
+    const depth = (r+fold)*Math.sign(c)*Math.pow(Math.abs(c),.72);
+    // Fall away from the moving jaw, keeping the rolled collar up at the back.
+    const front = Math.max(c,0);
+    const dip = smooth(.35,.89,v)*.043*front**3;
+    return [(w+fold)*s,h-drop*Math.abs(c)**3+.009*Math.sin(5*a+v*4)+.015*s-dip,
+      .026+depth];
+  };
+  const joint = name => d.bones.indexOf(name);
+  for (let j=0; j<rows.length; j++) for (let i=0; i<=count; i++) {
+    const p=at(i,j);
+    const [x,y,z]=sub(at(i+1,j),at(i-1,j));
+    const [a,b,c]=sub(at(i,Math.min(j+1,rows.length-1)),at(i,Math.max(0,j-1)));
+    const normal=[y*c-z*b,z*a-x*c,x*b-y*a], len=Math.hypot(...normal);
+    pos.push(...p);
+    nrm.push(...normal.map(k=>k/len));
+    uv.push(i/count,rows[j][4]);
+    const arm = smooth(.14,.30,Math.abs(p[0]));
+    const side = p[0]>0?'L':'R';
+    joints.push(joint('Chest'),joint('Shoulder'+side),joint('UpperArm'+side),0);
+    weights.push(1-arm,.39*arm,.61*arm,0);
+    if (i<count && j<rows.length-1) {
+      const k=j*(count+1)+i, l=k+count+1;
+      idx.push(k,k+1,l,l,k+1,l+1);
+    }
+  }
+  d.groups.push({node:'Body',cls:'robe',key:'mantle',set:mat,pos,nrm,uv,joints,weights,idx});
+  d.tris+=idx.length/3;
+}
+
 function emit(name) {
   const d = load(name);
   d.name = name;
+  if (name === 'guide') guideMantle(d);
   if (name === 'guide' || name === 'emberking') {
     // The beard shell crosses the animated cheeks and chin. Keep
     // brows and lashes, which share the face atlas with the shell.
@@ -162,7 +244,7 @@ function emit(name) {
     const dentalMesh = { ...face, key: 'teeth', idx: Uint32Array.from(teeth) };
     d.groups.push(dentalMesh);
     for (let v = 0; v < face.pos.length / 3; v++) {
-      if (dental(v)) face.pos[v*3+2] -= 0.007;
+      if (dental(v)) face.pos[v*3+2] -= name === 'guide' ? .0085 : .007;
     }
     compactFace(face);
     compactFace(dentalMesh);
