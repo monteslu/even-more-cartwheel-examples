@@ -413,6 +413,13 @@ static float ground_h(float x, float z) {
   float mtn = GF.mtn * sstep(0.35f, 0.85f, m);
   h += hills * sstep(GF.flat, GF.flat + 180, d) + mtn * sstep(GF.mtn_r, GF.mtn_r + 400, d);
   if (G_PARK == PARK_SUNNY && x > G_HI.x - 30) h *= sstep(G_HI.x + 8, G_HI.x - 30, x); /* no hills on the beach side */
+  if (G_PARK == PARK_BARN) {
+    /* Bring the forested ridge inside the marine haze, with a dip
+     * behind the sawmill that catches the morning light. */
+    float r = sqrtf(x*x+z*z);
+    h *= .59f;
+    h += sstep(149,218,r)*(1-sstep(220,310,r))*(6+15*sfbm(x/52,z/54,3,353));
+  }
   return h;
 }
 /* what the ground is at (x, z): 0 grass and scrub, 1 sand, 2 street; its colour */
@@ -440,13 +447,35 @@ static int ground_zone(float x, float z, float h, float col[3]) {
   }
   return zone;
 }
+/* The treeline must sit on the tessellated hillside. Sampling its
+ * noise again between the distant rings can lift whole crowns clear. */
+enum { NR = 64, NA = 128 };
+static float rad[NR + 1], ring_y[NR+1][NA];
+static float forest_floor(float x, float z) {
+  x -= (G_LO.x+G_HI.x)*.5f;
+  z -= (G_LO.z+G_HI.z)*.5f;
+  float a = cw_atan2(z,x);
+  if (a < 0) a += 2*PI_F;
+  int j = CW_MIN((int)(a*NA/(2*PI_F)),NA-1), next = (j+1)%NA;
+  float step = 2*PI_F/NA;
+  /* Coordinates along the two radial edges of the sector. */
+  float u = (x*cw_sin((j+1)*step)-z*cw_cos((j+1)*step))/cw_sin(step);
+  float v = (z*cw_cos(j*step)-x*cw_sin(j*step))/cw_sin(step);
+  int i = 0;
+  while (i < NR-1 && rad[i+1] < u+v) i++;
+  float f = clampf((u+v-rad[i])/(rad[i+1]-rad[i]),0,1);
+  float lo = ring_y[i][j], hi = ring_y[i+1][next];
+  /* The ground quad splits along the low-j to high-next diagonal. */
+  if (i && u < (1-f)*rad[i])
+    return lo*(u/rad[i]) + ring_y[i][next]*(1-f-u/rad[i]) + hi*f;
+  return lo*(1-f) + hi*(v/rad[i+1]) + ring_y[i+1][j]*(f-v/rad[i+1]);
+}
+
 static void build_ground(cw_node parent, t3_material *mats[3]) {
   v3 c = vmul(vadd(G_LO, G_HI), 0.5f);
-  enum { NR = 64, NA = 128 };
   const float RMAX = 1700;
   float r0 = fmaxf(G_HI.x - G_LO.x, G_HI.z - G_LO.z) * 0.75f + 10;
   /* a disc of radius r0 (the park and round it, flat) and rings out from it, spaced wider with the distance */
-  static float rad[NR + 1];
   rad[0] = 0;
   for (int i = 1; i <= NR; i++) {
     float t = (float)(i - 1) / (float)(NR - 1);
@@ -466,6 +495,8 @@ static void build_ground(cw_node parent, t3_material *mats[3]) {
         float e = 2.0f;
         N[k] = vnorm(V(ground_h(P[k].x - e, P[k].z) - ground_h(P[k].x + e, P[k].z), 2 * e, ground_h(P[k].x, P[k].z - e) - ground_h(P[k].x, P[k].z + e)));
       }
+      ring_y[i][j] = P[0].y;
+      ring_y[i+1][j] = P[3].y;
       /* none under the park (its bowls and pits go below the ground): the park's own ground covers it */
       bool inside = true;
       for (int k = 0; k < 4; k++) inside = inside && P[k].x > G_LO.x + 1 && P[k].x < G_HI.x - 1 && P[k].z > G_LO.z + 1 && P[k].z < G_HI.z - 1;
@@ -651,7 +682,7 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
     float x = xz[i * 2], z = xz[i * 2 + 1], s = scale * (0.75f + 0.5f * sh01(i, 1, seed)), yaw = 6.28f * sh01(i, 2, seed);
     t3_mat4 mm;
     t3_quat q = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
-    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : ground_h(x, z) - 0.2f, z), q, V(s, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
+    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(s, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
     t3_instanced_mesh_set_matrix_at(im, i, &mm);
     float k = 0.85f + 0.3f * sh01(i, 4, seed);
     t3_instanced_mesh_set_color_at(im, i, (t3_color){ k * (0.95f + 0.1f * sh01(i, 5, seed)), k, k * (0.9f + 0.15f * sh01(i, 6, seed)) });
@@ -676,7 +707,7 @@ static t3_geometry *far_geo(int leaf_tex) {
       /* u up the tree, v across: the card's quad turned so its u axis is vertical */
       mesh_build *b = &f;
       v3 n = V(-sa, 0, ca), ax = V(ca, 0, sa);
-      v3 P[4] = { vadd(V(0, 0.8f, 0), vmul(ax, -3.2f)), vadd(V(0, 0.8f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, -3.2f)) };
+      v3 P[4] = { vadd(V(0, -1.1f, 0), vmul(ax, -3.2f)), vadd(V(0, -1.1f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, -3.2f)) };
       static const float UV[4][2] = { { 0.01f, 0.01f }, { 0.01f, 0.99f }, { 0.99f, 0.99f }, { 0.99f, 0.01f } };
       int v[4];
       for (int k = 0; k < 4; k++) v[k] = mb_vert(b, P[k], n, UV[k][0], UV[k][1]), mb_color(b, v[k], l.r * (k < 2 ? 0.7f : 1), l.g * (k < 2 ? 0.7f : 1), l.b * (k < 2 ? 0.7f : 1));
@@ -1180,7 +1211,33 @@ static void set_barn(cw_node parent) {
     if (sd > 0) mb_quad(b, v[0], v[1], v[2], v[3]);
     else mb_quad(b, v[0], v[3], v[2], v[1]);
   }
-  for (int i = -1; i <= 1; i++) wbox(SB_PAINT, V((float)i * 18, 3.2f, sz + 12.05f), 0, V(3.5f, 3.0f, 0.05f), door, 0, false, false);
+  /* Dark door reveals and a continuous band of clerestory glazing
+   * break up the sunlit sheet-metal frontage. */
+  static const float frame[3] = {.19f,.21f,.24f}, glass[3] = {.49f,.70f,.81f};
+  float front = sz+12;
+  wbox(SB_PAINT,V(0,8.53f,front+.54f),0,V(36,.18f,.52f),frame,0,true,true);
+  for (int i=-9; i<=9; i++) {
+    float x = i*3.59f;
+    wbox(SB_PAINT,V(x,7.44f,front+.06f),0,V(1.74f,.81f,.09f),frame,0,true,true);
+    wbox(SB_CURTAIN,V(x,7.44f,front+.17f),0,V(1.6f,.67f,.04f),glass,0,true,true);
+  }
+  for (int i=-1; i<=1; i++) {
+    float x = i*18;
+    wbox(SB_PAINT,V(x,3.4f,front+.1f),0,V(3.85f,3,.17f),frame,0,true,false);
+    wbox(SB_PAINT,V(x,3.2f,front+.29f),0,V(3.5f,2.86f,.05f),door,0,true,false);
+    wbox(SB_PAINT,V(x,3.2f,front+.36f),0,V(.09f,2.86f,.03f),frame,0,false,false);
+    wbox(SB_CORR,V(x,6.4f,front+1),0,V(4.1f,.15f,1.08f),roofc,0,true,true);
+    for (int s=-1; s<=1; s+=2) {
+      wbox(SB_CURTAIN,V(x+1.75f*s,4.6f,front+.36f),0,V(1.43f,.48f,.03f),glass,0,true,true);
+      cyl(SB_PAINT,V(x+3.74f*s,4.91f,front+.26f),V(x+3.74f*s,6.3f,front+1.9f),.095f,5,frame,false);
+    }
+  }
+  for (int i=0; i<2; i++) {
+    float x = 22+4*i, h = 20+5*i;
+    cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,10,frame,true);
+    for (int k=0; k<2; k++)
+      cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,10,door,false);
+  }
   /* gables */
   for (int e = -1; e <= 1; e += 2) {
     mesh_build *b = &SB[SB_CORR];
@@ -1197,7 +1254,10 @@ static void set_barn(cw_node parent) {
   /* the forest on the hills */
   static float xz[2 * 3200];
   RNG = 777;
-  int n = scatter(xz, 3200, 1800, 110, 1300, 260, NULL);
+  /* The closest cloud bank crosses the hills at 296 m from each
+   * camera. Place the forest on the near ridges only, clear of the sky
+   * even from the downhill end of the yard. */
+  int n = scatter(xz, 3200, 410, 110, 228, 260, NULL);
   forest(parent, pine_geo(), xz, n, 41, 1.25f, false);
   static float near[2 * 200];
   int m = 0;
@@ -1233,9 +1293,9 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 2.6f, .windows_lit = 1.6f },
   /* Timber Yard: early morning, gold light through cool air */
-  { .time = 8.1f, .north = 300, .sun_energy = 4.8f, .sky_energy = 1.6f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.68f, .hemi = 0.08f, .lm_gain = 0.6f,
-    .zenith = { 0.2f, 0.42f, 0.82f }, .horizon = { 0.95f, 0.86f, 0.72f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0013f,
-    .ground_near = { 0.4f, 0.58f, 0.28f }, .ground_far = { 0.3f, 0.46f, 0.26f }, .rock = { 0.56f, 0.56f, 0.6f }, .water = { 0.1f, 0.3f, 0.4f },
+  { .time = 8.1f, .north = 300, .sun_energy = 6.15f, .sky_energy = 1.38f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.57f, .hemi = 0.07f, .lm_gain = 0.56f,
+    .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0013f,
+    .ground_near = { 0.32f, 0.43f, 0.24f }, .ground_far = { 0.22f, 0.35f, 0.24f }, .rock = { 0.56f, 0.56f, 0.6f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
 };
 const scenery_mood *scenery_mood_of(int park) { return &MOODS[park % PARK_COUNT]; }
