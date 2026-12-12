@@ -180,6 +180,11 @@ static float ramp_w(const ramp *r, float x, float z, float *h, float *along) {
   if (along) *along = t;
   return 1 - smooth01(r->hw, r->hw + r->edge, d);
 }
+/* Signed offset from the Frostspine pass. The last section levels
+ * out as it meets the east end of the timber bridge. */
+static float pass_offset(float x, float z) {
+  return z-70-28*cw_clampf((x-300)/76,0,1);
+}
 /* the analytic land (the terrain samples it at whole metres) */
 static float land_ex(float x, float z, int *paint, int *region, int *over, int *blend) {
   float h = 31 + 9 * fbm(x / 55, z / 55, 7, 4); /* the highlands between the regions */
@@ -315,6 +320,22 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float u = fabsf(x-276+(z-293)*.1f+6*(fbm(x/13,z/11,587,3)-.5f));
     float cut = smooth01(293,303,z)*(1-smooth01(347,390,z))*(1-smooth01(12,48,u));
     h -= cut*fmaxf(0,h-12-6*fbm(x/18,z/15,588,3));
+  }
+  /* The cliff road is cut into the north wall. Spurs widen its
+   * exposed lip, then taper away before the gorge and switchbacks. */
+  if (x>281 && x<380 && z>34 && z<120) {
+    float t=cw_clampf((x-300)/76,0,1);
+    float side=pass_offset(x,z), d=fabsf(side);
+    float grade=44+2*t;
+    float fold=fbm((x+.41f*side)/8,z/12,8024,4);
+    float extent=smooth01(281,292,x)*(1-smooth01(363,380,x));
+    float shoulder=side<0 ? 26+8*fold : 9+12*fold;
+    float weight=extent*(1-smooth01(3,shoulder,d));
+    float crest=fbm((x+.62f*side)/19,z/23,8025,3);
+    float rise=side<0 ? (1+17*crest+7*(fold-.5f))*smooth01(3+3*fold,14,d)
+                      : (fold-.55f)*fmaxf(0,d-3);
+    h=lerpf(h,grade+rise,weight);
+    if (weight>.16f) pt=1;
   }
   /* Splay the rock at the mouths of the cutting. The inner ramp
    * still defines the road bed and its painted width. */
@@ -1439,6 +1460,19 @@ static void paint_land(void) {
           float wear=road*(.29f+.71f*smooth01(.235f,.70f,drift));
           base=1, over=6, blend=(int)(wear*255);
           if (wear>.94f) base=over=6, blend=0;
+        }
+      }
+      /* Wind scours the middle of the saddle, leaving snow tongues
+       * across the old paving and deeper banks on the uphill side. */
+      if (x>=282 && x<=376 && z>63 && z<105 && slope<.7f) {
+        float side=pass_offset(x,z);
+        if (fabsf(side)<5.5f) {
+          float drift=fbm((x+.7f*side)/5,z/4.f,8026,3);
+          float wear=1-smooth01(.48f,2.7f,fabsf(side+.36f*cw_sin(x*.47f))+1.8f*(drift-.5f));
+          wear*=.26f+.74f*smooth01(.24f,.63f,drift);
+          base=1, over=6, blend=(int)(255*wear);
+          if (wear<.05f) over=1, blend=0;
+          if (wear>.95f) base=6, blend=0;
         }
       }
       float verge = cutting_edge(x,z);
@@ -3995,6 +4029,14 @@ void world_colour(float x, float y, float z, float dt) {
     float k = 1 - smooth01(-10, 30, d);
     if (k > w[ZONES[i].region]) w[ZONES[i].region] = k;
   }
+  /* Between the two snow zones the road used to fall back to the
+   * meadow sun for a few seconds, blowing out the middle of the pass. */
+  if (x>299 && x<383 && z>42 && z<126) {
+    float side=pass_offset(x,z);
+    float pass=smooth01(299,312,x)*(1-smooth01(365,383,x))*
+               (1-smooth01(8,27,fabsf(side)))*smooth01(32,41,y);
+    w[RG_HEIGHTS]=fmaxf(w[RG_HEIGHTS],pass);
+  }
   float sum = 0;
   for (int r = 0; r < RG_COUNT; r++) sum += w[r];
   if (sum < 1e-3f) w[RG_MEADOW] = 1, sum = 1;
@@ -4267,7 +4309,7 @@ static void place_trees(void) {
         /* The camera orbits behind the firs during the beacon duel.
          * Leave the turn clear of low branches against bright snow. */
         if (rg == RG_HEIGHTS && dist2(x,z,398,111)<5*5) continue;
-        if (rg == RG_HEIGHTS && (dist2(x,z,384,108)<8*8 || dist2(x,z,463,91)<9*9 ||
+        if (rg == RG_HEIGHTS && (dist2(x,z,375,103)<7*7 || dist2(x,z,384,108)<8*8 || dist2(x,z,463,91)<9*9 ||
             dist2(x,z,472,96)<6*6 || dist2(x,z,405,116)<7*7 || dist2(x,z,432,112)<12*12)) continue;
         /* Leave room for the camera to orbit the fighters on the causeway. */
         if (rg == RG_MARSH && dist2(x,z,256,175)<10*10) continue;
@@ -4523,7 +4565,10 @@ static void frost_grass(void) {
     {424,113,3,3}, {429,124,3,3}, {433,104,4,4}, {440,118,4,3},
     {449,111,4,3}, {456,106,3,2}, {459,96,4,2}, {433,135,3,4},
     {408,108,5,3}, {393,101,4,3}, {379,92,6,3}, {366,99,6,2},
-    {437,123,4,1.7f}, {442,126,3,2}, {445,115,2,2}
+    {437,123,4,1.7f}, {442,126,3,2}, {445,115,2,2},
+    {363,89,5,2}, {356,94,4,1.5f}, {349,84,7,2}, {340,81,5,2},
+    {335,87,6,2}, {322,74,6,2}, {316,80,3,2}, {308,69,4,2},
+    {301,66,4,2}, {295,74,3,1.4f}
   };
   static const planting plants[] = { {"grass_dry", 106, .84f} };
   plant_beds(RG_HEIGHTS, beds, CW_ARRAY_LEN(beds), plants, CW_ARRAY_LEN(plants));
@@ -4566,6 +4611,7 @@ static void plant_beds(int rg, const float beds[][4], int nb, const planting *pl
         if (rg == RG_HEIGHTS) {
           float u = x-bed[0];
           z = bed[1]+(z-bed[1])*.81f+.29f*u+.62f*cw_sin(u*1.26f+b);
+          if (x<376 && fabsf(pass_offset(x,z))<2.6f) continue;
           if (frost_road(x,z)>.22f || fbm(x/2,z/3,8019,2)<.34f) continue;
         }
         if (rg == RG_WOOD && wood_trail(x,z) > .35f) continue;
@@ -4896,7 +4942,7 @@ static bool place_cliffs_step(void) {
         /* a plant on a ledge: the rock's top facing up enough to hold soil */
         float up[3], top[3];
         qrot(c.q, (float[3]){ 0, 1, 0 }, up);
-        if (up[1] > 0.72f && hash01(ix, iz, 1312) < 0.4f && nlg < MAXLEDGE) {
+        if (!(rg==RG_HEIGHTS && c.y>30) && up[1] > 0.72f && hash01(ix, iz, 1312) < 0.4f && nlg < MAXLEDGE) {
           rock_pt(&c, 0, CLIFF_TOP[c.piece % 3] * 0.88f, 0, top);
           int kind = LEDGE_PLANT[rg][hash01(ix, iz, 1313) < 0.6f ? 0 : 1];
           LG[nlg++] = (ledge){ top[0], top[1], top[2], hash01(ix, iz, 1314) * CW_TAU, LP_SCALE[kind] * (0.7f + 0.6f * hash01(ix, iz, 1315)), kind, rg, ncl - 1 };
