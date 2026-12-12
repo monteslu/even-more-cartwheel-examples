@@ -1266,8 +1266,8 @@ static void keep_tower(float x, float z, float r, float eave, float peak) {
         float *p = b->p + u*3, *n = b->n + u*3, *col = b->c + u*3;
         p[0] = x + side*c + rad*0.9238795f*s, p[1] = y[l], p[2] = z - side*s + rad*0.9238795f*c;
         n[0] = norm*s, n[1] = norm*slope, n[2] = norm*c;
-        b->uv[2*u] = side / 3, b->uv[2*u+1] = -p[1] / 3;
-        float light = j >= 5 ? 0.32f : l == 1 || l == 5 ? 0.38f : 0.85f;
+        b->uv[2*u] = side / 5, b->uv[2*u+1] = -p[1] / 5;
+        float light = j >= 5 ? 0.32f : l == 1 || l == 5 ? 0.19f : 0.46f;
         col[0] = light, col[1] = light, col[2] = light * 1.16f;
       }
       uint32_t q[] = {v,v+1,v+2,v,v+2,v+3};
@@ -1283,9 +1283,116 @@ static void keep_tower(float x, float z, float r, float eave, float peak) {
   }
 }
 
+/* The two courts share a stonecutting pattern. Each block sits on a
+ * level terrace, proud of the old paving by a finger's width. The band
+ * boundaries share their angles so adjacent rays meet at their tips. */
+static void court_dial(int rg, float x, float z, float y, float scale, int rays) {
+  mbuf *b = &MB[rg][MT_FLAG];
+  const float radius[] = { .06f, 1.4f, 1.62f, 2, 3.2f, 7.9f, 8.15f, 8.54f, 9.45f, 9.67f };
+  const float stone[][3] = {
+    { .23f, .27f, .31f }, { 1.58f, .87f, .32f }, { .56f, .56f, .53f },
+    { 1.24f, 1.17f, .96f }, { .46f, .19f, .14f }
+  };
+  for (int band = 0; band < 9; band++) {
+    for (int i = 0; i < rays*4; i++) {
+      int col = band == 1 || band == 5 || band == 8 ? 1 : band == 3 ? (i%4 < 2 ? 1 : 3) :
+                band == 7 ? (i%4 == 0 ? 1 : 2) : band == 4 && rg == RG_KEEP ? 4 : 0;
+      float a = CW_TAU*i/(rays*4), step = CW_TAU/(rays*4);
+      float light = .68f + .32f*hash01(i, band, 3804);
+      float h = .018f + .006f*hash01(i, band, 3805);
+      /* A blank in the outer band leaves the old cobbles exposed. */
+      if (band == 7 && hash01(i, rg, 3806) < .12f) continue;
+      int first = b->nv;
+      mb_box(b, 0, 0, 0, 1, 1, 1, 0, 1);
+      for (int j = first; j < b->nv; j++) {
+        float *p = b->p + j*3, *n = b->n + j*3;
+        int edge = i + (p[2] > 0), k = band + (p[0] > 0);
+        float r = radius[k];
+        if (k == 4) r = edge%2 ? 3.1f : edge%4 ? 5.8f : 7.65f;
+        float theta = a + step * (p[2] > 0 ? .997f : .003f);
+        float c = cw_cos(theta), s = cw_sin(theta);
+        r = r*scale - p[0]*.008f;
+        float dx = r*c, dz = r*s, nx = n[0], nz = n[2];
+        p[0] = x + dx, p[1] = y + (p[1] > 0 ? h : -.045f), p[2] = z + dz;
+        n[0] = nx*c - nz*s, n[2] = nx*s + nz*c;
+        b->uv[2*j] = dx/5 + i*.37f;
+        b->uv[2*j+1] = dz/5 + band*.21f;
+        for (int t = 0; t < 3; t++) b->c[3*j+t] = stone[col][t]*light;
+      }
+    }
+  }
+}
+
+/* The carved screen rises behind the north parapet, outside the arena.
+ * Its central rose repeats the floor mosaic as a relief facing south. */
+static void keep_screen(void) {
+  mbuf *b = &MB[RG_KEEP][MT_FLAG];
+  int first = b->nv;
+  for (int bay = -1; bay <= 1; bay++) {
+    float x = 55 + 10*bay, y = bay ? 35.5f : 38, w = bay ? 3.6f : 5.9f;
+    float rise = w*1.5f;
+    int start = b->nv;
+    mb_box(b, x, (y+24)/2, 89, w, (y-24)/2, 1, 0, 8);
+    /* Two offset circles meet at the point of the arch. */
+    for (int side = -1; side <= 1; side += 2) {
+      for (int k = 0; k < 16; k++) {
+        int prev = b->nv;
+        mb_box(b, 0, 0, 0, 1, 1, 1, 0, 1);
+        for (int j = prev; j < b->nv; j++) {
+          float *p = b->p+3*j, *n = b->n+3*j;
+          float t = (k + (p[1]>0))/16.f;
+          float dx = w*(1.5f*cw_cos(t*1.2309594f) - .5f);
+          float dy = rise*cw_sin(t*1.2309594f);
+          p[0] = x + side*(p[0]*side > 0 ? dx : 0);
+          p[1] = y + dy;
+          p[2] += 89;
+          if (n[0]*side > 0) n[0] = side*cw_cos(t*1.2309594f), n[1] = cw_sin(t*1.2309594f);
+          b->uv[2*j] = p[0]/8, b->uv[2*j+1] = -p[1]/8;
+        }
+      }
+    }
+    for (int j = start; j < b->nv; j++) {
+      float v = .14f + .13f*(b->p[3*j+1]-24)/20;
+      b->c[3*j] = v*.7f, b->c[3*j+1] = v, b->c[3*j+2] = v*1.4f;
+    }
+    for (int side = -1; side <= 1; side += 2) {
+      float px = x + side*w;
+      mb_box(b, px, (y+23)/2, 90, .45f, (y-23)/2, .74f, 0, 5);
+      mb_box(b, px, y, 90, .62f, .24f, .94f, 0, 4);
+      mb_box(b, px, y-.47f, 90, .54f, .1f, .82f, 0, 4);
+      for (int k = 0; k < 16; k++) {
+        int prev = b->nv;
+        mb_box(b, 0, 0, 0, .42f, 1, .61f, 0, 4);
+        for (int j = prev; j < b->nv; j++) {
+          float *p = b->p+3*j, *n = b->n+3*j;
+          float a = (k+.5f+p[1]*.49f)*1.2309594f/16;
+          float c = cw_cos(a), s = cw_sin(a), nx = n[0], r = rise+side*p[0];
+          p[0] = x + (side*w*1.5f+p[0])*c - side*w*.5f;
+          p[1] = y + r*s;
+          p[2] += 90;
+          n[0] = nx*c-side*n[1]*s, n[1] = side*nx*s+n[1]*c;
+          b->uv[2*j] = (p[0]+k)/5, b->uv[2*j+1] = -p[1]/5;
+        }
+      }
+    }
+  }
+  for (int j = first; j < b->nv; j++) {
+    b->c[3*j] *= .64f, b->c[3*j+1] *= .76f, b->c[3*j+2] *= .91f;
+  }
+  first = b->nv;
+  court_dial(RG_KEEP, 0, 0, 0, .46f, 12);
+  for (int j = first; j < b->nv; j++) {
+    float *p = b->p+3*j, *n = b->n+3*j, h = p[1], ny = n[1];
+    p[0] += 55, p[1] = 38-p[2], p[2] = 90+h*6;
+    n[1] = -n[2], n[2] = ny;
+  }
+}
+
 static void build_keep(void) {
   const int R = RG_KEEP;
   shrine(R, 58, 212, CW_PI / 2);
+  court_dial(R, 55, 108, 30, 1.38f, 12);
+  keep_screen();
   keep_tower(55, 77, 8, 59, 84);
   for (int side = -1; side <= 1; side += 2) {
     keep_tower(55 + side*12, 85, 5, 47, 60);
@@ -1533,34 +1640,89 @@ static void build_under(void) {
 #define SPIRE_Z 472.0f
 #define SPIRE_STEP 0.28f
 #define SPIRE_TURN 0.2618f
+/* Sweep a straight masonry course into one sector of the spiral.
+ * Local x points out from the axis and local z follows the climb. */
+static void spiral_course(mbuf *b, float a, float y, float r, float half_width,
+                          float half_height, float rise, float shade) {
+  int first = b->nv;
+  mb_box(b, 0, 0, 0, half_width, half_height, 1, 0, 2.4f);
+  for (int j = first; j < b->nv; j++) {
+    float *p = b->p + 3*j, *n = b->n + 3*j;
+    float radial = r + p[0], t = p[2] * .5f;
+    float angle = a + t*SPIRE_TURN, c = cw_cos(angle), s = cw_sin(angle);
+    float nx = n[0], nz = n[2] - n[1]*rise/(radial*SPIRE_TURN);
+    float inv = 1/sqrtf(nx*nx + n[1]*n[1] + nz*nz);
+    b->uv[2*j] = (n[0] ? r*angle : p[0])/2.7f;
+    b->uv[2*j+1] = (n[1] ? r*angle : y+p[1])/2.7f;
+    p[0] = SPIRE_X + c*radial, p[1] += y + t*rise, p[2] = SPIRE_Z + s*radial;
+    n[0] = (nx*c - nz*s)*inv, n[1] *= inv, n[2] = (nx*s + nz*c)*inv;
+    b->c[3*j] = shade, b->c[3*j+1] = shade*.93f, b->c[3*j+2] = shade*.77f;
+  }
+}
+
 static int spire_steps;
 static void build_spire(void) {
   const int R = RG_SPIRE;
   shrine(R, 190, 448, 0);
   float base = world_height(SPIRE_X, SPIRE_Z), top = base + 30;
-  /* the tower's body collides as one box; it is drawn as the village kit's walls in ten storeys of three modules a face
-   * (brick, a beam along each storey, a window here and there), with a flagstone floor on its top */
+  /* The tower keeps one body and the original walkable stair boxes. */
   g_nodraw = true;
   box_add(R, MT_STONE, SPIRE_X, (top + base - 1) / 2, SPIRE_Z, 3.0f, (top - base + 1) / 2, 3.0f, 0, true);
   g_nodraw = false;
   mb_box(&MB[R][MT_FLAG], SPIRE_X, top - 0.1f, SPIRE_Z, 3.06f, 0.1f, 3.06f, 0, 2.4f);
+  /* Recessed bays between paired buttresses. The floor bands follow
+   * the rise per turn of the stair rather than the village modules. */
+  court_dial(R, SPIRE_X, SPIRE_Z, base, .88f, 8);
+  mbuf *stone = &MB[R][MT_MARBLE], *dark = &MB[R][MT_SLATE];
+  int marble_start = stone->nv;
+  mb_box(&MB[R][MT_STONE], SPIRE_X, (base+top-1)/2, SPIRE_Z, 2.94f, (top-base+1)/2, 2.94f, 0, 4.8f);
   for (int f = 0; f < 4; f++) {
-    float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0, yaw = cw_atan2(nx, nz), tx = cw_cos(yaw), tz = -cw_sin(yaw);
-    const int TIERS = 10;
-    float th = (top - base + 1) / (float)TIERS;
-    for (int t = 0; t < TIERS; t++)
-      for (int c = 0; c < 3; c++) {
-        float o = (float)(c - 1) * 2.02f;
-        bool win = t > 0 && t < TIERS - 1 && c == 1 && hash01(f, t, 4601) < 0.4f;
-        kit_add(win ? KB_WINDOW : KB_WALL, R, SPIRE_X + nx * 3.03f + tx * o, base - 1 + th * (float)t, SPIRE_Z + nz * 3.03f + tz * o, yaw, 1.01f, th / 3, 1);
+    float a = f*CW_PI/2, nx = cw_sin(a), nz = cw_cos(a);
+    float x = SPIRE_X + nx*2.96f, z = SPIRE_Z + nz*2.96f;
+    for (int side = -1; side <= 1; side += 2) {
+      for (int k = 0; k < 2; k++) {
+        float d = side*(k ? 1.98f : 2.52f);
+        mb_box(stone, x + d*nz, (base+top)/2, z - d*nx, k ? .12f : .25f, 15, k ? .14f : .23f, a, 3.8f);
       }
+    }
+    for (int t = 0; t < 5; t++) {
+      float floor = base + 24*SPIRE_STEP*t;
+      for (int k = -1; k <= 1; k++) {
+        float d = k*.86f, h = k ? 2.2f : 2.65f;
+        mb_box(dark, x + d*nz, floor+1.28f, z - d*nx, .32f, 1.29f, .055f, a, 2.6f);
+        for (int sd = -1; sd <= 1; sd += 2) {
+          float off = d + sd*.34f;
+          mb_box(stone, x + off*nz, floor+h*.5f, z - off*nx, .059f, h*.5f, .13f, a, 3);
+        }
+        mb_box(stone, x + d*nz, floor+h, z - d*nx, .42f, .094f, .15f, a, 3);
+      }
+      mb_box(stone, x, floor+.22f, z, 2.99f, .21f, .24f, a, 4);
+      mb_box(dark, x, floor+.5f, z, 3.035f, .07f, .28f, a, 3);
+    }
+  }
+  for (int j = marble_start; j < stone->nv; j++) {
+    stone->c[3*j] *= .43f, stone->c[3*j+1] *= .36f, stone->c[3*j+2] *= .28f;
   }
   spire_steps = (int)((top - base) / SPIRE_STEP);
   for (int i = 0; i < spire_steps; i++) {
     float a = (float)i * SPIRE_TURN, y = base + (float)(i + 1) * SPIRE_STEP;
     float cx = SPIRE_X + cw_cos(a) * 4.25f, cz = SPIRE_Z + cw_sin(a) * 4.25f, yaw = -a;
+    g_nodraw = true;
     box_add(R, MT_STONE, cx, y - 0.18f, cz, 1.35f, 0.18f, 0.62f, yaw, true);
     if (i % 2 == 0) box_add(R, MT_STONE, SPIRE_X + cw_cos(a) * 5.45f, y + 0.5f, SPIRE_Z + cw_sin(a) * 5.45f, 0.1f, 0.6f, 0.62f, yaw, true);
+    g_nodraw = false;
+    float wear = .64f + .28f*hash01(i, 3, 502);
+    spiral_course(&MB[R][MT_FLAG], a, y-.18f, 4.25f, 1.35f, .18f, 0, wear);
+    spiral_course(stone, a, y-.089f, 5.54f, .14f, .088f, 0, .85f);
+    spiral_course(stone, a, y+.11f, 5.45f, .152f, .16f, SPIRE_STEP, .68f);
+    spiral_course(stone, a, y+.91f, 5.45f, .16f, .08f, SPIRE_STEP, .85f);
+    spiral_course(dark, a, y+1.014f, 5.45f, .184f, .025f, SPIRE_STEP, .61f);
+    if (i%2 == 0) {
+      float x = SPIRE_X + cw_cos(a)*5.45f, z = SPIRE_Z + cw_sin(a)*5.45f;
+      mb_box(stone, x, y+.54f, z, .117f, .48f, .16f, yaw, 2.5f);
+      mb_box(stone, x, y+.33f, z, .15f, .08f, .21f, yaw, 2.5f);
+      mb_box(stone, x, y+.8f, z, .15f, .075f, .21f, yaw, 2.5f);
+    }
   }
   /* the top: a parapet on three sides (the stair arrives on the fourth) */
   float la = (float)(spire_steps - 1) * SPIRE_TURN, ca = cw_cos(la), sa = cw_sin(la);
