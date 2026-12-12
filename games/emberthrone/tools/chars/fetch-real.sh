@@ -3,8 +3,7 @@
 #   MPFB 2.0.18, the MakeHuman plugin for Blender (GPL-3.0-or-later; a tool, nothing of it ships), installed into the
 #     flatpak Blender's user extensions
 #   MakeHuman's asset packs, CC0 1.0 (static.makehumancommunity.org/assets/assetpacks.html): the system assets (base
-#     skins, eyes, brows, lashes, teeth, hair), skins02 (a freckled skin), suits02 (the tunic, trousers, boots and
-#     robes) and faceunits01 (the ARKit face units as MakeHuman targets), unpacked into out/mh/data
+#     skins, eyes, brows, lashes, teeth, hair), suits02 (the tunic, trousers, boots and robes) and faceunits01 (the ARKit face units as MakeHuman targets), unpacked into out/mh/data
 #   ambientCG's PBR sets, CC0 1.0 (ambientcg.com), unpacked into out/pbr
 # The licences: LICENSE-real-cast.txt beside this script. Needs curl, unzip, sha256sum, flatpak Blender (5.x).
 set -euo pipefail
@@ -21,7 +20,6 @@ MPFB=$(get https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f0
 flatpak run --filesystem=home org.blender.Blender --command extension install-file -r user_default -e "$MPFB" >/dev/null
 MH=https://files.makehumancommunity.org
 for p in "asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107" \
-         "asset_packs/skins02/skins02_cc0.zip 1613f1ef3afca53094511d26620ed7cf1d2dedc29ed3d384d60bdebe250698ae" \
          "asset_packs/suits02/suits02_cc0.zip 437f4d7ab92b698c1fb1047e7d62b22c11f195b2473e936118661dc8e6b7eb7a" \
          "functional/faceunits01.zip d113107bd7eb59f3af4df6fc0ec29bfcc593f496d0b336aec14f086a80ce7146"; do
   set -- $p

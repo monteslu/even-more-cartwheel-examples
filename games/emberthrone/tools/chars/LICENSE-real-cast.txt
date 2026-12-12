@@ -5,9 +5,8 @@ MakeHuman assets: CC0 1.0 Universal (public domain dedication), https://creative
   The MakeHuman community's asset packs (https://static.makehumancommunity.org/assets/assetpacks.html), each asset
   listed there and in the pack's own index (packs/<pack>.json: "license": "CC0") as CC0:
     makehuman_system_assets_cc0.zip  the base mesh's skins (young/middleage/old caucasian), eyes, eyebrows, eyelashes,
-                                     teeth, hair (ponytail01, short02, short04, long01); MakeHuman's own assets,
+                                     teeth, hair (ponytail01, short02, short04, bob01, bob02); MakeHuman's own assets,
                                      released as CC0 in September 2020 (their files say so)
-    skins02_cc0.zip                  toigo_light_skin_female_freckles (CC0)
     suits02_cc0.zip                  rehmanpolanski_viking_tunic, _pants, _boots; donitz_monk_robe (CC0)
     faceunits01.zip                  the 52 ARKit face units as MakeHuman targets (Mika Suominen, CC0)
   sha256 of each download: in fetch-real.sh. The base mesh, its macro targets and the game-engine skeleton with its

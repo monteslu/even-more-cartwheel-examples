@@ -5,10 +5,10 @@
 // run, so each view is its own host. Optional frame bursts: --burst N writes N frames 4 ticks apart from the game view.
 //
 //   node games/emberthrone/tools/look-chars.mjs <cart.wasc> <out dir> [--gpu gl|webgpu|both] [--only wayfarer,brute]
-//        [--views game,portrait,body] [--burst 12] [--cmd "<request>"]...
+//        [--views game,portrait,body] [--burst 12] [--cmd "<request>"]... [--missing <file>]
 //
 // Writes <out dir>/<gpu>-<name>-<view>.png (and -<view>-b<k>.png for a burst).
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { call } from '../../../tests/lib/romdev.mjs';
 
@@ -19,7 +19,8 @@ const CAST = {
 };
 const args = process.argv.slice(2);
 const pos = [];
-let gpus = ['gl'], only = null, views = ['game', 'portrait', 'body'], burst = 0;
+let gpus = ['gl'], only = null, views = ['game', 'portrait', 'body'], burst = 0, missingOut = null;
+const missing = new Set();
 const cmds = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -28,6 +29,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--views') views = args[++i].split(',');
   else if (a === '--burst') burst = +args[++i];
   else if (a === '--cmd') cmds.push(args[++i]);
+  else if (a === '--missing') missingOut = args[++i];
   else pos.push(a);
 }
 const [cart, outDir] = pos;
@@ -64,8 +66,13 @@ for (const gpu of gpus)
           const looks = Array.from({ length: burst }, (_, k) => ({ frame: 4 * (k + 1), shot: join(resolve(outDir), `${gpu}-${name}-${view}-b${k}.png`) }));
           await call('frame', { op: 'step', frames: 4 * burst + 1, looks }, session, { timeoutMs: 600000 });
         }
+        if (missingOut) { // the draw states the program table lacks (the pipeline request), for programs.mjs --table --missing
+          const p = unwrap(await call('wasm', { op: 'command', text: 'pipeline' }, session));
+          for (const st of String(p && p.missing_states || '').split('\n').map((l) => l.trim()).filter(Boolean)) missing.add(st);
+        }
       } finally {
         await call('host', { op: 'shutdown' }, session).catch(() => {});
       }
     }
   }
+if (missingOut) { writeFileSync(missingOut, [...missing].join('\n') + (missing.size ? '\n' : '')); console.log(`${missing.size} missing state(s) -> ${missingOut}`); }

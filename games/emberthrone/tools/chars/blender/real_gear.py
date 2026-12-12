@@ -879,12 +879,12 @@ def skirt(surf, J, g, name):
             d = P[i][j] - V((0, cy, P[i][j].z))
             rmax = max(rmax, d.length)
             t = i / (n - 1)
-            P[i][j] = V((0, cy, P[i][j].z)) + d.normalized() * (rmax + g.get('flare', 0.12) * t * t)
+            P[i][j] = V((0, cy, P[i][j].z)) + d.normalized() * (rmax + g.get('flare', 0.12) * t ** 1.5)
     o = grid_object(name, P, closed)
     outward(o, lambda p: V((0, cy, p.z)))
     sz = grid_size(P, closed)
     o.vertex_groups.new(name='SkirtSrc').add(range(len(o.data.vertices)), 1.0, 'REPLACE')
-    finish(o, g.get('thick', 0.004), bevel=0.0)
+    finish(o, g.get('thick', 0.0), bevel=0.0)  # (a thin shell drawn both ways, as cloth: view.c casts its shadow from the back faces)
     out = [piece(o, g['mat'], sz, part='skirt')]
     hz = J['Hips'].z
 

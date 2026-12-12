@@ -278,6 +278,18 @@ def pose_rest(rig, sp):
         pb.rotation_mode = 'QUATERNION'
         pb.rotation_quaternion = q
         log('arm', side, 'from', round(ang, 1), 'to', sp.get('arm_out', 8))
+        # the legs straight down from the hips (MakeHuman stands with its feet apart: the clips' legs turn from this
+        # rest, and the coats' and robes' leg capsules hang from it): each thigh turned so its ankle is under its hip
+        th = rig.data.bones['thigh_' + side]
+        ft = rig.data.bones['foot_' + side]
+        v = ft.head_local - th.head_local
+        a = math.atan2(v.x, -v.z)
+        R = Matrix.Rotation(a, 3, 'Y') if v.z < 0 else Matrix.Identity(3)
+        M = th.matrix_local.to_3x3()
+        pt = rig.pose.bones['thigh_' + side]
+        pt.rotation_mode = 'QUATERNION'
+        pt.rotation_quaternion = (M.inverted() @ R @ M).to_quaternion()
+        log('leg', side, 'splay', round(math.degrees(a), 1))
     bpy.context.view_layer.update()
 
 
@@ -585,7 +597,7 @@ def skin_maps(sp, body, teeth, size, hair=None):
     nrm = T.normal_from_height(hp * 10, sp.get('skin_bump', 0.8))
     # skin roughness: 0.55, oilier (lower) where the paint is redder and darker (lips), never shiny
     red = np.clip((col[..., 0] - col[..., 1]) * 3, 0, 1)
-    rough = np.clip(0.58 - 0.12 * red + hp * 0.6, 0.38, 0.75)
+    rough = np.clip(0.64 - 0.1 * red + hp * 0.6, 0.45, 0.8)
     orm = np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1)
     # the teeth into the bottom-left free square of the MakeHuman layout (left of the hands, under the legs' islands)
     tex = mhmat_tex(find_mhmat(mh('teeth', 'teeth_base', 'teeth_base.mhclo')))
@@ -954,13 +966,13 @@ def build(sp):
         if p['role'] == 'eyes':
             drop_cornea(p)
             p['co'] = np.array([v.co[:] for v in p['obj'].data.vertices], np.float32)
-        if p['role'] == 'clothes' and p['spec'].get('decimate'):
+        if p['role'] in ('clothes', 'hair') and p['spec'].get('decimate'):
             decimate(p, p['spec']['decimate'])
         if p['role'] == 'body' and sp.get('hands', 0.45) < 1:
             p['hand_share'] = sp.get('hands', 0.45)
             decimate(p, 'hands')
-        if p['role'] in sp.get('decimate', {'teeth': 0.15, 'eyes': 0.5}):
-            decimate(p, sp.get('decimate', {'teeth': 0.15, 'eyes': 0.5})[p['role']])
+        if p['role'] in sp.get('decimate', {'teeth': 0.35, 'eyes': 0.5}):
+            decimate(p, sp.get('decimate', {'teeth': 0.35, 'eyes': 0.5})[p['role']])
         add_keys(p)
         rename_groups(p['obj'])
     delete_masked(b, parts[0]['masks'])

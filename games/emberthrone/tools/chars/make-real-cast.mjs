@@ -52,6 +52,7 @@ function material(glb, d, g) {
   if (g.cls === 'eye') { o.normal = 0.3; if (g.glow) o.emissive = [2.5, 2.5, 2.5]; }
   if (g.glow && g.cls !== 'eye') o.emissive = g.glow;
   if (g.cls === 'hair') { o.alphaMode = 'MASK'; o.alphaCutoff = 0.42; o.doubleSided = true; }
+  if (g.cls === 'robe') o.doubleSided = true;
   // the cloth's material is the one the game tints per region and per keeper (view.c tint_outfit, tale.c tint_mat)
   const name = g.cls === 'outfit' ? 'outfit_outfit' : g.cls + '_' + g.key;
   return glb.pbr(name, TEX, g.set, o);

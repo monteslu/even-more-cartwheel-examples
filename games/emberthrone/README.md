@@ -74,9 +74,12 @@ through them); after their biggest blows they stand spent for a moment, open to 
 | `emberthrone` | the game |
 | `emberthrone_auto` | the bot plays the whole game through the controls (hosts that send no input, the gates, the soak) |
 | `emberthrone_bench` | the perf gate's scene: the bot in the Tidecaller's fight |
-| `tools/chars/build-cast.sh` | the characters: CC0 bases dressed and recoloured in headless Blender (`tools/chars/blender`), then written on the full source skeleton (`tools/chars/make-characters.mjs`) |
+| `tools/chars/build-real-cast.sh` | the characters: realistic figures from MakeHuman's CC0 assets through MPFB 2 in headless Blender (`tools/chars/blender/real_cast.py`: bodies, skins, faces with ARKit morph targets, hair, clothes, generated leather and plate, PBR atlases from ambientCG's CC0 materials), then written on the full skeleton (`tools/chars/make-real-cast.mjs`); `tools/chars/fetch-real.sh` installs MPFB and fetches the assets |
+| `tools/chars/build-cast.sh` | the earlier cast: CC0 bases dressed and recoloured in headless Blender, written on the full source skeleton (`tools/chars/make-characters.mjs`) |
 | `tools/chars/fetch-anims.sh` | the motion: the CC0 Universal Animation Library 1 and 2 fetched and checked, the game's clips picked, joined, timed and filled in (`tools/chars/blender/build_anims.py`) into `assets/anim/ual.glb`, which the packer retargets onto each figure (`assets/models/*.glb.cwimport`) |
 | `tools/capture-chars.sh` | close-ups of the cast at the game camera's distance and at a portrait's |
+| `tools/look-chars.mjs` | the same close-ups on romdev (GL and WebGPU), with frame bursts and the draw states the program table lacks |
+| `tools/look-talk.mjs` | a story scene played on romdev, the director's shots through it, and the speaking faces' jaw (tale.jaw_max, tale.mouth_ok) |
 | `tools/make-ground.mjs` | the terrain's eight ground layers, painted in the world kit's hand-painted style (soft patches, brush strokes, rock facets in shadow between the cliffs' rocks, paving stones) and checked to tile |
 | `tools/make-stylized.mjs` | the world kit from the CC0 Quaternius packs (see CREDITS): the trees, boulders and cliff pieces (cliffs.glb: grey and desert stone), the foliage the terrain scatters and the reeds, the pebbles, the glowcap mushroom, the village props, the raiders' axe, the village building pieces (village.glb: walls, a windowed wall, a roof, a gable), and the buildings' six painted materials (stone, the keep's brick, the temple's ashlar, flagstones, planks, roof tiles) |
 | `tools/make-world-assets.mjs` | the iron and metal textures, props (the maul with its forged head), the other regions' old trees (leaf cards), the painted cloud layer and the contrast grade |
