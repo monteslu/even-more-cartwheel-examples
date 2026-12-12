@@ -1297,6 +1297,18 @@ static void cmd_moss(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "]}");
 }
 
+/* Distance from the worn edge of the marsh cutting. The ramps keep
+ * their broad, level walking surface under the narrower soil track. */
+static float cutting_edge(float x, float z) {
+  if (x < 319 || x > 404) return 100;
+  float axis = 282 + (x-360)*(x<360 ? 2.f/3 : .5f);
+  if (fabsf(z-axis) > 10) return 100;
+  float bend = 1.48f*cw_sin(.185f*x)+.52f*cw_sin(.43f*x);
+  float width = 1.12f+1.16f*fbm(x/5,z/4,1921,3);
+  width += 3.8f*(1-smooth01(319,329,x)) + 1.2f*smooth01(398,404,x);
+  return fabsf(z-axis-bend) - width;
+}
+
 /* A footworn trail from the marsh ramp to the shrine and on to the
  * chest. Keep the soil and the fern beds on the same winding edge. */
 static float wood_trail(float x, float z) {
@@ -1396,6 +1408,13 @@ static void paint_land(void) {
         float trail = wood_trail((float)x, (float)z);
         if (trail > .95f) base = over = 2, blend = 0;
         else if (trail > .05f) over = 2, blend = (int)(255*trail);
+      }
+      float verge = cutting_edge(x,z);
+      if (verge < 8 && slope < .85f) {
+        base = over = n < .41f ? 5 : 0;
+        blend = 0;
+        if (verge < -.75f) base = over = 2;
+        else if (verge < .85f) over = 2, blend = (int)(255*(1-smooth01(-.75f,.85f,verge)));
       }
       /* Ochre dust collects along the canyon road and between the two
        * wheel tracks. Work on the control map after the ramps are laid
@@ -4815,6 +4834,27 @@ static bool place_cliffs_step(void) {
     if (PC.gz < WORLD_N - 8) return false;
     PC.phase = 3;
   }
+  /* Offset shelves frame each bend of the marsh cutting. Keep them
+   * on steep ground, embedded at both near and distant terrain levels. */
+  for (int j = 0; j < 44 && ncl < MAXCLIFF; j++) {
+    float x = 323 + j*1.78f + hash01(j,0,1922)*1.6f;
+    float side = (j%7 < 3 ? -1 : 1);
+    float axis = 282 + (x-360)*(x<360 ? 2.f/3 : .5f);
+    float w = 1.6f+2.75f*hash01(j,2,1922), h = 4.6f+8.6f*hash01(j,3,1922);
+    /* A thin slab, long axis parallel to the contour. Find the low
+     * edge of the face before trying progressively higher ledges. */
+    for (float d = 4.75f; d < 14; d += .75f) {
+      float z = axis + d*side;
+      if (tslope(x,z)<.68f || !face_clear(x,z,w)) continue;
+      cliff c;
+      float yaw = (x<360 ? -.59f : -.46f) + .26f*(hash01(j,0,1919)-.5f);
+      if (!rock_make(&c,RG_WOOD,j%3,x,z,yaw,.015f,w,h,1.24f+.16f*w,.75f) ||
+          rock_over_walkable(&c)) continue;
+      rock_tint(&c,j,1923);
+      CL[ncl++] = c;
+      break;
+    }
+  }
   /* Wind-carved fins rise in pairs and split along the ravine. Place their
    * toes clear of the routes, with collision inside each sandstone core. */
   static const float fins[][5] = {
@@ -5148,7 +5188,8 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       float x = (float)i + 0.5f, z = (float)j + 0.5f;
       int rg = -1;
       land(x, z, NULL, &rg);
-      if (rg < 0 || !FOLIAGE_IN[rg]) continue;
+      float verge = cutting_edge(x,z);
+      if (verge >= 8 && (rg < 0 || !FOLIAGE_IN[rg])) continue;
       if (rg == RG_CANYON && x>198 && x<218 && z>96 && z<111) continue;
       /* the nearest path or stair edge (negative inside it) */
       float dp = 1e9f;
@@ -5184,6 +5225,11 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
           reeds[j * (R + 1) + 1 + i] = (uint8_t)(255 * fringe * smooth01(.44f, .68f, bed) * bank);
         }
         if (w < 0.12f) continue;
+      }
+      if (verge < 8) {
+        float clump = fbm(x/5,z/3,1925,3);
+        dp = verge + .7f*(clump-.5f);
+        if (clump < .42f) dp += 6;
       }
       if (rg == RG_WOOD && wood_trail(x,z) > .28f) continue;
       if (rg == RG_MEADOW) dp += 1.35f + 0.85f * fbm(x / 5, z / 5, 1407, 2);
