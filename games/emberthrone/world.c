@@ -123,7 +123,9 @@ static const ramp RAMPS[] = {
   { 238, 216, 8.6f, 206, 222, 12.4f, 2.8f, 3, 2 },         /* marsh to the meadow (the shortcut) */
   { 120, 241, 12.2f, 97, 232, 16.5f, 3.2f, 4, 2 },         /* meadow to the keep's gate and up */
   { 97, 232, 16.5f, 80, 214, 22, 3.2f, 4, 6 },
-  { 63, 192, 22, 58, 125, 30, 3.0f, 3, 6 },                /* the courtyard to the throne (the long ramp) */
+  /* Carry the grade beneath both parapets (5.35 m from the centre).
+   * Leave room for the terrain sampler beyond the inside faces. */
+  { 63, 192, 22, 58, 125, 30, 5.85f, 3, 6 },
   { 160, 300, 12.6f, 160, 252, 12.2f, 2.0f, 2, 2 },        /* the paths (painted, nearly flat) */
   { 160, 252, 12.2f, 160, 211, 12.2f, 2.0f, 2, 2 },
   { 160, 252, 12.2f, 122, 241, 12.2f, 1.8f, 2, 2 },
