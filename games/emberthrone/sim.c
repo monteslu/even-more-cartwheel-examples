@@ -272,9 +272,9 @@ static void camera_step(const input *in) {
   if (t && alive(t)) {
     /* locked: behind the player, looking past them at the target */
     float b = bearing(p, t) + CW_PI; /* the camera's yaw points the view along the bearing */
-    /* Ease past alternating light wells and the sunlit canyon fins. */
+    /* Ease past alternating light wells, willow crowns and sunlit canyon fins. */
     int region = world_region_at(c.x, c.z);
-    float rate = region == RG_UNDER ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
+    float rate = (region == RG_UNDER || region == RG_MARSH) ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
     rate = lerpf(rate, 2.65f, road);
     /* A reverse lock on the Tidecaller can put the lens between
      * the two actors looking at the floor. Cut to the fitted pair
@@ -430,6 +430,13 @@ static void camera_step(const input *in) {
     }
   }
   S.cam_pos = cp3, S.cam_target = look;
+  /* A wall can shorten the boom to arm's length. Follow the torso down
+   * through a forward roll without moving the collision origin off the head. */
+  if (np == 1 && S.cam_lock == 0 && p->state == ST_DODGE && !p->dodge_dir) {
+    float close = 1-cw_smoothstep(1.2f, 2.9f, S.cam_dist);
+    float tuck = cw_smoothstep(1, 11, p->st_t)*(1-cw_smoothstep(22, 37, p->st_t));
+    S.cam_target.y -= .70f*close*tuck;
+  }
   /* In the open canyon a lock can frame two actors ten metres apart.
    * The lens pulls back gradually. Slide the aim toward the midpoint
    * as that room becomes available, keeping the hero in the shot. */

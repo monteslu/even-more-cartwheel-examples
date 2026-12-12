@@ -535,33 +535,46 @@ if (want('clouds')) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, u = x / N, v = y / N;
     const streak = smooth(0.6, 0.72, fbm(u, v, 2, 5, 93)) * smooth(0.45, 0.6, fbm(u * 1, v, 6, 2, 94)) * 0.3;
-    const k = smooth(0.2, 0.75, L[i]);
-    const c = [0.8 + 0.2 * k, 0.82 + 0.18 * k, 0.95 + 0.05 * k];
-    const a = Math.max(A[i], streak), o = i * 4;
+    const billow = fbm(u,v,21,5,182)-.5;
+    const k = smooth(.1,1.08,L[i]+billow*.94);
+    const c = [.54+.46*k,.59+.35*k,.7+.16*k];
+    const body = smooth(.28,.79,.11*A[i]+.89*B[i]+.7*billow);
+    const a = Math.max(body, streak*.74), o = i * 4;
     px[o] = Math.round(255 * c[0]); px[o + 1] = Math.round(255 * c[1]); px[o + 2] = Math.round(255 * c[2]); px[o + 3] = Math.round(255 * a);
   }
   save(join(TEX, 'clouds_c.png'), N, N, 4, px);
   console.log('clouds');
 }
 
-// ── the grade: a contrast S-curve and a little saturation, as a 33^3 .cube the PostProcess applies after tone mapping
+// Soft radial occlusion profile for the actors' contact decals.
+if (want('contact')) {
+  const n = 96, px = new Uint8Array(n*n*4).fill(255);
+  for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
+    const d = Math.hypot(2*(x+.5)/n-1,2*(y+.5)/n-1);
+    px[(y*n+x)*4+3] = Math.round(255*Math.exp(-5*d*d)*(1-smooth(.75,1,d)));
+  }
+  save(join(TEX,'fx','contact.png'),n,n,4,px);
+}
+
+// A softer toe for skin in shade, a long shoulder for the bright sky.
+// Compress chroma towards both endpoints and split the cool and warm
+// tones by luminance. Bake the whole transform into the existing LUT.
 if (want('luts')) {
   mkdirSync(join(ROOT, 'grade'), { recursive: true });
-  const N = 33, a = 10.5, mid = 0.4;
-  const sig = (x) => 1 / (1 + Math.exp(-a * (x - mid)));
-  const s0 = sig(0), s1 = sig(1), curve = (x) => (sig(x) - s0) / (s1 - s0);
-  const lines = ['TITLE "emberthrone contrast"', `LUT_3D_SIZE ${N}`];
+  const N = 33, a = 11.65, mid = .434;
+  const sig = x => 1/(1+Math.exp(-a*(x-mid)));
+  const toe = sig(0), span = sig(1)-toe;
+  const film = x => .008+.976*(.135*x+.865*(sig(x)-toe)/span);
+  const lines = ['TITLE "emberthrone dusk"', `LUT_3D_SIZE ${N}`];
   for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
-    let c = [r / (N - 1), g / (N - 1), b / (N - 1)].map((x) => Math.max(0, (x - 0.06) / 0.94)).map((x) => x * 0.1 + curve(x) * 0.9); // a black point under the fog and the sky fill, then the S-curve
-    const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    // Add depth according to luminance so a copper or blue edge keeps its hue.
-    // Taper both colour washes toward paper white and true black.
-    const split = Math.tanh(5 * (l - 0.41));
-    const strength = 4 * l * (1 - l);
-    const wash = [0.014, 0, -0.032];
-    c = c.map((x, i) => Math.min(1, Math.max(0,
-      l + (x - l) * 0.79 + strength * split * (0.043 + wash[i]))));
-    lines.push(c.map((x) => x.toFixed(5)).join(' '));
+    const rgb = [r,g,b].map(c=>film(c/(N-1)));
+    const l = .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+    const sat = .74-.13*smooth(.64,.99,l);
+    const cool = (1-smooth(.09,.52,l))*smooth(0,.09,l);
+    const warm = smooth(.38,.84,l);
+    const split = [-.016*cool+.022*warm, .004*cool+.004*warm, .037*cool-.031*warm];
+    const c = rgb.map((x,k)=>Math.max(0,Math.min(1,l+(x-l)*sat+split[k]+.112*l*(1-l)*Math.tanh(6*(l-.42)))));
+    lines.push(c.map(x=>x.toFixed(5)).join(' '));
   }
   writeFileSync(join(ROOT, 'grade', 'contrast.cube'), lines.join('\n') + '\n');
   console.log('lut');

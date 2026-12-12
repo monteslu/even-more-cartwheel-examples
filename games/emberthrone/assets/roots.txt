@@ -89,6 +89,7 @@ story/ember.cwspeech
 story/ember.cwstory
 textures/clouds_c.png
 textures/fx/beech.png
+textures/fx/contact.png
 textures/flag_c.png
 textures/flag_n.png
 textures/flag_orm.png

@@ -43,6 +43,7 @@ typedef struct rig {
   /* the bones read every tick (the director's subjects, the weapon in hand), looked up once when the rig is made
    * (rig_bones), and each hand's and the head's joints below the chest, top down (view_subject) */
   t3_object *b_head, *b_chest, *b_hand_l, *b_hand_r, *b_maul, *b_flask;
+  t3_object *foot[2];
   t3_object *b_path[3][8];
   int b_npath[3];
   const char *clip;
@@ -203,6 +204,7 @@ static void rim(t3_object *o, int kind) {
       }
       cw_rim_light_desc d = cw_rim_light_default();
       d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.32f : kind >= K_THORN ? 0.28f : 0.25f, d.power = 4.1f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
+      if (kind <= K_WARDEN && mat->name && !strncmp(mat->name, "leather_", 8)) d.strength = .08f;
       if (kind == K_RAIDER && mat->name && !strcmp(mat->name, "outfit_outfit")) {
         mat->normal_scale = (t3_vec2){ .6f, .6f };
         d.strength = .029f;
@@ -458,6 +460,7 @@ bool view_bones_old(void) {
 /* the bones a tick reads, once: a lookup by name searches the whole figure (a hundred objects and more) */
 static void rig_bones(rig *r) {
   t3_object *in = r->inst;
+  r->foot[0] = t3_object_get_by_name(in, "FootL"), r->foot[1] = t3_object_get_by_name(in, "FootR");
   r->b_head = t3_object_get_by_name(in, "Head"), r->b_chest = t3_object_get_by_name(in, "Chest");
   r->b_hand_l = t3_object_get_by_name(in, "HandL"), r->b_hand_r = t3_object_get_by_name(in, "HandR");
   r->b_maul = t3_object_get_by_name(in, "Maul"), r->b_flask = t3_object_get_by_name(in, "Flask");
@@ -728,6 +731,63 @@ static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
 }
 
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e);
+/* Broad occlusion from the body and a smaller contact under each boot.
+ * Project onto the depth buffer so the falloff follows slopes and stairs.
+ * Eight nearby rigs share one set of multiply decals, even after a jump. */
+enum { CONTACTS = 8 };
+static cw_node contact[CONTACTS][3];
+static int active_contacts;
+
+static void contact_init(cw_node root) {
+  active_contacts=0;
+  for (int i=0; i<CONTACTS; i++) for (int j=0; j<3; j++) {
+    char name[32];
+    snprintf(name,sizeof name,"Contact%d_%d",i,j);
+    cw_node n=contact[i][j]=cw_node_new("Decal3D",name);
+    cw_node_add_child(root,n);
+    cw_node_set(n,"texture",cw_val_string("textures/fx/contact.png"));
+    cw_node_set(n,"blend",cw_val_enum("MULTIPLY"));
+    cw_node_set(n,"normal_fade",cw_val_float(.34f));
+    cw_node_set(n,"edge_fade",cw_val_float(.38f));
+    cw_node_set(n,"color",cw_val_color(0,0,0,0));
+    cw_node3d_set_rotation(n,(t3_vec3){-CW_PI/2,0,0});
+  }
+}
+
+static void contact_place(cw_node n, t3_vec3 p, float width, float depth, float opacity) {
+  /* The scene nodes have already run. Set the projector on the same
+   * interpolated frame as the bones, before the decal pass reads it. */
+  t3_object *o=cw_node3d_object(n);
+  if (o) t3_object_set_position(o,p.x,p.y,p.z);
+  cw_node_set(n,"size",cw_val_vec3(width,width,depth));
+  cw_node_set(n,"color",cw_val_color(.027f,.047f,.09f,opacity));
+}
+
+static void contacts_update(void) {
+  int used=0;
+  for (int i=0; i<MAXA && used<CONTACTS; i++) {
+    const rig *r=&RIG[i];
+    if (!S.a[i].used || !r->made || !cw_node_valid(r->root) || r->rd || r->still || S.a[i].state==ST_DEAD) continue;
+    t3_object *root=cw_node3d_object(r->root);
+    if (!root || !root->visible) continue;
+    t3_vec3 p=t3_mat4_get_position(&root->matrix_world);
+    float d2=dist2(p.x,p.z,S.cam_pos.x,S.cam_pos.z);
+    if (d2>=225) continue;
+    float fade=cw_clampf((225-d2)/125,0,1), g=GEN_SCALE[r->kind];
+    contact_place(contact[used][0],p,2.05f*g,.78f*g,.365f*fade);
+    for (int j=0;j<2;j++) {
+      t3_object *foot=r->foot[j];
+      t3_vec3 f=foot ? t3_vec3_apply_mat4((t3_vec3){0,-ANKLE[r->kind],.068f},&foot->matrix_world) : p;
+      float weight=foot ? cw_clampf(1-(f.y-p.y)/(.45f*g),0,1) : 0;
+      contact_place(contact[used][j+1],f,.68f*g,.54f*g,.655f*fade*weight);
+    }
+    used++;
+  }
+  for (int i=used;i<active_contacts;i++) for (int j=0;j<3;j++)
+    cw_node_set(contact[i][j],"color",cw_val_color(0,0,0,0));
+  active_contacts=used;
+}
+
 /* The figures (the actors' rigs, the guide and the keepers) hang off top nodes of their own, one per region
  * ("Figures0" to "Figures7": a region's raiders under its own, the rest under the meadow's), whose world matrices the
  * game keeps (cw_render3d_set_world_static): the engine's once-a-view update of the scene's world
@@ -757,6 +817,7 @@ static void figures_hook(cw_tree *t, double alpha, void *u) {
     t3_object *o = cw_node3d_object(r->root);
     if (o && o->visible) t3_object_update_matrix_world(o, false);
   }
+  contacts_update();
   tale_figures_update();
 }
 cw_node view_figures(void) { return V_figures[RG_MEADOW]; }
@@ -768,6 +829,7 @@ static void figures_init(cw_node root) {
     cw_node_add_child(root, V_figures[g]);
     cw_render3d_set_world_static(V_figures[g], true);
   }
+  contact_init(root);
   cw_tree_add_hook(cw_node_tree(V_figures[0]), 2, 1 << 19, figures_hook, NULL);
 }
 static int init_stage;

@@ -22,6 +22,7 @@
 #include <time.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/environment.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/physics_nodes.h"
@@ -3864,6 +3865,17 @@ void world_colour(float x, float y, float z, float dt) {
    * it, especially when the camera pans through the white pillars. */
   t.density += .005f*court*w[RG_MARSH]/sum;
   float crossing = smooth01(166, 196, z)*(1-court);
+  /* Diffuse light under the willows softens the pan across pale gravel. */
+  float bank = (1-smooth01(182,211,z))*w[RG_MARSH]/sum;
+  t.sun_e *= 1-.35f*bank;
+  t.hemi *= 1+.18f*bank;
+  /* Snow bounces light into the shaded side of the trail. */
+  float snow = w[RG_HEIGHTS]/sum;
+  t.amb_e *= 1+.16f*snow;
+  t.hemi *= 1+.17f*snow;
+  t.sky[0] *= 1-.12f*snow;
+  t.sky[2] *= 1+.09f*snow;
+  t.amb[0] *= 1-.09f*snow;
   t.expo *= 1+(.16f*crossing-.28f*court)*w[RG_MARSH]/sum;
   /* Deep shade between the towers and softer bounce on the lower court. */
   float keep = w[RG_KEEP]/sum*smooth01(120,139,z);
@@ -3871,6 +3883,16 @@ void world_colour(float x, float y, float z, float dt) {
   t.amb_e *= 1+.31f*keep+.61f*arcade;
   t.hemi *= 1+.27f*keep+.57f*arcade;
   t.expo *= 1+.06f*keep+.09f*arcade;
+  /* Preserve the directional sky fill at the expense of uniform ambient.
+   * Keep shaded vertical surfaces cool and give their undersides bounce. */
+  float day = 1-w[RG_UNDER]/sum;
+  t.amb_e *= 1-.21f*day;
+  t.hemi *= 1+.18f*day;
+  t.gnd[0] *= 1+.19f*day;
+  t.gnd[1] *= 1+.09f*day;
+  t.sky[2] *= 1+.09f*day;
+  t.expo *= 1+(.14f*w[RG_MEADOW]+.12f*w[RG_MARSH]+.138f*w[RG_WOOD]
+                   -.098f*w[RG_HEIGHTS]-.085f*w[RG_SPIRE]-.04f*w[RG_KEEP])/sum;
   float *cf = (float *)&CUR;
   float e = CUR_SET ? 1 - cw_exp(-dt * 1.5f) : 1;
   CUR_SET = true;
@@ -3881,20 +3903,26 @@ void world_colour(float x, float y, float z, float dt) {
    * border with the sky fill so a change of biome never cuts the light. */
   cw_node_set(W_haze, "color", cw_val_color(CUR.fog[0], CUR.fog[1], CUR.fog[2], 1));
   cw_node_set(W_haze, "volumetric_albedo", cw_val_color(0.12f + CUR.fog[0], 0.15f + CUR.fog[1], 0.2f + CUR.fog[2], 1));
-  cw_node_set(W_haze, "density", cw_val_float(0.0018f + 0.76f * CUR.density));
+  cw_node_set(W_haze, "density", cw_val_float(0.0038f + 0.61f * CUR.density));
   cw_node_set(W_env, "ambient_color", cw_val_color(CUR.amb[0], CUR.amb[1], CUR.amb[2], 1));
   { const char *a = getenv("ADV_PROBE_AMBK"), *x = getenv("ADV_PROBE_EXPOK"); if (a) g_amb_k = (float)atof(a); if (x) g_expo_k = (float)atof(x); }
   cw_node_set(W_env, "ambient_energy", cw_val_float(CUR.amb_e * g_amb_k));
   cw_node_set(W_env, "sky_color", cw_val_color(CUR.sky[0], CUR.sky[1], CUR.sky[2], 1));
   cw_node_set(W_env, "ground_color", cw_val_color(CUR.gnd[0], CUR.gnd[1], CUR.gnd[2], 1));
   cw_node_set(W_env, "hemi_energy", cw_val_float(CUR.hemi * g_amb_k));
-  cw_node_set(W_sun, "color", cw_val_color(CUR.sun[0], CUR.sun[1], CUR.sun[2], 1));
-  cw_node_set(W_sun, "energy", cw_val_float(CUR.sun_e));
+  /* ProceduralSky would overwrite the regional key on each pre-render.
+   * Follow its solar bearing here and keep one owner for the key. */
+  cw_sky_state sky;
+  cw_sky_get_state(W_tree, &sky);
+  if (sky.active)
+    cw_node3d_look_at(W_sun, t3_vec3_sub(cw_node3d_position(W_sun), sky.sun_direction), (t3_vec3){0,1,0});
+  cw_node_set(W_sun, "color", cw_val_color(CUR.sun[0], CUR.sun[1]*.93f, CUR.sun[2]*.86f, 1));
+  cw_node_set(W_sun, "energy", cw_val_float(.77f*CUR.sun_e+1.06f));
   cw_node_set(W_post, "exposure", cw_val_float(CUR.expo * g_expo_k));
   /* Open country needs a firmer black point under the broad skylight.
    * Follow the same feathered region weights as the light. */
   static float grade;
-  float target = .67f+(.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
+  float target = .67f+(.21f*w[RG_UNDER]+.33f*w[RG_MEADOW]+.32f*w[RG_WOOD]+.19f*w[RG_SPIRE]+.32f*w[RG_CANYON]+
                        (.33f-.09f*court)*w[RG_MARSH]+.1f*w[RG_KEEP])/sum - .10f*arcade - .043f*ring;
   grade += (target-grade)*e;
   cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
@@ -4054,6 +4082,8 @@ static void place_trees(void) {
         if (rg == RG_WOOD && dist2(x, z, 482, 346) < 11 * 11) continue;
         if (rg == RG_HEIGHTS && (dist2(x,z,384,108)<8*8 || dist2(x,z,463,91)<9*9 ||
             dist2(x,z,472,96)<6*6 || dist2(x,z,405,116)<7*7 || dist2(x,z,432,112)<12*12)) continue;
+        /* Leave room for the camera to orbit the fighters on the causeway. */
+        if (rg == RG_MARSH && dist2(x,z,256,175)<10*10) continue;
         if (rg == RG_MARSH && h0 < 7.05f) continue; /* not out in the deep water */
         if (!clear_of_things(x, z)) continue;
         int sp = hash01(cx, cz, 730 + (uint32_t)rg) < g->b_share ? g->b : g->a;
@@ -5129,7 +5159,7 @@ static void build_sky(cw_node world) {
   m->color = (t3_color){ 0.74f, 0.68f, 0.62f };
   t3_mesh *mesh = t3_mesh_new(g, m);
   mesh->base.cast_shadow = false, mesh->base.receive_shadow = false, mesh->base.frustum_culled = false;
-  m->opacity = 0.62f;
+  m->opacity = 0.39f;
   mesh->base.render_order = -100;
   SKY_DOME = cw_node_new("MeshInstance3D", "Clouds");
   cw_node_add_child(world, SKY_DOME);

@@ -89,7 +89,7 @@ void fx_init(cw_node root) {
   cw_node w = cw_node_get(root, "World");
   FX_SPARK = pool(w, "FxSpark", 512, 32, 0.45f, 3, 8, 70, (t3_vec3){ 0, -9, 0 }, 0.022f, cw_val_color(1, 0.49f, 0.13f, 1), 3.4f);
   cw_node_set(FX_SPARK, "stretch", cw_val_float(0.42f));
-  FX_DUST = pool(w, "FxDust", 256, 16, 0.9f, 0.6f, 2.2f, 80, (t3_vec3){ 0, 0.4f, 0 }, 0.28f, cw_val_color(0.75f, 0.66f, 0.52f, 0.5f), 1);
+  FX_DUST = pool(w, "FxDust", 256, 16, 0.9f, 0.6f, 2.2f, 80, (t3_vec3){ 0, 0.4f, 0 }, 0.24f, cw_val_color(0.59f, 0.46f, 0.34f, 0.31f), 0.42f);
   cw_node_set(FX_DUST, "blend", cw_val_enum("ALPHA"));
   FX_RUBBLE = pool(w, "FxRubble", 256, 4, 1.4f, 2, 6, 60, (t3_vec3){ 0, -12, 0 }, 0.16f, cw_val_color(0.6f, 0.56f, 0.5f, 1), 1);
   cw_node_set(FX_RUBBLE, "blend", cw_val_enum("ALPHA"));
