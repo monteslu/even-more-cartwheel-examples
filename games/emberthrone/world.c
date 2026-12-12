@@ -933,6 +933,33 @@ static void kit_wall(int rg, float cx, float cz, float len, float thick, float y
     cottage_wall((facade){ rg,cx,cz,yaw+(side<0 ? CW_PI : 0),c*side,s*side },len,lo,top);
     return;
   }
+  if (rg == RG_SPIRE) {
+    /* The watch house has lost its roof. A low stone sill runs under
+     * each opening, with surviving posts and an uneven broken course. */
+    facade f = {rg,cx,cz,yaw+(side<0 ? CW_PI : 0),c*side,s*side};
+    int bays = CW_MAX(1,(int)roundf(len/2.25f));
+    float bay = len/bays, sill = top-1.61f;
+    joinery(f,FOOT,0,(lo+sill)/2,0,len,sill-lo,thick,0);
+    joinery(f,LIME,0,sill+.055f,0,len+.05f,.11f,thick+.09f,0);
+    for (int i=0; i<bays; i++) {
+      float u = (i+.5f)*bay-len*.5f;
+      if (bays==1 || (i==0 && side>0)) {
+        joinery(f,FOOT,u,sill+.85f,0,bay-.01f,1.51f,thick-.024f,0);
+      } else {
+        for (int e=-1; e<=1; e+=2) {
+          float w = bay*.5f-.43f;
+          joinery(f,FOOT,u+e*(bay-w)*.5f,sill+.783f,0,w-.006f,1.36f,thick-.02f,0);
+          joinery(f,LIME,u+e*.496f,sill+.765f,0,.135f,1.34f,thick+.07f,0);
+        }
+        joinery(f,OAK,u,top-.097f,0,bay-.015f,.204f,thick+.016f,0);
+      }
+      for (int j=0; j<3; j++) {
+        float h = .04f+.27f*hash01(i*3+j,(int)cz,7781);
+        joinery(f,FOOT,u+(j-1)*bay/3,top+h*.5f,0,bay/3-.018f,h,thick-.033f,0);
+      }
+    }
+    return;
+  }
   int n = CW_MAX(1, (int)roundf(len / 2.2f));
   if (fabsf(s) > 0.5f) lo += 0.009f, top += 0.009f; /* (walls meeting at a corner: the beams of the two ways 9 mm apart in height) */
   for (int i = 0; i < n; i++) {
@@ -3388,7 +3415,9 @@ static void build_spire(void) {
   court_dial(R, SPIRE_X, SPIRE_Z, top, .27f, 8);
   chest_at(R, SPIRE_X - 1.45f * ca, top, SPIRE_Z - 1.45f * sa, CW_PI / 2 - la, IT_HEART, 12);
   lantern(R, SPIRE_X, top + 2.2f, SPIRE_Z, 1, 0.8f, 0.5f, 20);
-  house(R, 176, 488, 7, 5, 2.4f, 1, false);
+  /* The former watch house sits on the terrace, clear of the steep
+   * rock shelf that used to stretch the back wall through the hillside. */
+  house(R, 179, 483, 7, 5, 2.65f, 1, false);
   cottage_build(R,BOTHY);
   dress(R, 172, 484, 5), dress(R, 230.5f, 459, 6);
   lamp_post(R, 196, 448, 0.0f);
