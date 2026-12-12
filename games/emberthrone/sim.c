@@ -21,9 +21,9 @@
 
 /* the play camera: 4 m behind, looking at the shoulders from a little above (before 0.72: 5.6 m back, at the head, the
  * figure a quarter of the frame; now about two fifths, so the character reads). Locked on, the framing decides (below). */
-#define CAM_DIST 4.0f
-#define CAM_PITCH -0.22f
-#define CAM_LOOK_H 1.38f
+#define CAM_DIST 3.4f
+#define CAM_PITCH -0.15f
+#define CAM_LOOK_H 1.45f
 
 sim S;
 
@@ -261,10 +261,30 @@ static void camera_step(const input *in) {
   bool stick = fabsf(cx) > 0.15f || fabsf(cy) > 0.15f;
   S.cam_idle = stick ? 0 : S.cam_idle + 1;
   const actor *t = p->target >= 0 ? &S.a[p->target] : NULL;
+  /* Along the narrow arcade, gain height as the lock swings across
+   * the road. The camera has less room to pull back here. */
+  float road = 0;
+  if (np == 1 && S.region == RG_KEEP && c.z > 121 && c.z < 196) {
+    float lateral = fabsf(c.x - 58 - (c.z-125)*5/67);
+    road = cw_clampf((7-lateral)*.5f,0,1) * cw_clampf(fminf(c.z-121,196-c.z)/8,0,1);
+  }
+  bool reframe = false;
   if (t && alive(t)) {
     /* locked: behind the player, looking past them at the target */
     float b = bearing(p, t) + CW_PI; /* the camera's yaw points the view along the bearing */
-    S.cam_yaw = turn_to(S.cam_yaw, b, 4.0f * dt);
+    /* Ease past alternating light wells, willow crowns and sunlit canyon fins. */
+    int region = world_region_at(c.x, c.z);
+    float rate = (region == RG_UNDER || region == RG_MARSH) ? 2.2f : region == RG_CANYON ? 1.95f : 4.0f;
+    rate = lerpf(rate, 2.65f, road);
+    /* A reverse lock on the Tidecaller can put the lens between
+     * the two actors looking at the floor. Cut to the fitted pair
+     * on acquisition, then ease small corrections during combat. */
+    if (t->kind == K_TIDE) {
+      float angle = fabsf(wrapf(b - S.cam_yaw));
+      reframe = S.cam_lock == 0 && angle > 1.8f && !g_cam_no_framing;
+      rate = fminf(2.4f, 5.5f * angle);
+    }
+    S.cam_yaw = reframe ? b : turn_to(S.cam_yaw, b, rate * dt);
     float want_p = -0.22f - 0.1f * (scale_of(t) - 1);
     S.cam_pitch += (want_p - S.cam_pitch) * 0.08f;
   } else {
@@ -272,11 +292,23 @@ static void camera_step(const input *in) {
     S.cam_pitch = cw_clampf(S.cam_pitch - cy * 1.8f * dt, -0.95f, 0.3f);
     /* lazy follow: moving with the camera left alone, it swings round behind the way the player runs */
     if (S.cam_idle > 45 && p->speed > 1.5f && p->state == ST_MOVE) {
-      float behind = p->yaw + CW_PI;
-      float d = wrapf(behind - S.cam_yaw);
-      float rate = 0.9f * dt * cw_clampf(fabsf(d), 0, 1.2f);
-      if (fabsf(d) < 2.6f) S.cam_yaw = turn_to(S.cam_yaw, behind, rate);
-      S.cam_pitch += (CAM_PITCH - S.cam_pitch) * 0.01f;
+      /* A fixed follow rate falls behind on the spiral and drives the
+       * lens into the next buttress. Follow the tangent from outside
+       * the rail. The right stick and target lock still take priority. */
+      float rx = c.x-SPIRE_X, rz = c.z-SPIRE_Z;
+      float radius2 = rx*rx+rz*rz;
+      float across = rx*cw_cos(p->yaw)-rz*cw_sin(p->yaw);
+      if (np == 1 && radius2 < 5.65f*5.65f && radius2 > 3.45f*3.45f && fabsf(across) > 2) {
+        float orbit = cw_atan2(rx,rz)+(across > 0 ? 1.11f : -1.11f);
+        S.cam_yaw = turn_to(S.cam_yaw,orbit,2.2f*dt);
+        S.cam_pitch += (-.36f-S.cam_pitch)*.075f;
+      } else {
+        float behind = p->yaw + CW_PI;
+        float d = wrapf(behind - S.cam_yaw);
+        float rate = 0.9f * dt * cw_clampf(fabsf(d), 0, 1.2f);
+        if (fabsf(d) < 2.6f) S.cam_yaw = turn_to(S.cam_yaw, behind, rate);
+        S.cam_pitch += (CAM_PITCH - S.cam_pitch) * 0.01f;
+      }
     }
   }
   S.cam_dist_want = CAM_DIST + spread * 0.55f + (S.boss >= 0 ? 1.4f : 0);
@@ -289,8 +321,11 @@ static void camera_step(const input *in) {
   {
     bool lk = t && alive(t) && !g_cam_no_framing;
     S.cam_lock += ((lk ? 1.0f : 0.0f) - S.cam_lock) * 0.1f;
+    if (reframe) S.cam_lock = 1;
     if (S.cam_lock < 0.002f) S.cam_lock = 0;
-    const float SIDE = 0.5f;
+    /* When the duel spans the ramp, use its length to frame both bodies. */
+    float transverse = cw_sin(S.cam_yaw + .5f - .07449f);
+    const float SIDE = .5f + .94f*road*transverse*transverse;
     if (!lk) S.cam_lock_of = -1; /* (taken again later: fitted afresh) */
     if (lk) {
       float hs = KIND[t->kind].scale;
@@ -345,7 +380,9 @@ static void camera_step(const input *in) {
     }
   }
   /* the view direction and the wanted position */
-  float sp = cw_sin(S.cam_pitch), cp = cw_cos(S.cam_pitch), sy = cw_sin(S.cam_yaw + side_off), cyw = cw_cos(S.cam_yaw + side_off);
+  float across = cw_sin(S.cam_yaw + side_off - .07449f);
+  float pitch = S.cam_pitch - .17f*road*S.cam_lock*across*across;
+  float sp = cw_sin(pitch), cp = cw_cos(pitch), sy = cw_sin(S.cam_yaw + side_off), cyw = cw_cos(S.cam_yaw + side_off);
   t3_vec3 dir = { sy * cp, -sp, cyw * cp }; /* from the target back toward the camera */
   t3_vec3 tgt = { tx, ty, tz };
   float want = S.cam_dist_want;
@@ -375,6 +412,7 @@ static void camera_step(const input *in) {
     }
     if (fabsf(room[1] - room[0]) > 0.1f) S.cam_yaw = wrapf(S.cam_yaw + (room[1] > room[0] ? 1 : -1) * 1.1f * dt);
   }
+  if (reframe) S.cam_dist = want;
   if (allowed < S.cam_dist) S.cam_clip_t += allowed < want, S.cam_dist = allowed; /* (a wall; a nearer framing is followed, not counted) */
   else S.cam_dist = fminf(allowed, S.cam_dist + 3.5f * dt);
   S.cam_clip = want - S.cam_dist;
@@ -392,12 +430,34 @@ static void camera_step(const input *in) {
     }
   }
   S.cam_pos = cp3, S.cam_target = look;
+  /* A wall can shorten the boom to arm's length. Follow the torso down
+   * through a forward roll without moving the collision origin off the head. */
+  if (np == 1 && S.cam_lock == 0 && p->state == ST_DODGE && !p->dodge_dir) {
+    float close = 1-cw_smoothstep(1.2f, 2.9f, S.cam_dist);
+    float tuck = cw_smoothstep(1, 11, p->st_t)*(1-cw_smoothstep(22, 37, p->st_t));
+    S.cam_target.y -= .70f*close*tuck;
+  }
+  /* In the open canyon a lock can frame two actors ten metres apart.
+   * The lens pulls back gradually. Slide the aim toward the midpoint
+   * as that room becomes available, keeping the hero in the shot. */
+  if (np == 1 && S.region == RG_CANYON && S.cam_lock > 0) {
+    float fit = cw_smoothstep(CAM_DIST, fmaxf(want,CAM_DIST+1), S.cam_dist);
+    S.cam_target.x = lerpf(hx,look.x,fit);
+    S.cam_target.y = lerpf(hy,look.y,fit);
+    S.cam_target.z = lerpf(hz,look.z,fit);
+  }
+  if (road > 0 && S.cam_lock > 0) {
+    float close = road*S.cam_lock*cw_clampf(1-S.cam_dist/want,0,1);
+    S.cam_target.x = lerpf(look.x,hx,.36f*close);
+    S.cam_target.y = lerpf(look.y,hy-CAM_LOOK_H+.95f,close);
+    S.cam_target.z = lerpf(look.z,hz,.36f*close);
+  }
   { /* the check: nothing solid between the player's head and the lens (counted, never expected) */
     cw_ray_hit3d rh;
     t3_vec3 d3 = { cp3.x - tgt.x, cp3.y - tgt.y, cp3.z - tgt.z };
     if (cw_world3d_raycast(world_phys(), tgt, d3, &f, &rh) && rh.fraction < 0.999f) S.cam_blocked++;
   }
-  if (S.tick == 0 || dist2(S.cam_pos_prev.x, S.cam_pos_prev.z, cp3.x, cp3.z) > 400) S.cam_pos_prev = cp3, S.cam_target_prev = look;
+  if (reframe || S.tick == 0 || dist2(S.cam_pos_prev.x, S.cam_pos_prev.z, cp3.x, cp3.z) > 400) S.cam_pos_prev = cp3, S.cam_target_prev = look;
 }
 
 /* the stick in the world: up the screen is away from the camera */

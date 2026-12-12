@@ -1,0 +1,1 @@
+meadow_turf.glb: Poly Haven "grass_medium_01" (https://polyhaven.com/a/grass_medium_01), CC0 1.0 (https://polyhaven.com/license). A tuft card (tools/real/src) on crossed quads, by tools/make-real-grass.mjs.

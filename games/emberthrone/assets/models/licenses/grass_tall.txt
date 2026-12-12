@@ -1,0 +1,1 @@
+grass_tall.glb: Poly Haven "grass_medium_02" (https://polyhaven.com/a/grass_medium_02), CC0 1.0 (https://polyhaven.com/license). One clump, by tools/make-scans.sh.

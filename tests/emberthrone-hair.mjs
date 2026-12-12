@@ -43,7 +43,7 @@
 // old rig must also fail legs. An old build (--models <its models dir>, its glb) is measured the same way.
 //
 //   node tests/emberthrone-hair.mjs run <cart dir> <out dir> [--video] [--gpu gl|webgpu] [--only wayfarer,warden,...] [--variants on,springs0,collide0,soft,skirt0] [--models <dir>]
-//   node tests/emberthrone-hair.mjs measure <out dir> [--json]
+//   node tests/emberthrone-hair.mjs measure <out dir> [--only figs] [--json]
 import { writeFileSync, readFileSync, mkdirSync, existsSync, statSync, unlinkSync, openSync, readSync, closeSync, readdirSync, copyFileSync } from 'node:fs';
 import { robeLegs, robeSail } from './lib/robe-legs.mjs';
 import { writePng, cropRgb, montageRgb, readPng } from './lib/png.mjs';
@@ -333,6 +333,11 @@ export function measure(trace) {
 
 const [mode, ...args] = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+const only = args.includes('--only') ? (opt('--only') || '').split(',') : null;
+if (only && only.some(f => !Object.hasOwn(FIGURES, f))) {
+  console.error('Expected --only followed by names from ' + Object.keys(FIGURES).join(','));
+  process.exit(2);
+}
 if (mode === 'control-glb') {
   const g = sailControlGlb();
   console.log(g ? `ok   ${g}` : `FAIL no ${SAIL_REV} in git here: the sail control's glb (git show ${SAIL_REV}:games/emberthrone/assets/models/tidecaller.glb)`);
@@ -341,10 +346,11 @@ if (mode === 'control-glb') {
   sailControlGlb(); /* while git is at hand */
   // --try name=cmd|cmd,... : variants of a development run ('x-<name>', poses kept like the robe's own run)
   for (const t of (opt('--try') || '').split(',').filter(Boolean)) { const [n, c] = t.split('='); VARIANTS['x-' + n] = c.split('|'); }
-  await run(args[0], resolve(args[1]), { video: args.includes('--video'), gpu: opt('--gpu') || 'gl', only: opt('--only') ? opt('--only').split(',') : null, variants: opt('--variants') ? opt('--variants').split(',') : Object.keys(VARIANTS), models: opt('--models') ? resolve(opt('--models')) : null });
+  await run(args[0], resolve(args[1]), { video: args.includes('--video'), gpu: opt('--gpu') || 'gl', only, variants: opt('--variants') ? opt('--variants').split(',') : Object.keys(VARIANTS), models: opt('--models') ? resolve(opt('--models')) : null });
 } else if (mode === 'measure') {
   const dir = args[0];
-  const runs = readdirSync(dir).filter((d) => existsSync(join(dir, d, 'trace.json'))).sort();
+  const figures = only || Object.keys(FIGURES);
+  const runs = readdirSync(dir).filter((d) => (!only || only.some(f => d.startsWith(f + '-'))) && existsSync(join(dir, d, 'trace.json'))).sort();
   const res = runs.map((d) => {
     const m = measure(JSON.parse(readFileSync(join(dir, d, 'trace.json'), 'utf8')));
     if (ROBED[m.figure] && (LEG_VARIANTS.includes(m.variant) || m.variant.startsWith('x-'))) legs(m, join(dir, d));
@@ -374,15 +380,15 @@ if (mode === 'control-glb') {
     // a control fails its own check (listed below); 'on' passes every check
     if (m.variant === 'on' && !m.pass) { ok = false; console.log('  FAILED'); }
   }
-  // every figure's run and its controls must all be there (a run cut short leaves none of its trace)
-  for (const f of Object.keys(FIGURES)) for (const v of Object.keys(VARIANTS)) {
+  // every selected figure's run and its controls must all be there (a run cut short leaves none of its trace)
+  for (const f of figures) for (const v of Object.keys(VARIANTS)) {
     if (v === 'skirt0' && !GARMENT[f]) continue;
     if (v === 'shadow2' && !ROBED[f]) continue;
     if (!res.some((m) => m.figure === f && m.variant === v)) { ok = false; console.log(`  ${f} ${v}: missing (run it)`); }
   }
   // each control must fail the check it is the control of
   const by = (f, v) => res.find((m) => m.figure === f && m.variant === v);
-  for (const f of Object.keys(FIGURES)) {
+  for (const f of figures) {
     const c = [['springs0', ['turn', 'settle', 'legs']], ['collide0', ['clip']], ['soft', ['settle', 'rest']], ['skirt0', ['clip']], ['shadow2', ['shade']]];
     for (const [v, ks] of c) {
       const m = by(f, v);
@@ -397,6 +403,6 @@ if (mode === 'control-glb') {
   }
   process.exit(ok ? 0 : 1);
 } else {
-  console.error('usage: emberthrone-hair.mjs run <cart dir> <out dir> [--video] [--gpu gl|webgpu] [--only figs] [--variants list] | measure <out dir> [--json] | control-glb');
+  console.error('usage: emberthrone-hair.mjs run <cart dir> <out dir> [--video] [--gpu gl|webgpu] [--only figs] [--variants list] | measure <out dir> [--only figs] [--json] | control-glb');
   process.exit(2);
 }

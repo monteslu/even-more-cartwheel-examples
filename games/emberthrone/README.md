@@ -33,11 +33,11 @@ Eight regions on one 640 m terrain, joined so that the way back is often a short
   the marble temple at the south end; a lever opens the door back to the hollow.
 - **The Ember Keep**, a red keep on an ember hill: a courtyard with a shrine, a long walled ramp, and the Ember King
   on the throne top.
-- **The Frostspine Heights**, a snowy plateau up a switchback road cut into the cliffs east of the marsh, with a
-  heart in a chest. A cliff path runs west from it over a timber bridge (the gorge floor under it is a way of its
-  own, with a heart at its end) and down into the Thornwarden's ring: the long way round becomes a shortcut.
-- **The Underway**, a roofed cutting under the hollow's south hills, lit by lanterns.
-- **The Windward Spire**, open downs with a stone tower: a stair winds round it to a chest on the top.
+- **The Frostspine Heights** lie above the switchbacks east of the marsh. Follow the bell towers across the snow
+  to a chest containing a heart. The cliff path leads west over a timber bridge and down to the Thornwarden's
+  ring. A second heart waits at the end of the gorge below the bridge.
+- **The Underway**, a vaulted road under the hollow's south hills. Blue light falls through iron grates onto brass compass roses between the braziers.
+- **The Windward Spire**, a stone tower above the open downs. A path climbs from the Underway’s twin pinnacles to a roadside shrine. A spiral stair leads to a chest at the summit.
 - **The Glowcap Wood**, a deep wood of giant glowing mushrooms east of the marsh, with a second stamina charm.
 
 Things to find: seven heart vessels (five in the world, one from each of the first two bosses), two stamina charms, the
@@ -74,11 +74,15 @@ through them); after their biggest blows they stand spent for a moment, open to 
 | `emberthrone` | the game |
 | `emberthrone_auto` | the bot plays the whole game through the controls (hosts that send no input, the gates, the soak) |
 | `emberthrone_bench` | the perf gate's scene: the bot in the Tidecaller's fight |
-| `tools/chars/build-cast.sh` | the characters: CC0 bases dressed and recoloured in headless Blender (`tools/chars/blender`), then written on the full source skeleton (`tools/chars/make-characters.mjs`) |
+| `tools/chars/build-real-cast.sh` | the characters: realistic figures from MakeHuman's CC0 assets through MPFB 2 in headless Blender (`tools/chars/blender/real_cast.py`: bodies, skins, faces with ARKit morph targets, hair, clothes, generated leather and plate, PBR atlases from ambientCG's CC0 materials), then written on the full skeleton (`tools/chars/make-real-cast.mjs`); `tools/chars/fetch-real.sh` installs MPFB and fetches the assets |
+| `tools/chars/build-cast.sh` | the earlier cast: CC0 bases dressed and recoloured in headless Blender, written on the full source skeleton (`tools/chars/make-characters.mjs`) |
 | `tools/chars/fetch-anims.sh` | the motion: the CC0 Universal Animation Library 1 and 2 fetched and checked, the game's clips picked, joined, timed and filled in (`tools/chars/blender/build_anims.py`) into `assets/anim/ual.glb`, which the packer retargets onto each figure (`assets/models/*.glb.cwimport`) |
 | `tools/capture-chars.sh` | close-ups of the cast at the game camera's distance and at a portrait's |
+| `tools/look-chars.mjs` | the same close-ups on romdev (GL and WebGPU), with frame bursts and the draw states the program table lacks |
+| `tools/look-talk.mjs` | a story scene played on romdev, the director's shots through it, and the speaking faces' jaw (tale.jaw_max, tale.mouth_ok) |
 | `tools/make-ground.mjs` | the terrain's eight ground layers, painted in the world kit's hand-painted style (soft patches, brush strokes, rock facets in shadow between the cliffs' rocks, paving stones) and checked to tile |
-| `tools/make-stylized.mjs` | the world kit from the CC0 Quaternius packs (see CREDITS): the trees, boulders and cliff pieces (cliffs.glb: grey and desert stone), the foliage the terrain scatters and the reeds, the pebbles, the glowcap mushroom, the village props, the raiders' axe, the village building pieces (village.glb: walls, a windowed wall, a roof, a gable), and the buildings' six painted materials (stone, the keep's brick, the temple's ashlar, flagstones, planks, roof tiles) |
+| `tools/make-glowcap.mjs` | generates the curved mushroom stems, luminous gills, spotted caps and distance meshes for Glowcap Wood |
+| `tools/make-stylized.mjs` | the world kit from the CC0 Quaternius packs (see CREDITS): the trees, boulders and cliff pieces (cliffs.glb: grey and desert stone), the foliage the terrain scatters and the reeds, the pebbles, the village props, the raiders' axe, the village building pieces (village.glb: walls, a windowed wall, a roof, a gable), and the buildings' six painted materials (stone, the keep's brick, the temple's ashlar, flagstones, planks, roof tiles) |
 | `tools/make-world-assets.mjs` | the iron and metal textures, props (the maul with its forged head), the other regions' old trees (leaf cards), the painted cloud layer and the contrast grade |
 | `tools/make-flame.mjs` | the braziers' flame flipbook (8 x 8 frames: one tongue of fire over its life) |
 | `tools/bake-coplanar.mjs` | what laying the faces that share a plane apart does to the world (`assets/world/coplanar.bin`, put back at load in place of a search of 15 seconds); run it after anything that changes the meshes of the world (`tests/emberthrone-load.mjs` fails until then) |

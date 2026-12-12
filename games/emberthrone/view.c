@@ -16,6 +16,7 @@
 
 #include "cartwheel/anim.h"
 #include "cartwheel/cloth.h"
+#include "cartwheel/water.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/foliage.h"
 #include "cartwheel/ik.h"
@@ -36,12 +37,14 @@ typedef struct rig {
   bool made;
   int kind, region; /* region: the foe's colours (tint_outfit) */
   cw_node root, model, anim, tree, feet, light, flask, trail, shield, look[3], cape, swing[3];
+  float court_pose;
   bool hair_on;      /* its springs (hair, beard: view.c SWING) running (near the camera) */
   int role;
   t3_object *inst;
   /* the bones read every tick (the director's subjects, the weapon in hand), looked up once when the rig is made
    * (rig_bones), and each hand's and the head's joints below the chest, top down (view_subject) */
   t3_object *b_head, *b_chest, *b_hand_l, *b_hand_r, *b_maul, *b_flask;
+  t3_object *foot[2];
   t3_object *b_path[3][8];
   int b_npath[3];
   const char *clip;
@@ -56,7 +59,9 @@ typedef struct rig {
   int shadow;        /* casting the sun's shadow now (-1 unknown) */
   bool fresh;        /* made this tick: placed at once where its actor stands */
   int act;           /* the action playing over the locomotion (ACT index), -1 none */
-  float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
+  float free_run, look_lead;
+  cw_blend_id gait;  /* restart the player's legs independently of actions */
+  float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, carry, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
   t3_vec3 cape_at;   /* where the cape's top edge hangs (model frame, the figure at rest) */
   t3_vec3 last_pos;  /* the last tick's place (a jump re-hangs the cape) */
   t3_vec3 look_at;   /* the point the look turns to (glides between faces) */
@@ -67,6 +72,12 @@ typedef struct rig {
   float root_yaw;
   t3_vec3 drawn_at;  /* where the root stands now (placed by anim_advance): what the recorders measure against */
   float drawn_yaw;
+  bool sleeping;
+  int pivot_ticks;
+  bool pivot_left;
+  float pivot_yaw;
+  t3_vec3 pivot_at;
+  float pivot_dx, pivot_dz;
   float gv[5];       /* ground speed of walk, run, back, strafe left, strafe right (m/s, from the clips' planted feet) */
 } rig;
 static rig RIG[MAXA];
@@ -82,7 +93,7 @@ static float clip_len(int kind, const char *c) {
   for (int k = 0; k < CLIPS[kind].n; k++) if (!strcmp(CLIPS[kind].name[k], c)) return CLIPS[kind].len[k];
   return 1;
 }
-static cw_node V_world, V_figures[RG_COUNT], V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
+static cw_node V_water, V_world, V_figures[RG_COUNT], V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
 static t3_material *RING_MAT[8], *SHOCK_MAT[4];
 static t3_mesh *SHIELD_MESH, *STONE_MESH;
 static cw_res RES_KIND[K_KINDS], RES_WEAP[8], RES_FLASK;
@@ -111,8 +122,9 @@ static const cw_ragdoll_part PARTS[] = {
 
 /* the scale each model was generated at (tools/chars/make-characters.mjs SPECS scale): ragdoll radii follow it */
 static const float GEN_SCALE[K_KINDS] = { 1.02f, 1.06f, 1.0f, 1.3f, 1.08f, 1.75f, 1.5f, 1.95f };
-/* the ankle above the sole at that scale's 1 (tools/chars/out/cc0/<name>.json, FootL): the feet sit on the ground */
-static const float ANKLE[K_KINDS] = { 0.068f, 0.086f, 0.085f, 0.086f, 0.088f, 0.086f, 0.068f, 0.086f };
+/* the ankle above the sole at that scale's 1 (tools/chars/out/real/<name>.json, ankle: the boots' soles on the ground):
+ * the feet sit on the ground */
+static const float ANKLE[K_KINDS] = { 0.078f, 0.087f, 0.086f, 0.087f, 0.088f, 0.087f, 0.080f, 0.087f };
 
 static void shadows(t3_object *o) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) o->cast_shadow = !(o->name && !strncmp(o->name, "Hair", 4)), o->receive_shadow = true;
@@ -156,6 +168,7 @@ static void tint_outfit(t3_object *o, int kind, int region) {
       if (!*t) {
         *t = t3_material_clone(mat);
         t3_color c = REGION_TINT[region];
+        if (kind == K_RAIDER) c.r *= 1.55f, c.g *= 1.63f, c.b *= 1.57f;
         (*t)->color = (t3_color){ mat->color.r * c.r, mat->color.g * c.g, mat->color.b * c.b };
       }
       t3_retain(*t);
@@ -170,15 +183,79 @@ static void tint_outfit(t3_object *o, int kind, int region) {
  * colour. Per material: the file's materials are shared by every instance of a kind (and the foes' tinted clones),
  * so each gets its rim once. */
 static void rim(t3_object *o, int kind) {
+  /* Animated heads and hands can leave their bind-pose bounds
+   * in a portrait. The rig already has a distance visibility check. */
+  if ((kind == K_EMBER || kind == K_TIDE) && o->type == T3_SKINNED_MESH) o->frustum_culled = false;
   static const t3_color C[K_KINDS] = { { 1, 0.82f, 0.55f }, { 1, 0.82f, 0.55f }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 },
                                        { 0.6f, 0.85f, 0.45f }, { 0.75f, 0.6f, 1 }, { 1, 0.55f, 0.25f } };
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) {
     t3_mesh *m = (t3_mesh *)o;
     for (int k = 0; k < m->material_count; k++) {
       t3_material *mat = m->materials[k];
-      if (!mat || cw_rim_light_get(mat, NULL) || (mat->name && !strncmp(mat->name, "eye", 3))) continue;
+      if (!mat || cw_rim_light_get(mat, NULL)) continue;
+      if (mat->name && !strncmp(mat->name, "eye", 3)) {
+        if (kind == K_WAYFARER) {
+          mat->color = (t3_color){ .79f, .57f, .53f };
+          mat->clearcoat = .36f;
+        }
+        continue;
+      }
+      /* Leave headroom in the sunlit skin texture across the brow and cheeks. */
+      if (kind == K_WAYFARER && mat->name && !strcmp(mat->name, "skin_skin")) {
+        mat->color = (t3_color){ .495f, .413f, .375f };
+      }
+      /* The Tidecaller's silver hair and skin sit in the open court's
+       * reflected skylight. Preserve the face against the pale arch. */
+      if (kind == K_TIDE && mat->name) {
+        if (!strcmp(mat->name, "skin_skin")) mat->color = (t3_color){ .34f, .25f, .18f };
+        if (!strcmp(mat->name, "hair_hair")) mat->color = (t3_color){ .16f, .21f, .24f };
+        if (!strcmp(mat->name, "robe_robe")) mat->color = (t3_color){ 1, .87f, .39f };
+      }
+      /* Broad plate catches the entire sky. Keep separation between the
+       * embossed border and the crown even at noon, once per shared material. */
+      if (mat->name && !strcmp(mat->name, "metal_metal")) {
+        mat->color = kind == K_EMBER ? (t3_color){ .36f, .258f, .18f } : (t3_color){ .44f, .47f, .52f };
+        mat->metalness = .68f;
+        mat->roughness = 1.23f;
+      }
       cw_rim_light_desc d = cw_rim_light_default();
-      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.7f : kind >= K_THORN ? 0.45f : 0.55f, d.power = 3.2f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
+      d.color = C[kind], d.strength = kind <= K_WARDEN ? 0.32f : kind >= K_THORN ? 0.28f : 0.25f, d.power = 4.1f, d.near = 3, d.far = 12, d.close = 0.55f; /* (half on at the play camera's 4 m: the rim reads round the hero too) */
+      /* The clothing atlas carries baked creases. Leave room for the
+       * moving sky light and screen-space occlusion on top of them. */
+      if (kind <= K_WARDEN && mat->name) {
+        if (kind == K_WAYFARER && !strcmp(mat->name, "skin_skin")) d.strength = .105f;
+        if (kind == K_WAYFARER && !strcmp(mat->name, "hair_hair")) {
+          mat->color = (t3_color){ .77f, .81f, .84f };
+          d.strength = .15f;
+        }
+        bool leather = !strncmp(mat->name, "leather_", 8);
+        bool cloth = !strcmp(mat->name, "outfit_outfit");
+        if (kind == K_WAYFARER && cloth) mat->color = (t3_color){ .62f, .61f, .72f };
+        if (leather || cloth) {
+          mat->ao_map_intensity = .52f;
+          mat->normal_scale = (t3_vec2){ .67f, .67f };
+          d.color = (t3_color){ .62f, .77f, 1 };
+          d.strength = leather ? .085f : .125f;
+          d.power = 1.65f;
+          d.close = .74f;
+          if (kind == K_WAYFARER && !strcmp(mat->name, "leather_leather"))
+            mat->color = (t3_color){ .63f, .52f, .41f };
+        }
+      }
+      if (kind == K_RAIDER && mat->name && !strcmp(mat->name, "outfit_outfit")) {
+        mat->normal_scale = (t3_vec2){ .6f, .6f };
+        d.strength = .029f;
+      }
+      /* The bright character rim caught the inside faces at the wrist
+       * and belt. Keep the leather grain visible against the tunic. */
+      if (kind == K_RAIDER && mat->name && !strncmp(mat->name, "leather_", 8)) {
+        d.strength = .025f;
+        if (!strcmp(mat->name, "leather_leather")) {
+          mat->color = (t3_color){ 2.1f, 1.82f, 1.48f };
+          mat->normal_scale = (t3_vec2){ .45f, .45f };
+          mat->roughness = 1.5f;
+        }
+      }
       cw_rim_light_apply(mat, &d);
     }
   }
@@ -194,7 +271,10 @@ static t3_object *weapon_obj(const char *name) {
         RES_WEAP[k] = cw_res_load(p, CW_RES_GLTF);
       }
       t3_object *o = cw_gltf_instantiate(RES_WEAP[k]);
-      if (o) shadows(o);
+      if (o) {
+        if (k == 1) t3_object_set_scale(o, 0.73f, 0.73f, 0.93f);
+        shadows(o);
+      }
       return o;
     }
   return NULL;
@@ -205,7 +285,7 @@ static t3_object *weapon_obj(const char *name) {
  * Matte wool: no sheen to speak of. Sizes in the figure's own metres (the kind's scale applied). */
 static const struct { bool on; float w, h, back; t3_color c; } CAPE[K_KINDS] = {
   /* (the heroes wear none: the lock-on camera sits at their shoulder, where a cape would fill the view) */
-  [K_EMBER] = { true, 0.62f, 1.12f, 0.2f, { 0.42f, 0.03f, 0.025f } },
+  [K_EMBER] = { true, 0.35f, 0.81f, 0.225f, { 0.155f, 0.009f, 0.015f } },
 };
 static void cape_free(rig *r) {
   if (r->cape.id && cw_node_valid(r->cape)) cw_node_free(r->cape);
@@ -220,14 +300,16 @@ static void cape_make(rig *r) {
   float g = GEN_SCALE[kind], w = CAPE[spec].w * g;
   r->cape = cw_node_new("Cloth3D", "Cape");
   cw_node_add_child(r->root, r->cape);
-  cw_node3d_set_position(r->cape, (t3_vec3){ -w / 2, r->cape_at.y * g, (r->cape_at.z - CAPE[spec].back) * g });
+  cw_node3d_set_position(r->cape, (t3_vec3){ -w / 2, (r->cape_at.y - .18f) * g, (r->cape_at.z - CAPE[spec].back) * g });
   cw_node_set(r->cape, "width", cw_val_float(w));
   cw_node_set(r->cape, "height", cw_val_float(CAPE[spec].h * g));
   cw_node_set(r->cape, "columns", cw_val_int(8));
   cw_node_set(r->cape, "rows", cw_val_int(12));
   cw_node_set(r->cape, "attach_to", cw_val_string("../Model"));
   cw_node_set(r->cape, "bone", cw_val_string("Chest"));
-  cw_node_set(r->cape, "skin_distance", cw_val_float(0.1f * g)); /* close to the back: a spin never throws it round the front */
+  cw_node_set(r->cape, "skin_distance", cw_val_float(0.24f * g));
+  cw_node_set(r->cape, "wind", cw_val_vec3(1.2f, 0.14f, -0.65f));
+  cw_node_set(r->cape, "turbulence", cw_val_float(0.55f));
   cw_node_set(r->cape, "mass", cw_val_float(0.8f * g));
   cw_node_set(r->cape, "bend_compliance", cw_val_float(0.04f));
   cw_node_set(r->cape, "damping", cw_val_float(2.5f));
@@ -268,7 +350,7 @@ static t3_vec3 cape_point(int i, const cw_pose *p, int chest, bool *ok) {
  * them) that lag behind the head on a turn, a start or a stop, sway and settle back to the pose the clips give them.
  * Each group is one SpringBone3D after the look (modifiers run in child order), kept out of the body by capsules on its
  * bones (SWING_SHAPE: the skull, the jaw, the neck and the tops of the shoulders for the hair, the neck for a beard; the
- * figures' own skin measured in Blender, scaled with each figure). The springs run on the figures near the camera; a
+ * figures' own skin measured on the MakeHuman heads, whose head joint sits at the mouth's height, scaled with each figure). The springs run on the figures near the camera; a
  * far one's hang as animated (a spring that comes back on starts from the animated pose: no whip). The lancers' coats
  * are garments: five chains of three bones round the coat's sides and back, from a seam at the waist clear of the
  * thighs, linked across into one cloth (cartwheel's skirt mode, OPEN) that a stride spreads (it stretches up to twice
@@ -298,8 +380,8 @@ static const swing_def SWING[K_KINDS][SWING_MAXG] = {
  * mesh: a robe's surface keeps out of them, the feet below its hem too); the shoulders' ends are the upper arms' joints drawn a quarter in, the capsule's top at the tops of the shoulders. The
  * springs and the recorder use the same shapes. */
 static const struct { const char *name, *bone, *to; t3_vec3 a, b; float r; } SWING_SHAPE[HS_N] = {
-  [HS_SKULL] = { "Skull", "Head", NULL, { 0, 0.10f, -0.016f }, { 0, 0.10f, 0.023f }, 0.088f },
-  [HS_JAW] = { "Jaw", "Head", NULL, { 0, -0.005f, 0 }, { 0, -0.005f, 0.05f }, 0.052f },
+  [HS_SKULL] = { "Skull", "Head", NULL, { 0, 0.05f, -0.005f }, { 0, 0.05f, 0.025f }, 0.078f },
+  [HS_JAW] = { "Jaw", "Head", NULL, { 0, -0.03f, 0 }, { 0, -0.03f, 0.05f }, 0.045f },
   [HS_NECK] = { "Neck", "Neck", "Head", { 0, 0, 0 }, { 0, 0, 0 }, 0.05f },
   [HS_SHOULDERS] = { "Shoulders", "Chest", NULL, { 0, 0, 0 }, { 0, 0, 0 }, 0.045f },
   [HS_THIGH_L] = { "ThighL", "UpperLegL", "LowerLegL", { 0, -0.06f, 0 }, { 0, 0, 0 }, 0.085f },
@@ -415,6 +497,7 @@ bool view_bones_old(void) {
 /* the bones a tick reads, once: a lookup by name searches the whole figure (a hundred objects and more) */
 static void rig_bones(rig *r) {
   t3_object *in = r->inst;
+  r->foot[0] = t3_object_get_by_name(in, "FootL"), r->foot[1] = t3_object_get_by_name(in, "FootR");
   r->b_head = t3_object_get_by_name(in, "Head"), r->b_chest = t3_object_get_by_name(in, "Chest");
   r->b_hand_l = t3_object_get_by_name(in, "HandL"), r->b_hand_r = t3_object_get_by_name(in, "HandR");
   r->b_maul = t3_object_get_by_name(in, "Maul"), r->b_flask = t3_object_get_by_name(in, "Flask");
@@ -425,6 +508,13 @@ static void rig_bones(rig *r) {
     while (o && o != r->b_chest && n < 8) r->b_path[k][n++] = o, o = o->parent;
     r->b_npath[k] = o && o == r->b_chest ? n : 0;
   }
+}
+/* A scene object can have only one parent. Each node owns its mesh,
+ * sharing the template's geometry and single material. */
+static void attach_mesh_copy(cw_node node, t3_mesh *source) {
+  t3_mesh *copy = t3_mesh_new(source->geometry, source->materials[0]);
+  if (!cw_mesh3d_set_procedural(node, copy)) cw_error("emberthrone: could not attach mesh instance");
+  t3_release(copy);
 }
 static void rig_make(int i, int kind) {
   rig *r = &RIG[i];
@@ -527,7 +617,7 @@ static void rig_make(int i, int kind) {
     cw_node_set(r->light, "color", cw_val_color(1, 0.45f, 0.15f, 1));
     cw_node_set(r->light, "energy", cw_val_float(0));
     cw_node_set(r->light, "range", cw_val_float(4 * GEN_SCALE[kind]));
-    cw_node3d_set_position(r->light, (t3_vec3){ 0, 1.3f * GEN_SCALE[kind], 0.5f });
+    cw_node3d_set_position(r->light, (t3_vec3){ 0.78f * GEN_SCALE[kind], 1.94f * GEN_SCALE[kind], 0.68f * GEN_SCALE[kind] });
   }
   /* the blade's ribbon: the heroes and the bosses */
   if (kind <= K_WARDEN || IS_BOSS(kind)) {
@@ -535,11 +625,14 @@ static void rig_make(int i, int kind) {
     cw_node_add_child(V_world, r->trail);
     bool boss = IS_BOSS(kind);
     cw_node_set(r->trail, "length", cw_val_int(boss ? 12 : 10));
-    cw_node_set(r->trail, "width", cw_val_float(boss ? 0.45f : 0.22f)); /* (round the tip's path) */
-    /* a soft arc, not a sheet: thin at the head, half its light gone a third of the way back, warm, and dim enough over
-     * bright sand that the added light never reads as a white wedge (it did at energy 1.8 with the head at 0.8) */
-    cw_node_set(r->trail, "color_ramp", cw_val_string(boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" : "0 1 0.9 0.7 0.45, 0.3 1 0.72 0.4 0.18, 1 1 0.55 0.25 0"));
-    cw_node_set(r->trail, "energy", cw_val_float(boss ? 0.9f : 0.8f));
+    cw_node_set(r->trail, "width", cw_val_float(kind == K_TIDE ? .20f : boss ? 0.45f : 0.115f)); /* (round the tip's path) */
+    /* The warm arcs fade over bright sand. A narrow silver-blue
+     * crest follows the Tidecaller's swing over the pale court. */
+    const char *ramp = kind == K_TIDE ? "0 0.55 0.88 1 0.3, 0.24 0.24 0.62 0.9 0.16, 1 0.16 0.43 0.8 0" :
+                       boss ? "0 1 0.62 0.3 0.45, 0.3 1 0.45 0.18 0.2, 1 0.9 0.3 0.1 0" :
+                              "0 1 0.82 0.54 0.32, 0.28 1 0.58 0.23 0.12, 1 1 0.38 0.12 0";
+    cw_node_set(r->trail, "color_ramp", cw_val_string(ramp));
+    cw_node_set(r->trail, "energy", cw_val_float(kind == K_TIDE ? .53f : boss ? 0.9f : 0.61f));
     cw_node_set(r->trail, "emitting", cw_val_bool(false));
   }
   /* a shield bearer's shield: held up in front of it */
@@ -547,7 +640,7 @@ static void rig_make(int i, int kind) {
   if (r->role == R_SHIELD && SHIELD_MESH) {
     r->shield = cw_node_new("MeshInstance3D", "Shield");
     cw_node_add_child(r->root, r->shield);
-    cw_mesh3d_set_procedural(r->shield, SHIELD_MESH);
+    attach_mesh_copy(r->shield, SHIELD_MESH);
   }
   cop_separate(inst, 0.002f, NULL); /* the model's rigid parts laid flush on each other 2 mm apart (games/common/coplanar.h) */
   rig_bones(r);
@@ -605,6 +698,64 @@ void view_reset(void) {
   rag_live = 0;
 }
 
+/* The wardens' sun disc. The eight long rays and shorter intervening
+ * points share the ring vertices. A single indexed surface turns over
+ * the rolled edge onto the back, using the buildings' vertex tint. */
+static t3_geometry *sun_disc(void) {
+  enum { SEG = 64 };
+  /* radius, relief, ray length, linear tint */
+  static const float bands[][6] = {
+    {0, .123f, 0, 1, .74f, .33f}, {.05f, .114f, 0, .88f, .47f, .16f},
+    {.082f, .078f, 0, .54f, .22f, .08f}, {.095f, .075f, 0, 1, .74f, .36f},
+    {.099f, .065f, 0, .2f, .08f, .04f}, {.116f, .07f, 0, 1, .66f, .22f},
+    {.14f, .056f, .133f, .88f, .41f, .11f}, {.143f, .044f, .133f, .13f, .05f, .02f},
+    {.158f, .044f, .123f, .12f, .19f, .24f}, {.29f, .029f, 0, .07f, .12f, .16f},
+    {.295f, .033f, 0, .97f, .62f, .23f}, {.302f, .033f, 0, .96f, .58f, .18f},
+    {.31f, .02f, 0, .06f, .13f, .18f}, {.325f, .021f, 0, .17f, .30f, .36f},
+    {.34f, .02f, 0, .075f, .15f, .18f},
+    {.347f, .032f, 0, .95f, .53f, .19f}, {.362f, .031f, 0, 1, .74f, .38f},
+    {.371f, .019f, 0, .54f, .32f, .16f}, {.371f, -.018f, 0, .35f, .23f, .13f},
+    {.35f, -.028f, 0, .45f, .29f, .16f}, {.33f, -.027f, 0, .4f, .21f, .09f},
+    {.319f, -.02f, 0, .05f, .075f, .09f}, {0, -.004f, 0, .08f, .11f, .15f}
+  };
+  enum { ROWS = CW_ARRAY_LEN(bands), NV = SEG * ROWS };
+  float p[3*NV], n[3*NV], uv[2*NV], col[3*NV];
+  uint32_t ix[6*NV];
+  int count = 0;
+  for (int j = 0; j < ROWS; j++) {
+    const float *b = bands[j];
+    float dr = bands[j+1 < ROWS ? j+1 : j][0] - bands[j ? j-1 : j][0];
+    float dy = bands[j+1 < ROWS ? j+1 : j][1] - bands[j ? j-1 : j][1];
+    float inv = 1 / sqrtf(dr*dr + dy*dy);
+    for (int i = 0; i < SEG; i++) {
+      int v = j*SEG + i;
+      float a = CW_TAU*i/SEG, c = cw_cos(a), s = cw_sin(a);
+      float r = b[0] + b[2] * (i%4 ? 0 : i%8 ? .52f : 1);
+      p[3*v] = r*c, p[3*v+1] = b[1], p[3*v+2] = r*s;
+      n[3*v] = -dy*c*inv, n[3*v+1] = dr*inv, n[3*v+2] = -dy*s*inv;
+      /* Keep the full emblem inside one weathered iron panel. */
+      uv[2*v] = .25f + .57f*r*c, uv[2*v+1] = .25f + .57f*r*s;
+      for (int k = 0; k < 3; k++) col[3*v+k] = b[3+k];
+      /* Alternate gilt studs and blue-green enamel on the outer band. */
+      if (j == 13 && i%4 == 2) {
+        p[3*v+1] += .011f;
+        col[3*v] = 1, col[3*v+1] = .74f, col[3*v+2] = .32f;
+      }
+      if (j == ROWS-1) continue;
+      int u = j*SEG + (i+1)%SEG;
+      if (j) ix[count++] = v, ix[count++] = u, ix[count++] = v+SEG;
+      if (j+2 < ROWS) ix[count++] = u, ix[count++] = u+SEG, ix[count++] = v+SEG;
+    }
+  }
+  t3_geometry *g = t3_geometry_new();
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, p, NV, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, n, NV, 3));
+  t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, NV, 2));
+  t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, col, NV, 3));
+  t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, ix, count, 1));
+  return g;
+}
+
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
   t3_geometry *g = t3_ring_geometry_new(inner, outer, 48, 1);
   t3_material *m = t3_mesh_basic_material_new(0xffffff);
@@ -617,6 +768,63 @@ static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e) {
 }
 
 static t3_mesh *ring_mesh(float inner, float outer, t3_color c, float e);
+/* Broad occlusion from the body and a smaller contact under each boot.
+ * Project onto the depth buffer so the falloff follows slopes and stairs.
+ * Eight nearby rigs share one set of multiply decals, even after a jump. */
+enum { CONTACTS = 8 };
+static cw_node contact[CONTACTS][3];
+static int active_contacts;
+
+static void contact_init(cw_node root) {
+  active_contacts=0;
+  for (int i=0; i<CONTACTS; i++) for (int j=0; j<3; j++) {
+    char name[32];
+    snprintf(name,sizeof name,"Contact%d_%d",i,j);
+    cw_node n=contact[i][j]=cw_node_new("Decal3D",name);
+    cw_node_add_child(root,n);
+    cw_node_set(n,"texture",cw_val_string("textures/fx/contact.png"));
+    cw_node_set(n,"blend",cw_val_enum("MULTIPLY"));
+    cw_node_set(n,"normal_fade",cw_val_float(.34f));
+    cw_node_set(n,"edge_fade",cw_val_float(.38f));
+    cw_node_set(n,"color",cw_val_color(0,0,0,0));
+    cw_node3d_set_rotation(n,(t3_vec3){-CW_PI/2,0,0});
+  }
+}
+
+static void contact_place(cw_node n, t3_vec3 p, float width, float depth, float opacity) {
+  /* The scene nodes have already run. Set the projector on the same
+   * interpolated frame as the bones, before the decal pass reads it. */
+  t3_object *o=cw_node3d_object(n);
+  if (o) t3_object_set_position(o,p.x,p.y,p.z);
+  cw_node_set(n,"size",cw_val_vec3(width,width,depth));
+  cw_node_set(n,"color",cw_val_color(.027f,.047f,.09f,opacity));
+}
+
+static void contacts_update(void) {
+  int used=0;
+  for (int i=0; i<MAXA && used<CONTACTS; i++) {
+    const rig *r=&RIG[i];
+    if (!S.a[i].used || !r->made || !cw_node_valid(r->root) || r->rd || r->still || S.a[i].state==ST_DEAD) continue;
+    t3_object *root=cw_node3d_object(r->root);
+    if (!root || !root->visible) continue;
+    t3_vec3 p=t3_mat4_get_position(&root->matrix_world);
+    float d2=dist2(p.x,p.z,S.cam_pos.x,S.cam_pos.z);
+    if (d2>=225) continue;
+    float fade=cw_clampf((225-d2)/125,0,1), g=GEN_SCALE[r->kind];
+    contact_place(contact[used][0],p,2.05f*g,.78f*g,.365f*fade);
+    for (int j=0;j<2;j++) {
+      t3_object *foot=r->foot[j];
+      t3_vec3 f=foot ? t3_vec3_apply_mat4((t3_vec3){0,-ANKLE[r->kind],.068f},&foot->matrix_world) : p;
+      float weight=foot ? cw_clampf(1-(f.y-p.y)/(.45f*g),0,1) : 0;
+      contact_place(contact[used][j+1],f,.68f*g,.54f*g,.655f*fade*weight);
+    }
+    used++;
+  }
+  for (int i=used;i<active_contacts;i++) for (int j=0;j<3;j++)
+    cw_node_set(contact[i][j],"color",cw_val_color(0,0,0,0));
+  active_contacts=used;
+}
+
 /* The figures (the actors' rigs, the guide and the keepers) hang off top nodes of their own, one per region
  * ("Figures0" to "Figures7": a region's raiders under its own, the rest under the meadow's), whose world matrices the
  * game keeps (cw_render3d_set_world_static): the engine's once-a-view update of the scene's world
@@ -646,6 +854,7 @@ static void figures_hook(cw_tree *t, double alpha, void *u) {
     t3_object *o = cw_node3d_object(r->root);
     if (o && o->visible) t3_object_update_matrix_world(o, false);
   }
+  contacts_update();
   tale_figures_update();
 }
 cw_node view_figures(void) { return V_figures[RG_MEADOW]; }
@@ -657,6 +866,7 @@ static void figures_init(cw_node root) {
     cw_node_add_child(root, V_figures[g]);
     cw_render3d_set_world_static(V_figures[g], true);
   }
+  contact_init(root);
   cw_tree_add_hook(cw_node_tree(V_figures[0]), 2, 1 << 19, figures_hook, NULL);
 }
 static int init_stage;
@@ -668,6 +878,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
   if (init_stage == 0) {
     if (!figures) {
       V_world = cw_node_get(root, "World");
+      V_water = cw_node_get(root, "World/Water");
       figures_init(root);
       figures = true;
     }
@@ -722,13 +933,19 @@ bool view_init_step(cw_node root, int *done, int *total) {
       t3_release(m);
       cw_node_set(V_shock[i], "visible", cw_val_bool(false));
     }
-    { /* the shield (a board of planks held up facing forward) and the slingers' stones */
+    { /* the shield (a chased disc facing forward) and the slingers' stones */
       /* (the world's own wood and stone: the programs the gates and doors already draw with) */
       extern t3_material *world_material(int mt, float tint);
-      /* boxes: the world's materials are normal mapped, and the box geometry carries what that needs (a cylinder drew
-       * black) */
-      t3_geometry *g = t3_box_geometry_new(0.66f, 0.07f, 0.74f, 1, 1, 1);
-      SHIELD_MESH = t3_mesh_new(g, world_material(MT_WOOD, 1));
+      t3_geometry *g = sun_disc();
+      t3_material *metal = t3_material_clone(world_material(MT_IRON, 1));
+      metal->vertex_colors = true;
+      metal->metalness = .20f;
+      metal->roughness = 1.36f;
+      /* The dark gate texture averages .037 in linear red. Lift the
+       * gilt to about .33 before the vertex tints, including in shade. */
+      metal->color = (t3_color){ 8.8f, 7.1f, 6.4f };
+      SHIELD_MESH = t3_mesh_new(g, metal);
+      t3_release(metal);
       t3_release(g);
       g = t3_box_geometry_new(0.15f, 0.13f, 0.14f, 1, 1, 1);
       STONE_MESH = t3_mesh_new(g, world_material(MT_STONE, 1));
@@ -738,7 +955,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
         snprintf(nm, sizeof nm, "Stone%d", i);
         V_stone[i] = cw_node_new("MeshInstance3D", nm);
         cw_node_add_child(V_world, V_stone[i]);
-        cw_mesh3d_set_procedural(V_stone[i], STONE_MESH);
+        attach_mesh_copy(V_stone[i], STONE_MESH);
         cw_node_set(V_stone[i], "visible", cw_val_bool(false));
         V_stone_trail[i] = cw_node_new("Trail3D", "StoneTrail");
         cw_node_add_child(V_stone[i], V_stone_trail[i]);
@@ -795,7 +1012,48 @@ static cw_anim lean_clip(const char *name, t3_vec3 axis, float deg) {
   }
   return a;
 }
+/* The unladen jog twists the chest through 84 degrees. Blend the
+ * torso and carrying arm toward their own mid-stride pose, leaving
+ * the hips, feet and free arm on the original tracks. Sample once
+ * on load, aligning quaternion signs before averaging a full cycle. */
+static void carry_clip(rig *r) {
+  static const char *const bones[] = { "Spine2", "Chest", "Neck", "Head", "ShoulderR", "UpperArmR", "LowerArmR", "HandR" };
+  cw_anim run = cw_anim_player_get(r->anim, "run_w");
+  float duration = cw_anim_length(run);
+  cw_anim pose = cw_anim_new("carry_pose", 1, CW_LOOP_LINEAR);
+  cw_anim_set_stored(pose, false);
+  for (int i = 0; i < CW_ARRAY_LEN(bones); i++) {
+    char path[64];
+    snprintf(path, sizeof path, "Model@%s:quaternion", bones[i]);
+    int track = cw_anim_track_find(run, path);
+    if (track < 0) continue;
+    cw_value mean = { CW_T_QUAT };
+    for (int j = 0; j < 16; j++) {
+      cw_value q;
+      if (!cw_anim_sample(run, track, duration * j / 16, &q)) continue;
+      float dot = 0;
+      for (int k = 0; k < 4; k++) dot += mean.v[k]*q.v[k];
+      for (int k = 0; k < 4; k++) mean.v[k] += dot < 0 ? -q.v[k] : q.v[k];
+    }
+    float n = 0;
+    for (int k = 0; k < 4; k++) n += mean.v[k]*mean.v[k];
+    if (n < 1e-6f) continue;
+    float scale = 1/sqrtf(n);
+    for (int k = 0; k < 4; k++) mean.v[k] *= scale;
+    /* Turn the wrist slightly out and down to keep the silhouette
+     * clear of the face when viewed over the shoulder. */
+    if (!strcmp(bones[i], "HandR")) {
+      t3_quat q = { mean.v[0], mean.v[1], mean.v[2], mean.v[3] };
+      q = t3_quat_multiply(q, t3_quat_from_axis_angle((t3_vec3){ .6f, -.8f, 0 }, .61f));
+      mean.v[0] = q.x, mean.v[1] = q.y, mean.v[2] = q.z, mean.v[3] = q.w;
+    }
+    cw_anim_add_key(pose, cw_anim_add_value_track(pose, path, CW_INTERP_LINEAR), 0, mean);
+  }
+  cw_anim_player_add(r->anim, "carry_pose", pose);
+  cw_anim_release(pose);
+}
 static void tree_make(rig *r, int kind) {
+  if (kind <= K_WARDEN) carry_clip(r);
   /* the leans, one clip a way (an additive's weight is 0 to 1): into a turn to the left (+x) or the right, forward or back */
   static const struct { const char *n; t3_vec3 ax; float deg; } LEANS[4] = { { "lean_l", { 0, 0, -1 }, 12 }, { "lean_r", { 0, 0, 1 }, 12 },
                                                                             { "lean_fw", { 1, 0, 0 }, 9 }, { "lean_bk", { -1, 0, 0 }, 7 } };
@@ -836,6 +1094,18 @@ static void tree_make(rig *r, int kind) {
   cw_animtree_blend1d_add(t, lu, cw_animtree_clip(t, "run_w"), r->gv[1]);
   cw_animtree_set_sync(t, lu, true);
   cw_blend_id loco = cw_animtree_time_scale(t, cw_animtree_blend2(t, lu, lw, "armed"), "rate");
+  if (kind <= K_WARDEN) {
+    /* Keep the directional blend ticking through free runs. Lock-on
+     * strafes and actions keep their timing when the first step resets. */
+    cw_blend_id forward = cw_animtree_blend1d(t, "speed");
+    cw_animtree_blend1d_add(t, forward, cw_animtree_clip(t, "idle_w"), 0);
+    cw_animtree_blend1d_add(t, forward, cw_animtree_clip(t, "walk_w"), r->gv[0]);
+    cw_animtree_blend1d_add(t, forward, cw_animtree_clip(t, "run_w"), r->gv[1]);
+    cw_animtree_set_sync(t, forward, true);
+    r->gait = cw_animtree_state_machine(t);
+    cw_animtree_sm_add_state(t, r->gait, "stride", cw_animtree_time_scale(t, forward, "free_rate"));
+    loco = cw_animtree_blend2(t, loco, r->gait, "free_run");
+  }
   /* the guard: the sword stand's arms over the walks (the walks are the library's unarmed ones, arms swinging), so a figure
    * that fights keeps its weapon up as it moves and comes back to its guard out of a roll, a hit or a cut, not to a
    * stroll */
@@ -843,6 +1113,8 @@ static void tree_make(rig *r, int kind) {
   {
     static const char *const ARMS[] = { "ShoulderR+", "ShoulderL+" };
     cw_animtree_set_filter(t, guard, ARMS, 2);
+    if (kind <= K_WARDEN)
+      guard = cw_animtree_layer(t, guard, cw_animtree_clip(t, "carry_pose"), "carry");
   }
   cw_blend_id base = cw_animtree_blend2(t, guard, cw_animtree_clip(t, "rest"), "resting");
   base = cw_animtree_blend2(t, base, cw_animtree_clip(t, "lying"), "lying");
@@ -860,8 +1132,16 @@ static void tree_make(rig *r, int kind) {
     cw_blend_id shot = ACT_CLIP[kind][k] = cw_animtree_clip(t, ACTS[k]); /* its rate set as it fires (act_play) */
     base = ACT_NODE[kind][k] = cw_animtree_oneshot(t, base, shot, ACTS[k], in, out);
   }
+  /* Leave the head, chest and free hand expressive while the king
+   * speaks. Keep his right arm at rest clear of the lens. */
+  if (kind == K_EMBER) {
+    static const char *const ARM[] = { "ShoulderR+" };
+    base = cw_animtree_layer(t, base, cw_animtree_clip(t, "idle"), "court_pose");
+    cw_animtree_set_filter(t, base, ARM, 1);
+  }
   cw_animtree_set_root(t, base);
   cw_animtree_set_param(t, "rate", 1);
+  r->free_run = r->look_lead = 0;
   r->act = -1, r->armed = -1;
 }
 static void act_play(rig *r, const char *c, float rate) {
@@ -1121,6 +1401,59 @@ static void cmd_trail(int argc, const char **argv, cw_reply *rp) {
   cw_reply_printf(rp, "{\"ticks\":%d,\"mean_m\":%.3f,\"max_m\":%.3f,\"solve_mean_m\":%.3f,\"solve_max_m\":%.3f}", TRL.n, TRL.n ? TRL.sum / TRL.n : 0, TRL.max, TRL.n ? TRL.msum / TRL.n : 0, TRL.mmax);
 }
 
+/* A free reversal can put the body in reverse before the leading
+ * foot lands. Shorten that step and pivot over it for a few ticks.
+ * Work on the animated pose before terrain placement and spring bones. */
+static void pivot_step(rig *r) {
+  int tick = 13 - r->pivot_ticks;
+  if (r->pivot_ticks > 0) r->pivot_ticks--;
+  if (!r->bound) {
+    if (!cw_pose_bind(&r->pose, cw_node3d_object(r->model))) { r->pivot_ticks = 0; return; }
+    r->bound = true;
+  }
+  cw_pose *p = &r->pose;
+  cw_pose_capture(p);
+  int left = cw_pose_find(p,"FootL"), right = cw_pose_find(p,"FootR");
+  if (left < 0 || right < 0) { r->pivot_ticks = 0; return; }
+  if (tick == 1) {
+    t3_vec3 l = cw_pose_model_position(p,left), right_pos = cw_pose_model_position(p,right);
+    r->pivot_left = l.z > right_pos.z;
+    t3_vec3 foot = r->pivot_left ? l : right_pos;
+    /* Only redirect a descending step. Once the ankle is down, a
+     * new landing point would pull the planted leg out of stance. */
+    if (foot.z < .36f || foot.y < .14f || foot.y > .27f) { r->pivot_ticks = 0; return; }
+    /* Aim just outside the original track. The inside foot needs
+     * less lateral reach as the hip turns past the support foot. */
+    bool outside = (wrapf(r->drawn_yaw-r->pivot_yaw) < 0) == r->pivot_left;
+    float side = (r->pivot_left ? 1 : -1) * (outside ? .12f : .045f);
+    float c = cw_cos(r->pivot_yaw), s = cw_sin(r->pivot_yaw);
+    r->pivot_at.x += c*side;
+    r->pivot_at.z -= s*side;
+  }
+  int hip = cw_pose_find(p,r->pivot_left ? "UpperLegL" : "UpperLegR");
+  int knee = cw_pose_find(p,r->pivot_left ? "LowerLegL" : "LowerLegR");
+  int foot = r->pivot_left ? left : right;
+  if (hip < 0 || knee < 0) return;
+  t3_vec3 a = cw_pose_model_position(p,foot);
+  float c = cw_cos(r->drawn_yaw), s = cw_sin(r->drawn_yaw);
+  float dx = r->pivot_at.x-r->drawn_at.x, dz = r->pivot_at.z-r->drawn_at.z;
+  float x = c*dx-s*dz, z = s*dx+c*dz;
+  x = r->pivot_left ? cw_clampf(x,.085f,.32f) : cw_clampf(x,-.32f,-.085f);
+  float k = cw_clampf(tick/5.f,0,1)*cw_clampf((13-tick)/6.f,0,1);
+  k *= .65f+.35f*k;
+  /* An interrupted turn must also unwind without a one-frame snap. */
+  float tx = (x-a.x)*k, tz = (cw_clampf(z,-.48f,.48f)-a.z)*k;
+  r->pivot_dx += cw_clampf(tx-r->pivot_dx,-.11f,.11f);
+  r->pivot_dz += cw_clampf(tz-r->pivot_dz,-.11f,.11f);
+  if (!r->pivot_ticks && k == 0 && r->pivot_dx == 0 && r->pivot_dz == 0) return;
+  t3_vec3 target = { a.x+r->pivot_dx, a.y, a.z+r->pivot_dz };
+  cw_ik2_opts opts = CW_IK2_OPTS_DEFAULT;
+  opts.use_end_rotation = true;
+  opts.end_rotation = cw_pose_model_rotation(p,foot);
+  cw_ik_two_bone(p,hip,knee,foot,target,&opts);
+  cw_pose_flush(p);
+}
+
 /* the clips advance and the figures are placed at the end of the app's fixed_update (view_fixed's last step); the engine's
  * scene runner then solves the skeleton modifiers again on what they wrote (cw_skeleton_modifiers_refresh, cartwheel/ik.h
  * PIPELINE), so the look, the feet and the rest adjust this tick's pose and that is what is drawn */
@@ -1132,7 +1465,10 @@ static void anim_advance(void) {
     r->root_due = false;
     if (!r->adv_due) continue;
     r->adv_due = false;
-    if (r->made && r->tree.id && cw_node_valid(r->tree)) cw_animtree_advance(r->tree, r->adv_dt);
+    if (r->made && r->tree.id && cw_node_valid(r->tree)) {
+      cw_animtree_advance(r->tree, r->adv_dt);
+      if (r->pivot_ticks || r->pivot_dx || r->pivot_dz) pivot_step(r);
+    }
   }
 }
 
@@ -1406,6 +1742,20 @@ static bool lod_all(void) {
   if (all < 0 && cw_frame_index() > 0) all = cw_test_env("ADV_PROBE_LOD_ALL") != NULL; /* (a cart host delivers the env request by then) */
   return all != 0;
 }
+/* Model owns the skeleton modifiers. The animation tree is a sibling:
+ * keep its state, the controller and combat timing independent of drawing.
+ * Wake beyond the 45 m draw distance so foot placement can settle. */
+int view_sleeping;
+static void rig_sleep(rig *r, bool sleep) {
+  static int always = -1;
+  if (always < 0 && cw_frame_index() > 0) always = cw_test_env("ADV_PROBE_ALL_IK") != NULL;
+  if (always) sleep = false;
+  if (r->sleeping != sleep) {
+    cw_node_set_pause_mode(r->model, sleep ? CW_PAUSE_DISABLED : CW_PAUSE_INHERIT);
+    r->sleeping = sleep;
+  }
+  view_sleeping += sleep;
+}
 static void lod_shown(const rig *r) {
   if (lod_all() || !r->inst || !LOD_CAM.id || !cw_node_valid(LOD_CAM) || !cw_node_valid(r->root)) return;
   const t3_object *o = cw_node3d_object(r->root);
@@ -1414,6 +1764,27 @@ static void lod_shown(const rig *r) {
   cw_gltf_instance_auto_lod(r->inst, c, (float)LOD_HEIGHT, 1.5f);
   view_lod_picks++;
 }
+/* Keep a small, high-detail patch around the crossing. Only actors
+ * intersecting the water line disturb it, once per fixed tick. */
+static void marsh_wakes(void) {
+  if (!V_water.id || S.region != RG_MARSH || S.state != GS_PLAY) return;
+  t3_vec3 eye = S.a[0].mv.position;
+  cw_water_ripple_follow(V_water, eye.x, eye.z);
+  for (int i = 0; i < MAXA; i++) {
+    const actor *a = &S.a[i];
+    if (!a->used || !a->active || a->state == ST_DEAD) continue;
+    t3_vec3 p = a->mv.position, v = a->mv.velocity;
+    if (p.y > MARSH_WATER || p.y < MARSH_WATER-1.85f || dist2(p.x,p.z,eye.x,eye.z) > 121) continue;
+    float speed = sqrtf(v.x*v.x+v.z*v.z);
+    if (speed < .2f) continue;
+    float strength = cw_clampf(speed*.2f,0,1);
+    float radius = .28f + cw_clampf(MARSH_WATER-p.y,0,1)*.15f;
+    float foot = cw_sin((S.tick+i*7)*.17f);
+    float dx = v.z/speed*.14f*foot, dz = -v.x/speed*.14f*foot;
+    cw_water_wake(V_water,p.x+dx,p.z+dz,v.x,v.z,radius,.009f*strength,.085f*strength*foot*foot);
+  }
+}
+
 void view_fixed(void) {
   static bool mrec_cmd;
   if (!mrec_cmd) {
@@ -1427,13 +1798,17 @@ void view_fixed(void) {
   if (!trl_cmd) cw_debug_command("trail", "trail rec <ticks> | get | lag <ticks> | offset <m>: the blade trail recorder (tests/emberthrone-trail.mjs); lag and offset, its controls: the ribbon behind or off the tip", cmd_trail), trl_cmd = true;
   mrec_tick++;
   movers_tick();
-  VST.rigs = VST.drawn = 0;
+  marsh_wakes();
+  VST.rigs = VST.drawn = view_sleeping = 0;
   memset(trail_on, 0, sizeof trail_on);
   for (int i = 0; i < MAXA; i++) {
     const actor *a = &S.a[i];
     rig *r = &RIG[i];
     if (!a->used || (!a->active && i >= MAXP)) {
-      if (r->made && cw_node_valid(r->root)) cw_node_set(r->root, "visible", cw_val_bool(false));
+      if (r->made && cw_node_valid(r->root)) {
+        rig_sleep(r, true);
+        cw_node_set(r->root, "visible", cw_val_bool(false));
+      }
       if (r->made) cape_free(r);
       if (r->made && r->trail.id) cw_node_set(r->trail, "emitting", cw_val_bool(false));
       if (r->rd && (!a->used || !a->active)) cw_ragdoll_destroy(r->rd), r->rd = NULL, rag_live--;
@@ -1452,7 +1827,9 @@ void view_fixed(void) {
     VST.rigs++;
     static int nochars = -1;
     if (nochars < 0) nochars = getenv("ADV_PROBE_NOCHARS") != NULL;
-    bool near = !nochars && (i < MAXP || dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z) < 45 * 45); /* farther than 45 m a foe is a few pixels in the haze */
+    float range2 = dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z);
+    rig_sleep(r, i >= MAXP && range2 > 50 * 50);
+    bool near = !nochars && (i < MAXP || range2 < 45 * 45); /* farther than 45 m a foe is a few pixels in the haze */
     bool lurk = a->role == R_LURKER && (a->state == ST_IDLE_HOME || a->state == ST_ROAR);
     /* a lurker waiting in a pool: only its head and shoulders above the water, still (it cannot be locked or struck
      * until it rises: the rules say so; the player sees what waits there) */
@@ -1469,7 +1846,7 @@ void view_fixed(void) {
     VST.drawn += near;
     { /* a foe casts the sun's shadow only near the camera (the cascades reach 40 m; a far caster redraws them for a
        * shadow a few pixels long) */
-      int sh = i < MAXP || dist2(a->mv.position.x, a->mv.position.z, S.cam_pos.x, S.cam_pos.z) < 24 * 24;
+      int sh = i < MAXP || range2 < 24 * 24;
       if (r->inst && sh != r->shadow) cast_shadows(r->inst, sh), r->shadow = sh;
     }
     bool newst = a->state != r->last_state || a->st_t < r->last_st_t || (a->state == ST_ATTACK && a->atk != r->last_atk);
@@ -1548,11 +1925,22 @@ void view_fixed(void) {
       if (a->state != ST_MOVE && a->state != ST_IDLE_HOME) lx = lz = 0, sp = 0;
       bool facing = (i < MAXP && a->target >= 0) || (i >= MAXP && a->aggro && !a->token);
       if (!facing) lz = sp, lx = 0; /* running free it faces the way it goes */
-      /* the blend space's place eases toward the body's velocity (a tenth of a second or so): a start, a stop or a
-       * turn moves through the blend instead of jumping to the new clip */
-      /* a share of the way a tick, speeding up at most 4.8 m/s a second (a start runs through the walk), slowing at
-       * most 12 (a stop is quick, the feet barely slide) */
-      const float k = 0.2f, up = 0.08f, dn = 0.2f;
+      /* Player movement responds on the first tick. Pass through the
+       * walk over a few ticks instead of spending a second catching up.
+       * Ease away from the planted stand, then catch up on the first
+       * stride. Preserve lateral steps and action recoveries. */
+      static int slow_blend = -1;
+      if (slow_blend < 0) slow_blend = getenv("ADV_PROBE_SLOWBLEND") != NULL;
+      bool quick = i < MAXP && !slow_blend && !facing && a->state == ST_MOVE;
+      /* Synced walks advance even at zero weight. Leave a settled stand
+       * on the same foot regardless of how long the player waited. */
+      static int no_phase = -1;
+      if (no_phase < 0) no_phase = getenv("ADV_PROBE_NOPHASE") != NULL;
+      bool launch = quick && !no_phase && r->bs < .025f && sp > .5f && r->last_state == ST_MOVE;
+      if (launch) cw_animtree_sm_start(t, r->gait, "stride");
+      float k = quick ? .30f : .2f;
+      float up = quick ? .14f + .54f * cw_clampf((r->bs - .7f) / .85f, 0, 1) : .08f;
+      float dn = quick ? .58f : .2f;
       float tx = (lx - r->bx) * k, ty = (lz - r->by) * k, ts = (sp - r->bs) * k;
       bool faster = fabsf(lx) + fabsf(lz) > fabsf(r->bx) + fabsf(r->by);
       r->bx += cw_clampf(tx, faster ? -up : -dn, faster ? up : dn), r->by += cw_clampf(ty, faster ? -up : -dn, faster ? up : dn);
@@ -1561,7 +1949,16 @@ void view_fixed(void) {
       cw_animtree_set_param(t, "my", r->by);
       cw_animtree_set_param(t, "speed", r->bs);
       /* past the run's own speed the cycle runs faster (no sliding feet) */
-      cw_animtree_set_param(t, "rate", r->bs > r->gv[1] ? cw_clampf(r->bs / r->gv[1], 1, 1.6f) : 1);
+      float rate = r->bs > r->gv[1] ? cw_clampf(r->bs / r->gv[1], 1, 1.6f) : 1;
+      cw_animtree_set_param(t, "rate", rate);
+      if (i < MAXP) {
+        /* Start the first push-off 12 ticks ahead. Fade back to the
+         * directional cycle over ten ticks when entering lock-on. */
+        if (launch) r->free_run = 1;
+        else if (facing) r->free_run = fmaxf(0, r->free_run - .1f);
+        cw_animtree_set_param(t, "free_rate", launch ? rate + 12.0f : rate);
+        cw_animtree_set_param(t, "free_run", r->free_run);
+      }
       float armed = a->idx < MAXP || a->aggro ? 1.0f : 0.0f;
       r->armed = r->armed < 0 ? armed : r->armed + (armed - r->armed) * 0.08f;
       cw_animtree_set_param(t, "armed", r->armed);
@@ -1569,11 +1966,35 @@ void view_fixed(void) {
       float gw = r->armed * (facing ? 1 : cw_clampf((r->gv[1] - r->bs) / fmaxf(0.5f, r->gv[1] - r->gv[0]), 0, 1));
       r->guard += (gw - r->guard) * 0.1f;
       cw_animtree_set_param(t, "guard", r->guard);
+      if (a->kind <= K_WARDEN) {
+        static int no_carry = -1;
+        if (no_carry < 0) no_carry = getenv("ADV_PROBE_NOCARRY") != NULL;
+        float hold = a->weapon == 1 ? .64f : .45f;
+        r->carry += (hold * (1 - gw) - r->carry) * .1f;
+        cw_animtree_set_param(t, "carry", no_carry ? 0 : r->carry);
+      }
+      if (a->kind == K_EMBER) {
+        float target = tale_king_portrait() ? 1 : 0;
+        r->court_pose += cw_clampf(target - r->court_pose, -.08f, .08f);
+        cw_animtree_set_param(t, "court_pose", r->court_pose);
+      }
       cw_animtree_set_param(t, "resting", resting ? 1 : 0);
       cw_animtree_set_param(t, "lying", lying ? 1 : 0);
       /* the leans: into a turn by its sideways pull (speed x turn rate), forward into a start and back into a stop */
       float yr = wrapf(a->yaw - r->last_yaw) * TPS, acc = (a->speed - r->last_speed) * TPS;
       bool moving = a->state == ST_MOVE && !newst;
+      /* Only a running player reversing freely on the ground. Project
+       * the landing a little under two ticks into the new direction. */
+      if (!moving || !a->mv.on_floor || facing || r->fresh || sp < 4) r->pivot_ticks = 0;
+      else if (i < MAXP && !r->pivot_ticks && sp > 4 && r->last_speed > 4 &&
+               vx*cw_sin(r->last_yaw)+vz*cw_cos(r->last_yaw) < -.85f*sp &&
+               !getenv("ADV_PROBE_NOPIVOT")) {
+        r->pivot_ticks = 12;
+        r->pivot_yaw = r->last_yaw;
+        r->pivot_at = a->mv.position;
+        r->pivot_at.x += 1.7f*vx/TPS;
+        r->pivot_at.z += 1.7f*vz/TPS;
+      }
       float ws = moving ? cw_clampf(yr * a->speed / 8.0f, -1, 1) : 0, wf = moving ? cw_clampf(acc / 16.0f, -1, 1) : 0;
       r->lean_s += (ws - r->lean_s) * 0.12f, r->lean_f += (wf - r->lean_f) * 0.1f;
       float ls = i == 0 && LEAN_FORCE[0] < 98 ? LEAN_FORCE[0] : r->lean_s, lf = i == 0 && LEAN_FORCE[1] < 98 ? LEAN_FORCE[1] : r->lean_f;
@@ -1602,6 +2023,14 @@ void view_fixed(void) {
         }
         threat = tg >= 0;
       }
+      /* Look 80 ms into a free turn, capped just under 49 degrees.
+       * A visible threat or a lock always takes priority. */
+      static int no_lead = -1;
+      if (no_lead < 0) no_lead = getenv("ADV_PROBE_NOLEAD") != NULL;
+      bool turning = !no_lead && tg < 0 && quick && moving && sp > 2;
+      /* Filter brief corrections in facing before aiming the head. */
+      float lead = turning ? cw_clampf(yr * .08f, -.85f, .85f) : 0;
+      r->look_lead += (lead - r->look_lead) * .25f;
       float want = 0;
       if (tg >= 0 && tg < MAXA && S.a[tg].used && S.a[tg].state != ST_DEAD) {
         want = a->state == ST_MOVE || a->state == ST_IDLE_HOME ? 1 : a->state == ST_ATTACK ? 0.5f : a->state == ST_HURT || a->state == ST_DRINK ? 0.7f : 0;
@@ -1612,6 +2041,16 @@ void view_fixed(void) {
         float g = 0.25f;
         r->look_at = (t3_vec3){ r->look_at.x + (hp.x - r->look_at.x) * g, r->look_at.y + (hp.y - r->look_at.y) * g, r->look_at.z + (hp.z - r->look_at.z) * g };
         for (int k = 0; k < 3; k++) cw_node_set(r->look[k], "target_position", cw_val_vec3(r->look_at.x, r->look_at.y, r->look_at.z));
+      } else if (turning && fabsf(r->look_lead) > .02f) {
+        float yaw = a->yaw + r->look_lead;
+        t3_vec3 at = { a->mv.position.x + cw_sin(yaw) * 5,
+                       a->mv.position.y + 1.6f, a->mv.position.z + cw_cos(yaw) * 5 };
+        float g = r->look_w < .02f ? 1 : .65f;
+        r->look_at.x += (at.x - r->look_at.x) * g;
+        r->look_at.y += (at.y - r->look_at.y) * g;
+        r->look_at.z += (at.z - r->look_at.z) * g;
+        for (int k = 0; k < 3; k++) cw_node_set(r->look[k], "target_position", cw_val_vec3(r->look_at.x, r->look_at.y, r->look_at.z));
+        want = .85f;
       }
       if (i == 0 && LOOK_FORCE < 998) { /* (the test of the look: a point 5 m off, that far round) */
         float yw = a->yaw + LOOK_FORCE * CW_PI / 180;
@@ -1669,7 +2108,7 @@ void view_fixed(void) {
         if (a->st_t < d->on) e = 18 * cw_clampf((float)a->st_t / (float)d->on, 0, 1);
         else { float k = cw_clampf(1 - (float)(a->st_t - d->on) / 12.0f, 0, 1); e = 18 * k * k; }
       }
-      cw_node_set(r->light, "energy", cw_val_float(e * (a->boss ? 2 : 1)));
+      cw_node_set(r->light, "energy", cw_val_float(e * 0.43f * GEN_SCALE[r->kind] * GEN_SCALE[r->kind]));
       cw_node_set(r->light, "visible", cw_val_bool(e > 0.01f)); /* an unlit light still costs the clusters */
     }
     /* the ragdoll: the pose follows the bodies; when it settles it is kept as it lies */
@@ -1716,9 +2155,14 @@ void view_camera(cw_node cam, float alpha, float aspect) {
   float dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, l = sqrtf(dx * dx + dy * dy + dz * dz) + 1e-6f;
   CAM_P = p, CAM_F = (t3_vec3){ dx / l, dy / l, dz / l };
   /* the camera's place for the debug channel (tests/emberthrone-steady.mjs: the camera never shakes) */
-  static float cam_dbg[3];
+  static float cam_dbg[3], facing[3];
   static bool cam_dbg_on;
-  if (!cam_dbg_on) cw_debug_field("cam.pos", cam_dbg, CW_DBG_F32, 3), cam_dbg_on = true;
+  if (!cam_dbg_on) {
+    cw_debug_field("cam.pos", cam_dbg, CW_DBG_F32, 3);
+    cw_debug_field("cam.forward", facing, CW_DBG_F32, 3);
+    cam_dbg_on = true;
+  }
+  facing[0] = CAM_F.x, facing[1] = CAM_F.y, facing[2] = CAM_F.z;
   cam_dbg[0] = p.x, cam_dbg[1] = p.y, cam_dbg[2] = p.z;
   CAM_ASPECT = aspect;
   cw_value v;

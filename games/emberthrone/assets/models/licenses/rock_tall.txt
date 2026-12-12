@@ -1,0 +1,1 @@
+rock_tall.glb: Poly Haven "namaqualand_boulder_03" (https://polyhaven.com/a/namaqualand_boulder_03), CC0 1.0 (https://polyhaven.com/license). Decimated and sized by tools/make-scans.sh.

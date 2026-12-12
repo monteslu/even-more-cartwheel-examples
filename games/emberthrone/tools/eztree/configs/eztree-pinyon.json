@@ -1,0 +1,228 @@
+{
+  "name": "eztree-pinyon",
+  "species": "pinyon pine (short rounded gnarly pine, needle clumps, grey-green)",
+  "height": 6,
+  "preset": "Oak Small",
+  "options": {
+    "seed": 2718,
+    "type": "deciduous",
+    "branch": {
+      "levels": 3,
+      "children": {
+        "0": 4,
+        "1": 4,
+        "2": 4
+      },
+      "angle": {
+        "1": 32,
+        "2": 45,
+        "3": 45
+      },
+      "start": {
+        "1": 0.25,
+        "2": 0.25,
+        "3": 0.2
+      },
+      "length": {
+        "0": 12,
+        "1": 14,
+        "2": 7,
+        "3": 3.5
+      },
+      "radius": {
+        "0": 1.7,
+        "1": 0.7,
+        "2": 0.6,
+        "3": 0.6
+      },
+      "sections": {
+        "0": 6,
+        "1": 6,
+        "2": 4,
+        "3": 3
+      },
+      "segments": {
+        "0": 7,
+        "1": 5,
+        "2": 4,
+        "3": 3
+      },
+      "taper": {
+        "0": 0.5,
+        "1": 0.6,
+        "2": 0.7,
+        "3": 0.8
+      },
+      "gnarliness": {
+        "0": 0.15,
+        "1": 0.22,
+        "2": 0.25,
+        "3": 0.2
+      },
+      "twist": {
+        "0": 0.25,
+        "1": -0.2,
+        "2": 0.1,
+        "3": 0
+      },
+      "force": {
+        "direction": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "strength": 0.025
+      }
+    },
+    "leaves": {
+      "billboard": "double",
+      "count": 6,
+      "start": 0.3,
+      "angle": 35,
+      "size": 3.2,
+      "sizeVariance": 0.3
+    }
+  },
+  "bark": {
+    "texture": "../../../../../out/eztree-tex/Bark014/Bark014_1K-JPG_Color.jpg",
+    "tileMeters": 0.6,
+    "grade": {
+      "sat": 0.6,
+      "tint": [
+        1,
+        0.95,
+        0.9
+      ],
+      "gain": 0.85
+    }
+  },
+  "leafNormalBlend": 0.7,
+  "card": {
+    "size": 1024,
+    "sources": {
+      "pine": {
+        "diff": "../../../../../out/eztree-tex/pine_tree_01_twig_diff_2k.png",
+        "alpha": "../../../../../out/eztree-tex/pine_tree_01_twig_alpha_2k.png"
+      }
+    },
+    "sprites": {
+      "a": {
+        "src": "pine",
+        "rect": [
+          72,
+          88,
+          376,
+          816
+        ],
+        "base": [
+          280,
+          900
+        ],
+        "tip": [
+          262,
+          100
+        ]
+      },
+      "b": {
+        "src": "pine",
+        "rect": [
+          1328,
+          696,
+          592,
+          368
+        ],
+        "base": [
+          1375,
+          940
+        ],
+        "tip": [
+          1905,
+          740
+        ]
+      }
+    },
+    "grade": {
+      "sat": 0.6,
+      "tint": [
+        0.98,
+        1.02,
+        0.92
+      ],
+      "gain": 1.15
+    },
+    "place": [
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -62,
+        "len": 0.527,
+        "shade": 0.8,
+        "width": 1.15
+      },
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 60,
+        "len": 0.51,
+        "flip": true,
+        "shade": 0.8,
+        "width": 1.15
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -32,
+        "len": 0.7224999999999999,
+        "shade": 0.9,
+        "width": 1.15
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 30,
+        "len": 0.7224999999999999,
+        "flip": true,
+        "shade": 0.92,
+        "width": 1.15
+      },
+      {
+        "sprite": "b",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": -12,
+        "len": 0.68,
+        "shade": 1,
+        "width": 1.15
+      },
+      {
+        "sprite": "a",
+        "at": [
+          0.5,
+          0.04
+        ],
+        "angle": 4,
+        "len": 0.8075,
+        "shade": 1.05,
+        "width": 1.15
+      }
+    ]
+  },
+  "credits": [
+    "Bark: ambientCG Bark014 (CC0) https://ambientcg.com/view?id=Bark014 ; ambientCG licence https://docs.ambientcg.com/license/",
+    "Needle twigs: Poly Haven 'Pine Tree 01' twig_diff + twig_alpha (CC0) https://polyhaven.com/a/pine_tree_01 by Rob Tuytel (photography) + Rico Cilliers (modeling); Poly Haven licence https://polyhaven.com/license"
+  ]
+}

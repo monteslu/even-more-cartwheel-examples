@@ -183,6 +183,9 @@ void bot_input(int seat, input *in) {
     return;
   }
   float arrive = r->act == RA_GO ? 1.6f : 1.0f;
+  /* The ordinary arrival radius skips the last tread before the roof
+   * and cuts into the core at the corners of the spiral. */
+  if (r->act == RA_GO && dist2(r->x,r->z,SPIRE_X,SPIRE_Z) < 6*6) arrive = .63f;
   if (d > arrive) { to_stick(dx, dz, 1, in); return; }
   R_t++; /* (counts only the time spent at the step itself: not the walk there, not the fights on the way) */
   switch (r->act) {

@@ -8,9 +8,7 @@ models/brazier.glb
 models/brute.glb
 models/brute.glb.cwimport
 models/bush.glb
-models/bush.glb.cwimport
 models/bush_flowers.glb
-models/bush_flowers.glb.cwimport
 models/cart.glb
 models/charm.glb
 models/chest.glb
@@ -33,6 +31,10 @@ models/flora_willow.glb
 models/flora_windswept.glb
 models/flowers_a.glb
 models/flowers_b.glb
+models/grass_dry.glb
+models/verge_oats.glb
+models/beech_litter.glb
+models/verge_oats.glb.cwimport
 models/grass_tall.glb
 models/grass_tuft.glb
 models/grass_wispy.glb
@@ -52,6 +54,8 @@ models/meadow_blades.glb
 models/meadow_blades.glb.cwimport
 models/meadow_turf.glb
 models/meadow_turf.glb.cwimport
+models/outcrop_a.glb
+models/outcrop_b.glb
 models/pebble.glb
 models/pillar.glb
 models/pine.glb
@@ -60,6 +64,8 @@ models/raider.glb
 models/raider.glb.cwimport
 models/reeds.glb
 models/rock.glb
+models/rock_moss_a.glb
+models/rock_moss_b.glb
 models/rock_tall.glb
 models/sacks.glb
 models/shrine.glb
@@ -82,6 +88,8 @@ scenes/main.cwscene
 story/ember.cwspeech
 story/ember.cwstory
 textures/clouds_c.png
+textures/fx/beech.png
+textures/fx/contact.png
 textures/flag_c.png
 textures/flag_n.png
 textures/flag_orm.png
@@ -96,6 +104,7 @@ textures/marble_orm.png
 textures/metal_c.png
 textures/metal_n.png
 textures/metal_orm.png
+textures/ranges.png
 textures/slate_c.png
 textures/slate_n.png
 textures/slate_orm.png

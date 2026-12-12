@@ -1,22 +1,32 @@
 Ember Throne credits
 
-Characters: built from CC0 bases by this repository's own tools
-  sources     Quaternius, "Universal Base Characters" (Standard, free) and "Modular Character Outfits - Fantasy"
-              (Standard, free), CC0 1.0 Universal (public domain dedication):
-                https://quaternius.com/packs/universalbasecharacters.html
-                https://quaternius.com/packs/modularcharacteroutfitsfantasy.html
+Characters: realistic figures built from MakeHuman's CC0 assets by this repository's own tools
+  sources     the MakeHuman community's asset packs, CC0 1.0 Universal (public domain dedication):
+                https://static.makehumancommunity.org/assets/assetpacks.html
                 https://creativecommons.org/publicdomain/zero/1.0/
-              The files used (the ranger and peasant outfits, the two base bodies' heads, eyes and brows, the hair
-              styles), with their textures resized, are in tools/chars/cc0 with the packs' licence notes
-              (LICENSE-base.txt, LICENSE-outfits.txt). CC0 asks for nothing; the credit is given anyway.
-  changes     tools/chars/blender/build_chars.py, cast.py, dress.py (run headless in Blender; Blender is a tool, its
-              output is ours): each figure posed to the game's rest, sized and bulked, its head and hands enlarged,
-              recoloured, its skin baked into one atlas; the plate, helmets, crowns, horns, robes, coats, capes, masks
-              and bracers are generated there. tools/chars/make-characters.mjs (copied from more-cartwheel-examples'
-              brawler, with this game's clips: the sword combo, the heavy spin, the dive roll, the sidesteps, the
-              kneel at a shrine, the flask, the push, the roar) puts them on the game's skeleton with its clips.
-              tools/chars/build-cast.sh runs both. (make-characters.mjs now writes each figure on the full source skeleton,
-              every spine, shoulder, finger and toe joint, with no clips of its own; the motion below is retargeted onto it.)
+              makehuman_system_assets (the base mesh's skins, eyes, eyebrows, eyelashes, teeth and hair: ponytail01,
+              short02, short04, bob01, bob02), suits02 (rehmanpolanski's viking tunic, trousers and boots, donitz's monk robe), faceunits01 (Mika
+              Suominen's ARKit face units as MakeHuman targets); the base mesh, its macro targets and the game-engine
+              skeleton with its weights from MPFB's own data (MakeHuman's, CC0). ambientCG's PBR materials, CC0 1.0
+              (https://ambientcg.com): Fabric019, Fabric030, Fabric031, Leather014, Leather026, Leather037,
+              Chainmail004, Metal038, Metal047B, Metal048C, Metal053C, Metal055A. Each download's sha256 is in
+              tools/chars/fetch-real.sh, the licences in tools/chars/LICENSE-real-cast.txt. CC0 asks for nothing; the
+              credit is given anyway.
+  tools       MPFB 2.0.18, the MakeHuman plugin for Blender (GPL-3.0-or-later), and Blender, run headless at build time;
+              nothing of either ships.
+  changes     tools/chars/blender/real_cast.py, real_specs.py, real_gear.py and real_tex.py (run headless in Blender
+              through tools/chars/build-real-cast.sh): each figure's body shaped by MakeHuman's macro targets, posed
+              from the A pose to the game's rest, sized to its kind's old height, its soles on the ground; the clothes
+              refitted to it and refilled with the ambientCG materials at their true size (the garments' painted folds
+              and seams kept as light and shade), the body under them removed; the face units as morph targets on the
+              face, the brows, the lashes, the teeth and the beards; the beards, the jerkins, breastplates, belts,
+              pouches, bracers, greaves, layered pauldrons, helmets (crest, horns), crowns, masks, coats and robes
+              generated there, fitted over the clothes by casting rays at them, with rolled rims and rivets; the hair,
+              the beards, the coats and the robes on bone chains for the game's springs; every texture laid into a few
+              atlases. tools/chars/make-real-cast.mjs writes each glb on the full skeleton (the game's bone names) with
+              its retargeting sidecar; tools/chars/robe-front.mjs gives the Tidecaller's robe its front chains.
+              (The earlier cast's tools, build-cast.sh, build_chars.py, cast.py, dress.py, make-characters.mjs and the
+              Quaternius bases in tools/chars/cc0, are kept; build_chars.py's swing chains are used by the new cast.)
 
 Motion: the characters' clips, from CC0 motion libraries on the same rig as the bases
   sources     Quaternius, "Universal Animation Library" (Standard, free) and "Universal Animation Library 2" (Standard,
@@ -37,7 +47,41 @@ Motion: the characters' clips, from CC0 motion libraries on the same rig as the 
               with the joints staggered). The result is assets/anim/ual.glb (with the libraries' mannequin to carry the
               rig); the engine's packer retargets it onto each figure (assets/models/*.glb.cwimport).
 
-World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the village props, from CC0 stylized packs
+World (realistic): the ground, rock, plants, trees, sky and the buildings' surfaces, from CC0 photographs and scans
+  sources     Poly Haven (https://polyhaven.com, CC0 1.0: https://polyhaven.com/license):
+                ground layers (tools/make-ground.mjs): leafy_grass, forest_ground_04, coast_sand_rocks_02, rock_face,
+                forest_floor, mossy_cobblestone, burned_ground_01
+                building surfaces (tools/make-masonry.mjs): castle_wall_slates, medieval_blocks_05,
+                white_sandstone_blocks_02, grey_stone_path, old_planks_02, roof_slates_02; and on the village kit's
+                walls, roofs and gables (tools/make-real-village.mjs): stone_wall_04, worn_mossy_plasterwall,
+                weathered_brown_planks, clay_roof_tiles_02
+                scanned rock (tools/make-scans.sh): boulder_01, namaqualand_boulder_03, rock_face_01, rock_face_02,
+                mountainside, namaqualand_cliff_01, namaqualand_cliff_02, namaqualand_boulders_01, rock_moss_set_01,
+                rock_moss_set_02
+                scanned plants (tools/make-scans.sh): fern_02, shrub_02, celandine_01, dandelion_01, grass_medium_02,
+                nettle_plant; and the grass tuft card from grass_medium_01 (tools/real/src, its licence beside it)
+              ambientCG (https://ambientcg.com, CC0 1.0: https://docs.ambientcg.com/license/): Snow006 (the snow layer);
+                the trees' bark (Bark001, Bark011, Bark012 and the sets the configs name) and leaf sets (LeafSet004,
+                LeafSet016, with Poly Haven's searsia_lucida, fir_tree_01 and pine_tree_01 twigs)
+              CC0 asks for nothing; the credit is given anyway.
+  trees       grown by EZ-Tree 1.1 (Daniel Greenheck, MIT: https://github.com/dgreenheck/ez-tree) from the configs in
+              tools/eztree/configs (each names its bark and leaf sources), with the leaf cards cut from the photographs
+              above (tools/eztree/gen.mjs, cards.mjs); tools/make-real-trees.mjs splits each into the trunk and the crown
+              the game sways. The generated meshes are program output.
+  changes     every scan joined, decimated, sized and given one matte material in headless Blender
+              (tools/real/convert_scans.py; Blender is a tool, its output is ours); the ground and building maps graded
+              to each region's palette, their tile-sized patches taken out, checked to tile; the clouds are noise lit
+              by the low sun (tools/make-clouds.mjs); the far ranges and the ring on the northern horizon are built by
+              world.c.
+
+Glowcap Wood mushrooms
+  Original geometry, cap markings and luminous gills generated by tools/make-glowcap.mjs.
+
+Tidemarsh reeds
+  Original blade and seed head geometry and leaf texture generated by tools/make-stylized.mjs.
+
+Village kit: the shapes of the houses' walls, roofs and gables, the village props, the raiders' axe
+and the paths' pebbles, from CC0 packs
   sources     Quaternius, "Stylized Nature MegaKit" (Standard, free), "Medieval Village MegaKit" (Standard, free) and
               "Fantasy Props MegaKit" (Standard, free), CC0 1.0 Universal (public domain dedication):
                 https://opengameart.org/sites/default/files/stylized_nature_megakitstandard.zip
@@ -46,10 +90,9 @@ World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the v
                 https://quaternius.com
                 https://creativecommons.org/publicdomain/zero/1.0/
               The files used: CommonTree_1 and _3 (the oaks and birches), Rock_Medium_1 to _3 (the boulders, the
-              standing rocks and the cliffs, in its grey and its desert stone), Mushroom_Common (the glowcap wood's giant
-              mushrooms), Pebble_Round_2 (the paths' pebbles), Bush_Common, Bush_Common_Flowers, Fern_1, Flower_3_Group, Flower_4_Group,
-              Grass_Common_Tall, Grass_Wispy_Tall and Plant_1_Big (the foliage, the
-              ledges' plants and the marsh's reeds), Barrel, Crate_Wooden, Bag and Prop_Wagon
+              standing rocks and the cliffs, in its grey and its desert stone), Pebble_Round_2 (the paths' pebbles), Bush_Common, Bush_Common_Flowers, Fern_1, Flower_3_Group, Flower_4_Group,
+              Grass_Common_Tall, Grass_Wispy_Tall and Plant_1_Big (the foliage and the
+              ledges' plants), Barrel, Crate_Wooden, Bag and Prop_Wagon
               (the villages' barrels, crates, sacks and cart), Axe_Bronze (the raiders' axe), Wall_UnevenBrick_Straight,
               Wall_UnevenBrick_Window_Wide_Round, Roof_RoundTiles_6x8 and Roof_Front_Brick6 (the houses' and the spire's walls,
               roofs and gables), and the village kit's painted tiling sets UnevenBrick,
@@ -58,7 +101,7 @@ World kit: the trees, rocks, cliffs, foliage, the buildings' materials and the v
   changes     tools/make-stylized.mjs: each model re-packed as a self-contained glb (its textures resized, the leaves and
               rocks graded to one palette), the trees split into the trunk and crown the game sways, the boulders and
               the village props fitted to the boxes of the props they replaced (so their bodies are unchanged), the cliff
-              pieces scaled to a metre, the mushroom cut into a stem and a glowing cap, the axe hung on the hand; the tiling sets resized, a band cut from the trim sheets, the roughness packed
+              pieces scaled to a metre, the axe hung on the hand; the tiling sets resized, a band cut from the trim sheets, the roughness packed
               into the game's occlusion-roughness maps. world.c heaps the cliff pieces over the steep ground and fits the
               building pieces to the houses' wall boxes; the scene
               scatters the foliage over the terrain.
@@ -95,4 +138,4 @@ Everything else in this game is generated by this repository's own code:
   art         tools/capture-art.sh and tools/make-art.mjs (the launcher art from the game's own frames; the name set in
               DejaVu Serif Bold, the system's free font, Bitstream Vera licence)
 
-Third-party assets: the CC0 character, motion and world kit sources above; the generated props above; the launcher art's lettering uses the DejaVu Serif Bold font.
+Third-party assets: the CC0 character (MakeHuman, ambientCG), motion and world kit sources above; the generated props above; the launcher art's lettering uses the DejaVu Serif Bold font.

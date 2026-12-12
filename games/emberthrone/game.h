@@ -26,6 +26,7 @@
 #define MAXA (MAXP + MAXE)
 
 /* ── the world ─────────────────────────────────────────────────────── */
+#define MARSH_WATER 8.3f /* Water surface in assets/scenes/main.cwscene */
 #define WORLD_N 640  /* terrain quads a side, 1 m each */
 enum { RG_MEADOW, RG_CANYON, RG_MARSH, RG_KEEP, RG_HEIGHTS, RG_UNDER, RG_SPIRE, RG_WOOD, RG_COUNT };
 extern const char *const REGION_NAME[RG_COUNT];
@@ -68,10 +69,13 @@ void world_build(cw_tree *tree);            /* everything, once */
 bool world_build_step(cw_tree *tree, int *done, int *total); /* a stage of it a call (the loading screen draws between): true when built */
 float world_height(float x, float z);        /* the terrain's surface (a ray against the terrain only) */
 float world_ground(float x, float z, float from_y); /* the highest walkable surface below from_y (terrain, stairs, floors) */
+#define SPIRE_X 202.0f
+#define SPIRE_Z 472.0f
 int world_region_at(float x, float z);
 void world_obj_state(int i, bool done);      /* show a gate open, a chest open, a wall broken */
 void world_page(float x, float z, int region); /* paging: shows the near regions, hides the far */
-void world_colour(float x, float z, float dt); /* blends the region's fog, ambient and sun toward where the camera is */
+void world_portrait_focus(float metres);
+void world_colour(float x, float y, float z, float dt); /* blends the region's fog, ambient and sun toward where the camera is */
 int world_shrine_obj(int shrine);            /* the object index of shrine n */
 cw_world3d world_phys(void);
 uint32_t world_hash(void);
@@ -81,11 +85,12 @@ extern bool g_cam_no_framing; /* tests: the lock-on camera without its framing (
 /* grounding: every prop the world placed, its base and footprint radius */
 typedef struct wprop { float x, y, z, r; const char *what; int region; } wprop;
 int world_props(const wprop **out);
+int world_glowcaps(const t3_vec3 **out);
 int world_ground_check(float *worst);
 int world_tree_check(float *worst);
 void world_still(bool on); /* the regions' world matrices kept by the game (on) or by the engine's update */
 void world_wind(float t);
-void world_flora_lod(float x, float z);
+void world_flora_lod(float x, float y, float z);
 struct cw_terrain *world_terrain(void);
 void world_sky(t3_vec3 cam, float t);
 int world_box_count(void);

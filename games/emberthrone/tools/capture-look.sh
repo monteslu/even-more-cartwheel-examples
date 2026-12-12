@@ -11,7 +11,8 @@ if [ -z "${CW_GPU_SUITE_INNER:-}" ]; then CW_GPU_SUITE_INNER=1 exec node "$ROOT/
 O="${1:-$ROOT/out/look}"; mkdir -p "$O"
 APP="${2:-$ROOT/build/native/games/emberthrone/emberthrone_auto}"
 export O APP
-for r in "meadow 1" "canyon 6" "marsh 20" "keep 180" "heights 39" "underway 55" "spire 61" "wood 28"; do
+# Route 55 still looks back at the shrine. Route 57 reaches the vaulted hall before frame 240.
+for r in "meadow 1" "canyon 6" "marsh 20" "keep 180" "heights 39" "underway 57" "spire 61" "wood 28"; do
   [ -n "${LOOK_REGIONS:-}" ] && [[ " $LOOK_REGIONS " != *" ${r%% *} "* ]] && continue # LOOK_REGIONS="canyon marsh": only those
   for fr in 240 300 360 420 480; do echo "$r $fr"; done
 done | xargs -P "${LOOK_JOBS:-2}" -L 1 bash -c 'n=$0 f=$1 fr=$2; env LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 CW_WORKERS=3 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \

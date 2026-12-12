@@ -1,0 +1,1 @@
+bush_flowers.glb: Poly Haven "shrub_02" (https://polyhaven.com/a/shrub_02), CC0 1.0 (https://polyhaven.com/license). One piece, by tools/make-scans.sh.

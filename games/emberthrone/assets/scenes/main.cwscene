@@ -21,8 +21,8 @@ fog_density = 0.0045
 tonemap = ACES_FILMIC
 exposure = 1.05
 bloom = true
-bloom_intensity = 0.07
-bloom_threshold = 1.2
+bloom_intensity = 0.235
+bloom_threshold = 1.04
 bloom_knee = 0.5
 ; four levels: the soft glow of the hearts, crystals and fires at a third of six levels' cost
 bloom_levels = 4
@@ -37,44 +37,99 @@ vignette = true
 ; detail, so the contact darkening (a figure's feet, a wall's foot, the joints between props and the ground) comes from
 ; the occlusion instead of from black shade
 ssao = true
-ssao_radius = 0.5
-ssao_intensity = 0.6
+ssao_radius = 0.83
+ssao_intensity = 0.76
 ssao_power = 1.3
 grade = true
-grade_intensity = 1
+grade_intensity = 0.67
 lut = "grade/contrast.cube"
 vignette_intensity = 0.25
 vignette_smoothness = 0.6
 
 [node name="Sky" parent="." type="ProceduralSky"]
-sun = "../Sun"
-time_of_day = 10.5
+; world_colour aligns the key with the sky and applies the local light.
+time_of_day = 17.44
 latitude = 38
 declination = 12
-north = 205
+north = 226
 sun_energy = 3.4
-sky_energy = 1.6
-rayleigh = 1.45
-mie = 0.4
-sun_disk_intensity = 0.35
+sky_energy = 1.53
+rayleigh = 0.94
+mie = 0.77
+; Keep the solar disk bright without flooding bloom when leaves cross it.
+sun_disk_intensity = 0.004
 
 ; aerial perspective: height fog in a light sky blue (the sky's own horizon colour washed the far hills white), thicker in the low ground and thinning with height, lit
-; by a lobe toward the sun, nothing within 35 m of the camera and the sky itself left clear: far hills fade into the air
+; by a lobe toward the sun, nothing within 3 m of the camera and the sky itself left clear: far hills fade into the air
 ; by their distance and the valleys hold a haze
 [node name="Haze" parent="." type="HeightFog"]
-density = 0.0015
-height_falloff = 0.045
+volumetric = true
+volumetric_distance = 45
+volumetric_ambient = 0.23
+sun_g = 0.50
+density = 0.0032
+height_falloff = 0.035
 base_height = 8
 use_sky_color = false
-color = color(0.55, 0.68, 0.9, 1)
-sun_scatter = 0.35
-max_opacity = 0.3
-start_distance = 35
+color = color(0.88, 0.78, 0.64, 1)
+sun_scatter = 0.6
+max_opacity = 0.55
+start_distance = 3
 sky_distance = 0
+
+[node name="FallingLeaves" parent="." type="GPUParticles3D"]
+position = vec3(156, 19, 249)
+amount = 880
+lifetime = 7.5
+lifetime_random = 0.18
+emission_shape = BOX
+emission_extents = vec3(14, 1.4, 34)
+direction = vec3(0.8, -0.45, 0.6)
+speed_min = 0.65
+speed_max = 1.55
+spread = 20
+gravity = vec3(0.66, -0.94, 0.49)
+damping = 0.88
+turbulence = 0.78
+turbulence_scale = 0.48
+turbulence_speed = 0.7
+texture = "textures/fx/beech.png"
+spin = 2.2
+size = 0.155
+size_random = 0.46
+energy = 1.55
+blend = ALPHA
+camera_fade = 1.3
+soft_distance = 0.18
+color_ramp = "0 1 0.83 0.4 0, 0.14 1 0.86 0.55 1, 0.74 1 0.64 0.25 1, 1 0.8 0.31 0.12 0"
+emitting = true
+
+[node name="HollowMist" parent="." type="FogVolume3D"]
+shape = ELLIPSOID
+position = vec3(154, 14, 239)
+size = vec3(58, 8, 48)
+density = 0.011
+albedo = color(0.82, 0.89, 1, 1)
+edge_fade = 0.72
+noise = 0.74
+noise_scale = 0.24
+noise_wind = vec3(0.34, 0, 0.08)
+
+[node name="FenMist" parent="." type="FogVolume3D"]
+shape = ELLIPSOID
+position = vec3(266, 8.6, 209)
+size = vec3(73, 4.8, 76)
+density = 0.041
+albedo = color(0.49, 0.77, 0.86, 1)
+edge_fade = 0.68
+noise = 0.81
+noise_scale = 0.17
+noise_wind = vec3(0.22, 0, 0.09)
 
 [node name="Sun" parent="." type="DirectionalLight3D"]
 color = color(1, 0.94, 0.82, 1)
 energy = 3.4
+fog_energy = 1.13
 shadow = true
 shadow_cascades = 2
 shadow_distance = 40
@@ -125,28 +180,28 @@ layer6_blend_sharpness = 0.08
 layer7_blend_sharpness = 0.1
 layer0_albedo = "textures/terrain/grass_ah.png"
 layer0_normal = "textures/terrain/grass_nr.png"
-layer0_uv_scale = 0.18
+layer0_uv_scale = 0.4
 layer1_albedo = "textures/terrain/snow_ah.png"
 layer1_normal = "textures/terrain/snow_nr.png"
-layer1_uv_scale = 0.2
+layer1_uv_scale = 0.3
 layer2_albedo = "textures/terrain/dirt_ah.png"
 layer2_normal = "textures/terrain/dirt_nr.png"
-layer2_uv_scale = 0.3
+layer2_uv_scale = 0.35
 layer3_albedo = "textures/terrain/sand_ah.png"
 layer3_normal = "textures/terrain/sand_nr.png"
-layer3_uv_scale = 0.2
+layer3_uv_scale = 0.3
 layer4_albedo = "textures/terrain/rock_ah.png"
 layer4_normal = "textures/terrain/rock_nr.png"
-layer4_uv_scale = 0.22
+layer4_uv_scale = 0.2
 layer5_albedo = "textures/terrain/mud_ah.png"
 layer5_normal = "textures/terrain/mud_nr.png"
-layer5_uv_scale = 0.2
+layer5_uv_scale = 0.35
 layer6_albedo = "textures/terrain/cobble_ah.png"
 layer6_normal = "textures/terrain/cobble_nr.png"
-layer6_uv_scale = 0.55
+layer6_uv_scale = 0.29
 layer7_albedo = "textures/terrain/ash_ah.png"
 layer7_normal = "textures/terrain/ash_nr.png"
-layer7_uv_scale = 0.25
+layer7_uv_scale = 0.4
 
 ; the grass: tufts of twelve tapering blades curved over, each tuft its own shade (tint_jitter), rooted in the colour
 ; of the ground under it, lit the same from both sides, bending in the wind with gusts running over the meadow, their
@@ -160,15 +215,15 @@ layer7_uv_scale = 0.25
 ; (the walk check's 0.59.0 control draws it)
 [node name="Grass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/meadow_blades.glb"
-color = color(0.42, 0.52, 0.26, 1)
-density = 14
+color = color(0.92, 0.95, 0.85, 1)
+density = 5
 layers = 1
 min_slope = 30
-scale_min = 0.6
-scale_max = 1.25
-visible_range = 20
-fade = 8
-lod_distance = 6
+scale_min = 0.7
+scale_max = 1.35
+visible_range = 34
+fade = 10
+lod_distance = 12
 fade_mode = DITHER
 lod_blend = 3
 wind_strength = 0.07
@@ -178,7 +233,7 @@ wind_gust = 0.45
 wind_gust_scale = 14
 smooth_alpha = true
 two_sided_lighting = true
-tint_jitter = 0.2
+tint_jitter = 0.3
 root_from_terrain = true
 ; bending round the players and the meadow's foes as they walk through it (view.c movers), and each tuft wholly lit or
 ; wholly in shadow (one shadow sample at its root: under TAA a sample per blade stippled every shadow edge in the grass)
@@ -248,14 +303,14 @@ seed = 4
 ; by index). The same wind, roots, bending and shadow as the tufts.
 [node name="Turf" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/meadow_turf.glb"
-density = 16
+density = 5
 layers = 1
 min_slope = 30
 scale_min = 0.8
 scale_max = 1.3
-visible_range = 8
-fade = 3
-lod_distance = 4
+visible_range = 12
+fade = 4
+lod_distance = 6
 fade_mode = DITHER
 lod_blend = 2
 wind_strength = 0.03
@@ -266,7 +321,7 @@ wind_gust_scale = 14
 two_sided_lighting = true
 tint_jitter = 0.2
 root_from_terrain = true
-root_height = 0.025
+root_height = 0.06
 bend = 1.1
 shadow_at_root = true
 shadow_soften = 0
@@ -279,38 +334,48 @@ subdivisions = 40
 wave0 = vec4(20, 6, 0.04, 0.5)
 wave1 = vec4(75, 3, 0.02, 0.5)
 wave_count = 2
-color = color(0.55, 0.9, 0.85, 1)
-deep_color = color(0.01, 0.06, 0.09, 1)
-shallow_color = color(0.12, 0.5, 0.46, 1)
-normal_scale = 0.32
-detail = 0.8
-glint = 1.6
+color = color(0.27, 0.54, 0.55, 1)
+deep_color = color(0.009, 0.045, 0.072, 1)
+shallow_color = color(0.028, 0.14, 0.16, 1)
+normal_scale = 0.135
+detail = 0.35
+glint = 0.54
+roughness = 0.12
+distortion = 0.024
+; A separate mirror view only on Ultra effects. Refraction stays at screen size.
+resolution_scale = 0.25
 reflection = false
 refraction = true
-murk = 0.6
-clarity = 4
-shore_foam = 0.4
-crest_foam = 0.15
+refraction_mode = SCREEN
+murk = 0.91
+clarity = 0.78
+shore_foam = 0
+ripple_size = vec2(24, 24)
+ripple_cells = 144
+ripple_strength = 1.6
+foam_fade = 2.6
+crest_foam = 0.025
 
-; the meadow's foliage (the Stylized Nature kit, tools/make-stylized.mjs), drawn only: tall grass and flowers in a band
+; Oat grass and flowers in a band
 ; along the paths' edges (world/foliage_edge.png), bushes, ferns, flowers and clumps of grass in drifts out in the sward
 ; (world/foliage_field.png), the grasses and bushes on the canyon's sand too (layers 41: grass, sand, moss); world.c
 ; foliage_maps writes both once the world is built, nothing on a path, a stair, a
 ; building, an object or the bot's way. Smoothed alpha edges (smooth_alpha) on these textured cards as on the grass. After the turf: the layers before keep their places (world.c reads them by index).
 [node name="PathGrass" parent="Terrain" type="TerrainScatter3D"]
-mesh = "models/grass_tall.glb"
-density = 1.4
+mesh = "models/verge_oats.glb"
+density = 14
 density_map = "world/foliage_edge.png"
 layers = 41
 min_slope = 32
 align = false
-scale_min = 0.55
-scale_max = 1.05
-visible_range = 45
-fade = 10
+scale_min = 0.64
+scale_max = 1.24
+visible_range = 32
+fade = 8
+lod_distance = 11
 fade_mode = DITHER
 lod_blend = 3
-wind_strength = 0.08
+wind_strength = 0.14
 wind_frequency = 0.7
 wind_direction = vec2(0.8, 0.6)
 wind_gust = 0.45
@@ -324,7 +389,7 @@ seed = 6
 
 [node name="PathWisps" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/grass_wispy.glb"
-density = 0.35
+density = 0.92
 density_map = "world/foliage_edge.png"
 layers = 41
 min_slope = 32
@@ -349,7 +414,7 @@ seed = 7
 
 [node name="PathFlowers" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/flowers_b.glb"
-density = 0.12
+density = 0.58
 density_map = "world/foliage_edge.png"
 layers = 33
 min_slope = 32
@@ -477,8 +542,8 @@ shadow_at_root = true
 seed = 12
 
 [node name="FieldGrass" parent="Terrain" type="TerrainScatter3D"]
-mesh = "models/grass_tall.glb"
-density = 0.25
+mesh = "models/verge_oats.glb"
+density = 2.6
 density_map = "world/foliage_field.png"
 layers = 41
 min_slope = 30
@@ -506,7 +571,7 @@ seed = 13
 ; layer keeps its places
 [node name="Reeds" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/reeds.glb"
-density = 0.9
+density = 2.4
 density_map = "world/foliage_reeds.png"
 layers = 37
 min_slope = 32
@@ -528,3 +593,19 @@ tint_jitter = 0.2
 bend = 1.1
 shadow_at_root = true
 seed = 14
+
+[node name="LeafDrifts" parent="Terrain" type="TerrainScatter3D"]
+mesh = "models/beech_litter.glb"
+density = 6
+density_map = "world/leaf_drifts.png"
+layers = 37
+align = true
+min_slope = 18
+scale_min = 0.7
+scale_max = 1.18
+visible_range = 20
+fade = 7
+fade_mode = DITHER
+wind_strength = 0
+tint_jitter = 0.2
+seed = 771

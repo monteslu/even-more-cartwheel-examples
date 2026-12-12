@@ -1,0 +1,1 @@
+flora_windswept.glb: grown by EZ-Tree 1.1 (Daniel Greenheck, MIT, https://github.com/dgreenheck/ez-tree) from tools/eztree/configs/ember-windswept.json; bark and leaf photographs CC0 from ambientCG (https://docs.ambientcg.com/license/) and Poly Haven (https://polyhaven.com/license) as the config's credits name. Split by tools/make-real-trees.mjs.

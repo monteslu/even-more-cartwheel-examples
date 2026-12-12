@@ -1,0 +1,270 @@
+{
+  "name": "eztree-juniper",
+  "species": "Utah juniper / pinyon-juniper woodland (short, gnarly multi-lead trunk, dense blue-green scale foliage)",
+  "height": 4.5,
+  "preset": "Oak Small",
+  "options": {
+    "seed": 731,
+    "type": "deciduous",
+    "branch": {
+      "levels": 3,
+      "children": {
+        "0": 5,
+        "1": 3,
+        "2": 4
+      },
+      "angle": {
+        "1": 30,
+        "2": 42,
+        "3": 45
+      },
+      "start": {
+        "1": 0.25,
+        "2": 0.25,
+        "3": 0.2
+      },
+      "length": {
+        "0": 9,
+        "1": 13,
+        "2": 7,
+        "3": 3.5
+      },
+      "radius": {
+        "0": 2,
+        "1": 0.75,
+        "2": 0.6,
+        "3": 0.6
+      },
+      "sections": {
+        "0": 6,
+        "1": 6,
+        "2": 4,
+        "3": 3
+      },
+      "segments": {
+        "0": 7,
+        "1": 5,
+        "2": 4,
+        "3": 3
+      },
+      "taper": {
+        "0": 0.5,
+        "1": 0.6,
+        "2": 0.7,
+        "3": 0.8
+      },
+      "gnarliness": {
+        "0": 0.25,
+        "1": 0.3,
+        "2": 0.25,
+        "3": 0.2
+      },
+      "twist": {
+        "0": 0.25,
+        "1": -0.2,
+        "2": 0.1,
+        "3": 0
+      },
+      "force": {
+        "direction": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "strength": 0.03
+      }
+    },
+    "leaves": {
+      "billboard": "double",
+      "count": 5,
+      "start": 0.35,
+      "angle": 50,
+      "size": 3,
+      "sizeVariance": 0.3
+    }
+  },
+  "bark": {
+    "texture": "../../../../../out/eztree-tex/Bark002/Bark002_1K-JPG_Color.jpg",
+    "tileMeters": 0.6,
+    "grade": {
+      "sat": 0.7,
+      "tint": [
+        1.05,
+        0.97,
+        0.9
+      ],
+      "gain": 0.95
+    }
+  },
+  "leafNormalBlend": 0.7,
+  "card": {
+    "size": 1024,
+    "sources": {
+      "juniper": {
+        "diff": "../../../../../out/eztree-tex/LeafSet019/LeafSet019_2K-PNG_Color.png",
+        "alpha": "../../../../../out/eztree-tex/LeafSet019/LeafSet019_2K-PNG_Opacity.png"
+      }
+    },
+    "sprites": {
+      "a": {
+        "src": "juniper",
+        "rect": [
+          80,
+          1312,
+          1832,
+          688
+        ],
+        "base": [
+          1895,
+          1630
+        ],
+        "tip": [
+          102,
+          1690
+        ]
+      },
+      "b": {
+        "src": "juniper",
+        "rect": [
+          160,
+          640,
+          1680,
+          608
+        ],
+        "base": [
+          1818,
+          717
+        ],
+        "tip": [
+          180,
+          1024
+        ]
+      },
+      "c": {
+        "src": "juniper",
+        "rect": [
+          584,
+          128,
+          880,
+          424
+        ],
+        "base": [
+          1460,
+          282
+        ],
+        "tip": [
+          589,
+          358
+        ]
+      }
+    },
+    "grade": {
+      "sat": 0.4,
+      "tint": [
+        1.1,
+        1.05,
+        0.86
+      ],
+      "gain": 1.25
+    },
+    "place": [
+      {
+        "scatter": {
+          "sprites": [
+            "a",
+            "b",
+            "c"
+          ],
+          "n": 22,
+          "seed": 21,
+          "x": [
+            0.15,
+            0.85
+          ],
+          "y": [
+            0.1,
+            0.7
+          ],
+          "angle": [
+            -180,
+            180
+          ],
+          "len": [
+            0.22,
+            0.34
+          ],
+          "shade": [
+            0.6,
+            0.8
+          ]
+        }
+      },
+      {
+        "scatter": {
+          "sprites": [
+            "a",
+            "b",
+            "c"
+          ],
+          "n": 30,
+          "seed": 22,
+          "x": [
+            0.15,
+            0.85
+          ],
+          "y": [
+            0.18,
+            0.82
+          ],
+          "angle": [
+            -180,
+            180
+          ],
+          "len": [
+            0.2,
+            0.32
+          ],
+          "shade": [
+            0.8,
+            1
+          ]
+        }
+      },
+      {
+        "scatter": {
+          "sprites": [
+            "a",
+            "b",
+            "c"
+          ],
+          "n": 18,
+          "seed": 23,
+          "x": [
+            0.2,
+            0.8
+          ],
+          "y": [
+            0.3,
+            0.86
+          ],
+          "angle": [
+            -180,
+            180
+          ],
+          "len": [
+            0.18,
+            0.28
+          ],
+          "shade": [
+            0.95,
+            1.15
+          ]
+        }
+      }
+    ]
+  },
+  "credits": [
+    "Bark: ambientCG Bark002 (CC0) https://ambientcg.com/view?id=Bark002 ; ambientCG licence https://docs.ambientcg.com/license/",
+    "Scale-leaf sprays: ambientCG LeafSet019 Color + Opacity (CC0) https://ambientcg.com/view?id=LeafSet019 ; ambientCG licence https://docs.ambientcg.com/license/"
+  ]
+}

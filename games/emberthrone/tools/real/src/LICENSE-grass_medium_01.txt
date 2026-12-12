@@ -1,0 +1,7 @@
+grass_medium_01_tuftcard_green_1024x512.png, grass_medium_01_tuftcard_dry_1024x512.png
+
+A tuft of grass rendered flat as a cut-out card (RGBA), from Poly Haven's "Grass Medium 01"
+(https://polyhaven.com/a/grass_medium_01) by Rob Tuytel (photography) and Rico Cilliers (modelling), with its own
+green and dry colour maps.
+Licence: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+CC0 asks for nothing; the credit is given anyway.

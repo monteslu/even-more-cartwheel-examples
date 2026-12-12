@@ -47,6 +47,8 @@ static struct {
   cw_story *st;
   cw_speech *sp;
   cw_director *dir;
+  cw_node court_fill;
+  bool court_portrait;
   int cast[C_N];               /* the script's index of each */
   npc npc[MAXNPC];
   int nnpc, guide;             /* the guide's npc index */
@@ -64,6 +66,7 @@ static struct {
   float jaw_max;
   cw_dir_camera cam;
   bool cam_on;
+  int portrait;
 } T;
 
 static int cast_actor(int c) {
@@ -89,6 +92,26 @@ static int cast_npc(int c) {
 
 /* ── the people at the shrines ── */
 static void tale_tint(t3_object *o, t3_color tint);
+/* The Guide stands in direct sunlight against the birches. Keep detail in
+ * the silver hair and account for the lips shading the recessed teeth. */
+static void guide_material(t3_object *o, void *u) {
+  (void)u;
+  if (o->type != T3_MESH && o->type != T3_SKINNED_MESH) return;
+  t3_mesh *m = (t3_mesh *)o;
+  for (int i = 0; i < m->material_count; i++) {
+    t3_material *mt = m->materials[i];
+    if (!mt || !mt->name) continue;
+    if (!strcmp(mt->name, "skin_teeth")) {
+      mt->color = (t3_color){ .55f, .45f, .365f };
+      mt->metalness = 0;
+      mt->roughness = 1.6f;
+      mt->specular_intensity = .1f;
+    }
+    if (!strcmp(mt->name, "hair_hair")) mt->color = (t3_color){ .72f, .685f, .63f };
+    if (!strcmp(mt->name, "skin_skin")) mt->color = (t3_color){ .87f, .965f, .914f };
+  }
+}
+
 static void npc_add(cw_node root, const char *model, int cast, float x, float z, float yaw, float scale, t3_color tint) {
   if (T.nnpc >= MAXNPC) return;
   cw_res r = cw_res_load(model, CW_RES_GLTF);
@@ -105,6 +128,7 @@ static void npc_add(cw_node root, const char *model, int cast, float x, float z,
   cw_node3d_set_rotation(n->node, (t3_vec3){ 0, yaw, 0 });
   cw_node3d_set_scale(n->node, (t3_vec3){ scale, scale, scale });
   t3_object *o = cw_gltf_instantiate(r);
+  if (cast == C_GUIDE) t3_object_traverse(o, guide_material, NULL);
   /* a keeper's robes in their own colour (cloned materials: the player's figure keeps its own) */
   if (tint.r != 1 || tint.g != 1 || tint.b != 1) tale_tint(o, tint);
   cw_node3d_set_object(n->node, o);
@@ -114,6 +138,8 @@ static void npc_add(cw_node root, const char *model, int cast, float x, float z,
   cw_node anim = cw_node_new("AnimationPlayer", "Anim");
   cw_node_add_child(n->node, anim);
   for (int k = 0; k < g->gltf->animation_count; k++) {
+    /* Keepers and the guide only play idle. Their faces run independently. */
+    if (strcmp(g->gltf->animations[k]->name, "idle")) continue;
     cw_anim a = cw_anim_from_t3_clip(g->gltf->animations[k], "");
     cw_anim_player_add(anim, g->gltf->animations[k]->name, a);
     cw_anim_release(a);
@@ -146,6 +172,9 @@ static void npcs_build(cw_node root) {
     const wobj *o = &g_obj[k];
     float side = cw_cos(o->yaw), fwd = -cw_sin(o->yaw);
     float x = o->x + side * 1.9f, z = o->z + fwd * 1.9f;
+    /* The wood trail crosses the south side of the arch. Stand on
+     * the north verge so the returning camera clears the keeper. */
+    if (o->region == RG_WOOD) z = o->z - 2.25f;
     npc_add(root, "models/warden.glb", s & 1 ? C_KEEPER2 : C_KEEPER, x, z, o->yaw + CW_PI * 0.75f, s & 1 ? 0.97f : 1.0f,
             s & 1 ? (t3_color){ 0.55f, 0.75f, 0.62f } : (t3_color){ 0.75f, 0.62f, 0.45f });
   }
@@ -155,7 +184,7 @@ static void npcs_build(cw_node root) {
     const wobj *o = &g_obj[k];
     float side = cw_cos(o->yaw), fwd = -cw_sin(o->yaw);
     T.guide = T.nnpc;
-    npc_add(root, "models/guide.glb", C_GUIDE, o->x - side * 2.2f, o->z - fwd * 1.2f, o->yaw + CW_PI * 1.2f, 1.0f, (t3_color){ 0.62f, 0.7f, 0.85f });
+    npc_add(root, "models/guide.glb", C_GUIDE, o->x - side * 2.2f, o->z - fwd * 1.2f, o->yaw + CW_PI * 1.2f, 1.0f, (t3_color){ 1.3f, 2.0f, 2.72f });
   }
 }
 
@@ -182,7 +211,19 @@ static int map_subject[C_N];
 static void on_shot(const cw_story_shot *s, void *u) {
   (void)u;
   if (!T.dir) return;
+  T.portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 ? s->subj[0] : -1;
   if (s->type == CW_SHOT_RELEASE) { back_to_play(); return; }
+  /* In close quarters the low reverse angle on the wanderer can be
+   * inside the king's cape. Cut to the wanderer's face from eye height. */
+  const char *scene = cw_story_scene(T.st);
+  if (scene && !strcmp(scene, "king_intro") && s->type == CW_SHOT_HERO) {
+    cw_story_shot reaction = *s;
+    T.portrait = C_WANDERER;
+    reaction.type = CW_SHOT_REACT;
+    reaction.dist = 1.1f;
+    cw_director_cut_story(T.dir, &reaction, map_subject);
+    return;
+  }
   cw_director_cut_story(T.dir, s, map_subject);
 }
 static void on_emit(const char *name, int arg, void *u) {
@@ -272,6 +313,12 @@ void tale_build(cw_node root) {
   if (T.built) return;
   T.built = true;
   npcs_build(root);
+  T.court_fill = cw_node_new("OmniLight3D", "CourtBounce");
+  cw_node_add_child(root, T.court_fill);
+  cw_node_set(T.court_fill, "color", cw_val_color(.51f, .73f, 1, 1));
+  cw_node_set(T.court_fill, "range", cw_val_float(3.6f));
+  cw_node_set(T.court_fill, "energy", cw_val_float(3.6f));
+  cw_node_set(T.court_fill, "visible", cw_val_bool(false));
 }
 void tale_settings(cw_shell_setting rows[2]) { cw_speech_settings(rows); }
 
@@ -296,6 +343,7 @@ void tale_save(void) {
   if (n > sizeof S.sv.story) cw_error("tale: the story's save needs %zu bytes (save_data.story holds %zu)", n, sizeof S.sv.story);
 }
 
+bool tale_king_portrait(void) { return T.court_portrait && T.portrait == C_KING; }
 bool tale_blocking(void) { return T.st && (cw_story_active(T.st) || T.finisher_t > 0 || PENDING[0]); }
 
 /* the rules' events of this tick: scenes, barks, shots */
@@ -322,7 +370,12 @@ void tale_events(void) {
       bark(p);
       if (T.dir && !cw_story_active(T.st)) {
         int c = a->kind == K_THORN ? C_THORN : a->kind == K_TIDE ? C_TIDE : C_KING;
-        cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_REACT, .subj = { c, C_WANDERER }, .nsubj = 2 });
+        /* The Tidecaller rises from a deep crouch. Leave room for
+         * the crown and raised arms throughout the roar. */
+        if (c == C_TIDE)
+          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_HERO, .subj = { c }, .nsubj = 1, .dist = 3.7f, .height = 1.4f, .fov = 38 });
+        else
+          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_REACT, .subj = { c, C_WANDERER }, .nsubj = 2 });
         T.react_t = 52, T.dbg_reacts++;
       }
       break;
@@ -496,6 +549,53 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
+  /* Leave room for the hem of the Guide's mantle during the push. */
+  if (T.cam_on && T.portrait == C_GUIDE && cw_story_active(T.st)) T.cam.look.y -= .062f;
+  bool fill = false;
+  /* Stay on the open shoulder during the push, clear of the king's
+   * cloak and on the side of the Tidecaller's uncovered eye. */
+  if (T.cam_on && (T.portrait == C_KING || T.portrait == C_TIDE) && cw_story_active(T.st)) {
+    int ai = cast_actor(T.portrait);
+    t3_vec3 b[5]; float yaw;
+    if (ai >= 0 && view_subject(ai, b, &yaw)) {
+      float dx = T.cam.pos.x - b[0].x, dz = T.cam.pos.z - b[0].z;
+      bool tide = T.portrait == C_TIDE;
+      float angle = yaw + (tide ? .54f : -.42f);
+      float d = (tide ? 1.92f : 2.23f) + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
+      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(angle), b[0].y - (tide ? .08f : .16f), b[0].z + d*cw_cos(angle) };
+      T.cam.look = (t3_vec3){ b[0].x, b[0].y - (tide ? .04f : .085f), b[0].z };
+      T.cam.fov = 30;
+      /* Cool reflected light from the open side of the court, below
+       * the crown and opposite the setting sun. */
+      if (!tide && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
+        fill = true;
+        cw_node3d_set_position(T.court_fill, (t3_vec3){
+          b[0].x + 1.5f*cw_sin(yaw-.78f), b[0].y + .38f, b[0].z + 1.5f*cw_cos(yaw-.78f) });
+      }
+    }
+  }
+  /* Keep the same soft sky reflection across the cut. Offset the light
+   * to camera right on the reverse and bring the eyes above centre. */
+  if (T.cam_on && T.portrait == C_WANDERER && cw_story_active(T.st) &&
+      cw_director_solved_type(T.dir) == CW_SHOT_REACT) {
+    /* Swing past the banner tangent while preserving the solved shot
+     * when a nearby wall would block the new angle. */
+    float x = T.cam.pos.x - T.cam.look.x, z = T.cam.pos.z - T.cam.look.z;
+    float yaw = cw_atan2(x, z), radius = sqrtf(x*x + z*z), hit;
+    t3_vec3 side = { T.cam.look.x + radius*cw_sin(yaw+.36f), T.cam.pos.y, T.cam.look.z + radius*cw_cos(yaw+.36f) };
+    if (!world_ray(T.cam.look, side, &hit, NULL)) {
+      T.cam.pos = side;
+      yaw += .36f;
+    }
+    fill = true;
+    cw_node3d_set_position(T.court_fill, (t3_vec3){
+      T.cam.look.x + 1.7f*cw_sin(yaw+.72f), T.cam.look.y + .68f, T.cam.look.z + 1.7f*cw_cos(yaw+.72f) });
+    T.cam.look.y -= .044f;
+  }
+  if (fill != T.court_portrait) {
+    T.court_portrait = fill;
+    cw_node_set(T.court_fill, "visible", cw_val_bool(fill));
+  }
   { /* the log names each frame a measure counts (what to look at when a gate fails) */
     static float last[4];
     float m[4] = { cw_director_measure(T.dir, CW_DIR_M_BLOCKED), cw_director_measure(T.dir, CW_DIR_M_AWAY), cw_director_measure(T.dir, CW_DIR_M_OUT), cw_director_measure(T.dir, CW_DIR_M_REVERSALS) };
@@ -504,7 +604,17 @@ void tale_tick(float dt) {
   }
 }
 
-bool tale_camera(cw_dir_camera *cam) { if (!T.cam_on) return false; *cam = T.cam; return true; }
+bool tale_camera(cw_dir_camera *cam, float *focus) {
+  *focus = 0;
+  if (!T.cam_on) return false;
+  *cam = T.cam;
+  /* Use the solved shot after collision and shoulder adjustments. */
+  if (cw_story_active(T.st) && (cw_director_solved_type(T.dir) == CW_SHOT_PUSH || T.court_portrait)) {
+    float x = cam->pos.x - cam->look.x, y = cam->pos.y - cam->look.y, z = cam->pos.z - cam->look.z;
+    *focus = sqrtf(x*x + y*y + z*z);
+  }
+  return true;
+}
 bool tale_ended(void) { return T.ending_done; }
 int tale_ending(void) { return T.st ? (cw_story_flag(T.st, "ending_frost") ? 2 : cw_story_flag(T.st, "ending_keeper") ? 1 : 0) : 0; }
 float tale_music_duck(void) { return T.sp ? cw_speech_duck(T.sp) : 1; }
@@ -512,5 +622,11 @@ bool tale_flag(const char *f) { return T.st && cw_story_flag(T.st, f); }
 
 void tale_draw(cw_font font) {
   if (!T.st) return;
-  cw_story_draw(T.st, font, (cw_rect){ 0 });
+  cw_rect area = {0};
+  if (!tale_blocking() && cw_story_aside(T.st)) {
+    /* Leave room for the player's inventory without shrinking the captions. */
+    cw_vec2 cs = cw_r2d_canvas_size();
+    area = cw_rect_make(0,cs.y*(.055f+.035f*(cw_text_scale()-1)),cs.x,cs.y);
+  }
+  cw_story_draw(T.st, font, area);
 }

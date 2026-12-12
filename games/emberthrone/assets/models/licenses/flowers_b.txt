@@ -1,0 +1,1 @@
+flowers_b.glb: Poly Haven "dandelion_01" (https://polyhaven.com/a/dandelion_01), CC0 1.0 (https://polyhaven.com/license). One piece, by tools/make-scans.sh.
