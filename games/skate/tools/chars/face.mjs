@@ -59,7 +59,7 @@ export function faceParams(f = {}) {
   };
   // the character sheets give a narrower face's numbers: a real eye is a sixth of the head's width and shows about a third of its
   // height, and a mouth reaches the pupils' inner edge, so they all open up from the sheet's values
-  o.mw *= 1.22; o.prot += 0.12; o.lidUp += 0.07; o.lidLow -= 0.04; o.socket *= 1.15;
+  o.mw *= 1.16; o.prot += 0.07; o.lidUp += 0.055; o.socket *= 1.03;
   return o;
 }
 
@@ -105,8 +105,8 @@ export function disp(xn, yn, F) {
   d += 0.042 * F.lipL * box(xn, mw * 0.7, mw * 0.3) * G1(yn - (tm - 0.055 * F.lipL), 0.04);
   d -= 0.016 * G2(xn, yn - (yB - 0.05), 0.03, 0.045);
   d += 0.006 * G2(ax - 0.04, yn - (yB - 0.05), 0.02, 0.045);
-  d -= 0.022 * G2(ax - mw * 1.04, yn - tm, 0.04, 0.03);
-  d -= 0.026 * box(xn, 0.3, 0.1) * G1(yn - (tm - 0.155), 0.04);
+  d -= 0.010 * G2(ax - mw * 1.04, yn - tm, 0.04, 0.03);
+  d -= 0.014 * box(xn, 0.3, 0.1) * G1(yn - (tm - 0.155), 0.04);
   // chin, the jaw's angle, jowls
   d += 0.06 * F.chin * G2(xn, yn + 0.85, 0.27 * F.chinW, 0.1);
   d -= 0.018 * F.cleft * G2(xn, yn + 0.87, 0.028, 0.06);
@@ -404,12 +404,12 @@ export function paintFace(M, P, N = 512) {
       let h = 0, ro = 0.55 - 0.08 * fm * (G2(xn, yn - 0.38, 0.4, 0.18) + G2(xn, yn - (yT + 0.05), 0.12, 0.2)), ao = 1;
       // pores and fine skin
       const pz = hash2(Math.floor(mu * 2600), Math.floor(mv * 2600), seed + 3), pore = pz > 0.86 ? (pz - 0.86) / 0.14 : 0;
-      h += -0.14 * pore * (0.5 + fm) + 0.07 * (n2 - 0.5);
+      h += -0.06 * pore * (0.5 + fm) + 0.04 * (n2 - 0.5);
       ro += 0.08 * pore;
       // under-eye darkness (more with age), the lid crease
       const ue = fm * G2(ax - F.eyeX, yn - (F.eyeY - 0.12), 0.15, 0.05);
       mix(c, [skin[0] * 0.78, skin[1] * 0.66, skin[2] * 0.72], ue * (0.18 + 0.35 * age));
-      if (!F.mono) { const cr = fm * G2(ax - F.eyeX, yn - (F.eyeY + 0.135), 0.15, 0.018) * F.fold; mulc(c, 1 - 0.32 * cr); h -= 0.8 * cr; }
+      if (!F.mono) { const cr = fm * G2(ax - F.eyeX, yn - (F.eyeY + 0.135), 0.15, 0.018) * F.fold; mulc(c, 1 - 0.21 * cr); h -= 0.36 * cr; }
       { const rim = fm * G2(ax - F.eyeX, yn - F.eyeY, 0.21, 0.1); mix(c, [skin[0] * 0.55, skin[1] * 0.44, skin[2] * 0.42], rim * 0.4); }
       // occlusion: sockets, under the brow, nose sides, the nasolabial line, mouth corners, under the chin, ear folds
       ao -= fm * (0.22 * G2(ax - F.eyeX, yn - (F.eyeY + 0.06), 0.24, 0.1) + 0.18 * G2(ax - 0.13, yn - (yT + 0.02), 0.06, 0.12) + 0.2 * G2(ax - mw, yn - tm, 0.05, 0.04)
@@ -422,7 +422,7 @@ export function paintFace(M, P, N = 512) {
       // nasolabial line, forehead lines, crow's feet, frown lines (age and temper)
       const [nd, nt] = seg(ax, yn, 0.17 * F.noseW, yB + 0.02, mw + 0.07, tm - 0.06);
       const naso = fm * G1(nd, 0.012) * ss(0, 0.15, nt) * (0.3 + age);
-      mulc(c, 1 - 0.15 * naso); h -= 1.2 * naso;
+      mulc(c, 1 - 0.15 * naso); h -= .42 * F.naso * naso;
       if (age > 0) {
         for (const fy of [0.3, 0.37, 0.44]) { const wl = fm * G1(yn - fy - 0.012 * Math.sin(xn * 6 + fy * 9), 0.006) * box(xn, 0.42, 0.15); h -= 1.4 * age * wl; mulc(c, 1 - 0.1 * age * wl); }
         const ca = Math.atan2(yn - F.eyeY, ax - F.eyeX - 0.17), cd = Math.hypot(yn - F.eyeY, ax - F.eyeX - 0.17);
@@ -458,7 +458,7 @@ export function paintFace(M, P, N = 512) {
       if (lipM > 0) {
         const lipC = P.lipstick ?? [skin[0] * 0.9, skin[1] * 0.58, skin[2] * 0.6];
         mix(c, lipC, lipM * (P.lipstick ? 0.9 : 0.75));
-        h += lipM * (0.06 * Math.sin(xn * 160 + 3 * n2) - 0.2 * G1(yn - tm, 0.008));
+        h += lipM * (0.019 * Math.sin(xn * 160 + 3 * n2) - 0.2 * G1(yn - tm, 0.008));
         ro = lerp(ro, P.lipstick ? 0.32 : 0.42, lipM);
       }
       mix(c, [skin[0] * 0.3, skin[1] * 0.15, skin[2] * 0.13], fm * box(xn, mw, 0.03) * G1(yn - tm, 0.005) * 0.8);
@@ -523,10 +523,10 @@ export function paintEye(iris, N = 128, seed = 3, glow = false) {
   const t = new Tex(N, N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const u = (x + 0.5) / N - 0.5, v = (y + 0.5) / N - 0.5, r = Math.hypot(u, v) * 2.1, a = Math.atan2(v, u), i = y * N + x;
-    let c = [0.66, 0.62, 0.58], h = 0, ro = 0.2;
+    let c = [0.79, 0.75, 0.70], h = 0, ro = 0.2;
     const vein = Math.pow(1 - Math.abs(2 * vn(a * 9, r * 6, seed) - 1), 14) * ss(0.6, 0.95, r);
     c = [lerp(c[0], 0.78, vein * 0.6 + 0.2 * ss(0.7, 1.0, r)), lerp(c[1], 0.48, vein * 0.6 + 0.15 * ss(0.7, 1.0, r)), lerp(c[2], 0.46, vein * 0.6 + 0.15 * ss(0.7, 1.0, r))];
-    const IR = 0.54, PR = 0.2;
+    const IR = 0.495, PR = 0.194;
     if (r < IR + 0.03) {
       const fib = vn(a * 40 / PI, r * 3, seed + 1), k = ss(IR + 0.03, IR - 0.02, r);
       const ic = [iris[0] * (0.5 + 0.45 * fib), iris[1] * (0.5 + 0.45 * fib), iris[2] * (0.5 + 0.45 * fib)];
@@ -535,7 +535,10 @@ export function paintEye(iris, N = 128, seed = 3, glow = false) {
       h -= 0.3 * k;
       if (r < PR + 0.015) { const pk = ss(PR + 0.015, PR - 0.01, r); c = c.map((x) => lerp(x, 0.012, pk)); }
     }
-    const lidS = lerp(0.5, 1, ss(-0.26, 0.04, v)) * lerp(0.72, 1, ss(0.9, 0.5, Math.abs(u) * 2.1)); // the upper lid's shadow on the ball, the corners sunk: an eye sits in its socket
+    // A corneal catchlight small enough to fade to a glint at gameplay distance.
+    const glint = G2(u+.071,v+.055,.029,.023) + .32*G2(u-.1,v-.029,.018,.016);
+    for (let q=0;q<3;q++) c[q] += glint;
+    const lidS = lerp(0.65, 1, ss(-0.26, 0.04, v)) * lerp(0.72, 1, ss(0.9, 0.5, Math.abs(u) * 2.1)); // the upper lid's shadow on the ball, the corners sunk: an eye sits in its socket
     t.a[0][i] = clamp(c[0] * lidS); t.a[1][i] = clamp(c[1] * lidS); t.a[2][i] = clamp(c[2] * lidS); t.height[i] = h; t.rough[i] = ro; t.ao[i] = lerp(0.6, 1, ss(-0.26, 0.04, v));
   }
   if (glow) { const e = t.emissive(); for (let i = 0; i < N * N; i++) { e[0][i] = t.a[0][i]; e[1][i] = t.a[1][i]; e[2][i] = t.a[2][i]; } }

@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "view.h"
+#include "cartwheel/morph.h"
 
 static t3_quat qeuler(float x, float y, float z) {
   float sx, cx, sy, cy, sz, cz;
@@ -87,6 +88,17 @@ bool rig_bind(rig *r, t3_object *model) {
   memset(r, 0, sizeof *r);
   if (!model || !cw_pose_bind(&r->pose, model)) return false;
   cw_pose *p = &r->pose;
+  r->model = model;
+  static const char *const bones[2][4] = {
+    { "ClavicleL", "FingL1", "FingL2", "ThumbL" },
+    { "ClavicleR", "FingR1", "FingR2", "ThumbR" }
+  };
+  for (int i = 0; i < 2; i++) {
+    r->clavicle[i] = cw_pose_find(p, bones[i][0]);
+    r->knuckle[i] = cw_pose_find(p, bones[i][1]);
+    r->tip[i] = cw_pose_find(p, bones[i][2]);
+    r->thumb[i] = cw_pose_find(p, bones[i][3]);
+  }
   r->hips = cw_pose_find(p, "Hips"), r->spine = cw_pose_find(p, "Spine"), r->chest = cw_pose_find(p, "Chest"), r->neck = cw_pose_find(p, "Neck"), r->head = cw_pose_find(p, "Head");
   r->ua_l = cw_pose_find(p, "UpperArmL"), r->la_l = cw_pose_find(p, "LowerArmL"), r->h_l = cw_pose_find(p, "HandL");
   r->ua_r = cw_pose_find(p, "UpperArmR"), r->la_r = cw_pose_find(p, "LowerArmR"), r->h_r = cw_pose_find(p, "HandR");
@@ -120,6 +132,11 @@ bool rig_bind(rig *r, t3_object *model) {
     o[l - 1] = n[l - 1] == 'L' ? 'R' : 'L';
     int j = cw_pose_find(p, o);
     if (j >= 0) r->mate[i] = j;
+  }
+  /* The digit suffix follows the side in the finger joint names. */
+  for (int i=0; i<2; i++) {
+    if (r->knuckle[i]>=0 && r->knuckle[i]<r->nb && r->knuckle[1-i]>=0) r->mate[r->knuckle[i]] = r->knuckle[1-i];
+    if (r->tip[i]>=0 && r->tip[i]<r->nb && r->tip[1-i]>=0) r->mate[r->tip[i]] = r->tip[1-i];
   }
   r->bound = true;
   return true;
@@ -260,6 +277,14 @@ static void rig_run(rig *r, const skater *k, float dt, float t) {
 
 void rig_pose(rig *r, const skater *k, float dt, float t) {
   if (!r->bound) return;
+  /* Close quickly, open more slowly. Offset the cycle for each build. */
+  float cycle = t + .81f*r->style + 13*r->hip_rest.y;
+  cycle -= floorf(cycle/4.35f)*4.35f;
+  float blink = sstep(0,.048f,cycle)*(1-sstep(.06f,.153f,cycle));
+  float effort = clampf(.12f+.29f*r->s.push_w+.32f*r->s.air_w+.26f*fabsf(r->s.lean),0,.73f);
+  cw_morph_set(r->model,"blink",blink);
+  cw_morph_set(r->model,"effort",effort*(1-blink));
+  cw_morph_set(r->model,"wince",k->st == SK_BAIL ? .48f : .28f*r->impact*(1-sstep(.04f,.23f,r->land_time)));
   if (k->st == SK_BAIL && k->runout) {
     if (r->last_st != SK_BAIL) r->run_ph = 0.0f;
     r->last_st = k->st;
@@ -300,10 +325,22 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   r->last_yaw = yawv, r->last_u = k->u;
 
   /* ── what the state asks for ─────────────────────────────────────────────────────────────────────────── */
-  want w = { .knee = 0.92f, .hx = -0.03f, .hz = -0.03f, .open = 0.36f, .pitch = 0.18f, .chest = 0.1f, .look = k->fakie ? -0.85f : 1.0f, .head_pitch = 0.18f,
+  want w = { .knee = 0.92f, .hx = -0.03f, .hz = -0.03f, .open = 0.36f, .pitch = 0.18f, .chest = 0.1f, .look = k->fakie ? -0.85f : 1.0f, .head_pitch = 0.085f,
              .front_x = 0.17f, .front_z = 0.0f, .front_yaw = 0.7f, .back_x = -0.22f, .back_z = 0.0f, .back_yaw = 0.12f,
              .arm_out = 0.32f, .arm_fwd = -0.12f, .arm_back = 0.08f, .elbow = -0.38f, .drop_air = 0.12f };
-  w.knee += clampf(sp * 0.012f, 0, 0.12f); /* lower at speed */
+  /* Sink over the forward truck at speed, turn the shoulders into the
+   * line and let the chin stay up while the torso folds. */
+  float speed = sstep(2,14,sp);
+  if (k->st == SK_ROLL) {
+    w.knee += .30f*speed;
+    w.pitch += .19f*speed;
+    w.hx += .054f*speed;
+    w.hz -= .035f*speed;
+    w.head_pitch -= .19f*speed;
+    w.chest += .15f*speed;
+    w.arm_back += .32f*speed;
+    w.arm_fwd -= .18f*speed;
+  }
   if (k->st == SK_ROLL) {
     /* the wind up for a pop: knees to 100 degrees, the back foot onto the tail, the front foot back toward the middle */
     float c = k->crouch;
@@ -312,8 +349,8 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     w.arm_fwd += 0.4f * c, w.arm_back += 0.35f * c, w.arm_out -= 0.1f * c;
     /* a carve: lean into it, the knees over the toes or the hips back over the heels; the chest and head lead */
     float ln = s->lean;
-    w.hz += 0.55f * cw_sin(ln) + (ln < 0 ? 0.06f * ln : 0), w.knee += 0.35f * fabsf(ln), w.chest -= 0.45f * ln, w.look -= 0.3f * ln;
-    w.arm_out += 0.25f * fabsf(ln);
+    w.hz += 0.55f * cw_sin(ln) + (ln < 0 ? 0.06f * ln : 0), w.knee += 0.35f * fabsf(ln), w.chest -= .52f * ln, w.look -= .46f * ln;
+    w.arm_out += .39f * fabsf(ln);
     /* a transition's load */
     w.knee += 0.35f * clampf(pump, 0, 1);
     /* riding up a wall: knees bent into it */
@@ -381,6 +418,26 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     w.arm_out = 0.2f, w.elbow = -0.45f;
   }
 
+  /* Kai leads with a low shoulder. Nova opens the chest and balances
+   * with her arms. Dex stays compressed. Marlo rides more upright and
+   * twists into turns. Keep the board, feet and hand targets common. */
+  static const struct { float crouch, chest, pitch, arms, lead; } style[NSKINS] = {
+    { .035f, .04f, .035f, .00f, -.07f },
+    { -.05f, .14f, -.04f, .14f, -.19f },
+    { .18f, -.08f, .08f, .045f, .055f },
+    { -.09f, .08f, -.06f, .06f, .12f },
+  };
+  float relaxed = (1 - w.push_w)*(1 - w.air_w)*(1 - fabsf(w.manual));
+  if (k->st != SK_BAIL) {
+    w.knee += style[r->style].crouch*relaxed;
+    w.pitch += style[r->style].pitch*relaxed;
+    w.chest += style[r->style].chest*relaxed;
+    w.arm_out += style[r->style].arms;
+    w.arm_fwd += style[r->style].lead;
+    w.arm_back -= style[r->style].lead;
+    w.head_pitch -= style[r->style].pitch*relaxed;
+  }
+
   /* ── ease toward it (a quick blend; the pop and the landing quicker) ── */
   float fast = k->st == SK_AIR && r->air_time < 0.15f ? 26.0f : 14.0f;
   s->knee = ease(s->knee, w.knee, r->land_time < 0.12f ? 30.0f : fast, dt);
@@ -431,22 +488,37 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   p->pos[r->hips] = V(hp.x + s->hx, hp.y, hp.z + s->hz);
   /* the spine and chest: the rest of the forward lean, a little more turn, the balance's sway */
   rot(r, r->spine, s->pitch * 0.35f - 0.1f * s->manual * (s->manual > 0 ? 1.0f : 0.0f), 0.08f + 0.5f * s->chest, 0.18f * bal);
-  rot(r, r->chest, s->pitch * 0.25f, 0.08f + 0.5f * s->chest - 0.1f * s->push_w, 0.1f * bal);
+  rot(r, r->chest, s->pitch * 0.25f, 0.08f + 0.5f * s->chest - 0.1f * s->push_w, 0.1f * bal - .15f*s->lean - .064f*s->push_w);
   /* the head: turned on round to look down the run (the body's turn so far taken off), eyes a few metres ahead */
   float body_turn = s->open + 0.16f + s->chest, head = s->look * 1.25f - body_turn * (s->look > 0 ? 1.0f : 0.6f);
   head = clampf(head, -1.6f, 1.3f);
   rot(r, r->neck, -0.3f * s->pitch + 0.4f * s->head_pitch, 0.4f * head, -0.05f * bal);
-  rot(r, r->head, -0.3f * s->pitch + 0.6f * s->head_pitch, 0.6f * head, 0);
-  /* the arms: loose and a little out, the front one toward the nose and the back one toward the tail; out wide in the
-     air and on a rail; they swing against the push */
+  rot(r, r->head, -0.3f * s->pitch + 0.6f * s->head_pitch, 0.6f * head, .09f*s->lean);
+  /* Hip motion reaches the shoulder girdle before the wrists. A landing
+   * drives the shoulders forward, then the arms swing past on rebound. */
   float ph = s->push_phase - floorf(s->push_phase);
-  float swing = s->push_w * 0.45f * cw_sin(ph * 2 * PI_F);
-  float idle = 0.04f * cw_sin(t * 1.3f) * (1 - s->air_w) * (1 - s->grind_w);
-  float seesaw = 0.55f * bal * (s->grind_w + 0.6f * fabsf(s->manual));
-  rot(r, r->ua_l, s->arm_fwd + swing + idle, 0.15f, s->arm_out + seesaw + 0.1f);
-  rot(r, r->la_l, s->elbow, 0, 0);
-  rot(r, r->ua_r, s->arm_back - swing - idle, -0.15f, -(s->arm_out - seesaw) - 0.05f);
-  rot(r, r->la_r, s->elbow + 0.05f, 0, 0);
+  float drive = s->push_w*cw_sin(ph*2*PI_F);
+  float rebound = clampf(r->impact,0,1) * sstep(.065f,.17f,r->land_time) * (1-sstep(.18f,.43f,r->land_time));
+  float load = sstep(1.19f,1.95f,s->knee);
+  float reach = s->air_w * sstep(.04f,.18f,r->air_time) * (1-s->grab_w);
+  float idle = .056f*cw_sin(t*1.83f)*(1-s->air_w)*(1-s->grind_w);
+  float seesaw = .55f*bal*(s->grind_w+.6f*fabsf(s->manual));
+  float sweep = .6f*drive + .31f*s->lean + .17f*rebound + idle;
+  float lift = .13f*reach + .105f*s->grind_w + .075f*load;
+  for (int i=0; i<2; i++) {
+    float side = i ? -1 : 1;
+    float roll = seesaw + .15f*s->lean + .065f*drive;
+    rot(r,r->clavicle[i],0,side*(-.08f-.12f*load)+.25f*sweep,side*lift+.24f*roll);
+    float swing = i ? s->arm_back-sweep+.23f*load : s->arm_fwd+sweep-.12f*reach;
+    float out = s->arm_out + (i ? .085f : .16f) + .12f*reach;
+    rot(r,i ? r->ua_r : r->ua_l,swing,side*.17f,side*out+roll);
+    rot(r,i ? r->la_r : r->la_l,s->elbow-.17f*side*drive-(i ? -.06f : .10f)-.14f*load,0,0);
+    rot(r,i ? r->h_r : r->h_l,.14f*side*sweep,side*(.24f+.28f*reach),-side*(.16f+.12f*lift));
+    float curl = .31f+.13f*load+.06f*side*drive-.15f*reach-.1f*s->grind_w;
+    rot(r,r->knuckle[i],0,0,-side*curl);
+    rot(r,r->tip[i],0,0,-side*curl*1.33f);
+    rot(r,r->thumb[i],-.12f,side*.24f,-side*.23f);
+  }
   if (s->grab_w > 0.02f && (s->grab == 1 || s->grab == 6)) { /* the free arm up high */
     int ua = s->grab == 1 ? r->ua_r : r->ua_l;
     float sd = s->grab == 1 ? -1.0f : 1.0f;
@@ -570,6 +642,10 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     for (int hnd = 0; hnd < 2; hnd++) {
       if (!(G[g].hand == hnd || G[g].hand == 2)) continue;
       float x = G[g].x + (G[g].hand == 2 ? (hnd ? -0.1f : 0.1f) : 0);
+      float side = hnd ? -1 : 1;
+      rot(r,r->knuckle[hnd],0,0,-side*(.29f+.70f*s->grab_w));
+      rot(r,r->tip[hnd],0,0,-side*(.38f+.89f*s->grab_w));
+      rot(r,r->thumb[hnd],.29f*s->grab_w,side*.61f,-side*.76f);
       v3 hpt = vadd(bpos, qv(bq, V(x, deck_top(x) + 0.03f, G[g].z)));
       hpt.y -= DECK_Y;
       if (hnd == 0) a.pole = V(0.6f, H, 0.3f), cw_ik_two_bone(p, r->ua_l, r->la_l, r->h_l, hpt, &a);

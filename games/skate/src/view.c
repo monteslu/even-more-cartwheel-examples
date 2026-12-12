@@ -1100,7 +1100,10 @@ void view_rigs(const int skin[MAXP], int players) {
       s->model = inst;
       if (getenv("SKATE_BOARD_IDS")) hide_all(inst); /* (the board alone: board_ids) */
       t3_release(inst);
-      if (rig_bind(&s->rig, cw_node3d_object(s->rider))) hair_spring(s);
+      if (rig_bind(&s->rig, cw_node3d_object(s->rider))) {
+        s->rig.style = s->skin % NSKINS;
+        hair_spring(s);
+      }
     }
   }
   VW.players = players;
