@@ -4544,7 +4544,7 @@ static int ntree;
  * too), one past FLORA_NEAR its far crowns (CrownFar, the quarter seen most: tools/make-foliage-lods.mjs; the other cards are
  * hidden from that far), and past FLORA_FAR none. TrunkFar shares the bark vertices and drops fine twigs past FLORA_MID;
  * each tile is one instanced draw per part, culled by its own bounds */
-#define FLORA_TILE 48.0f
+#define FLORA_TILE 48
 #define FLORA_MID 40.0f /* past the sun's shadow range: the cards of a crown seen most (CrownMid) still sway, and hide the rest */
 #define FLORA_NEAR 70.0f
 #define FLORA_FAR 190.0f
@@ -4744,29 +4744,40 @@ static void place_rocksets(void) {
 static void build_flora(void) {
   place_rocksets();
   place_trees();
-  /* the trees in batch order (region, species, tile; placement order inside a batch) */
+  /* Bucket once by region, species and tile. Prepending in reverse
+   * preserves placement order, including the order of the float sums
+   * used for the LOD centres. Zero terminates each one-based list. */
+  enum { NT = WORLD_N / FLORA_TILE + 1, GROUPS = RG_COUNT * SP_COUNT * NT * NT };
   static tree SORTED[MAXTREE];
-  const int NT = (int)(WORLD_N / FLORA_TILE) + 1;
+  static uint16_t head[GROUPS], next[MAXTREE];
+  _Static_assert(MAXTREE <= UINT16_MAX, "tree indices must fit in the tile lists");
+  memset(head, 0, sizeof head);
+  for (int i = ntree - 1; i >= 0; i--) {
+    const tree *t = &TREE[i];
+    int tx = (int)(t->x / FLORA_TILE), tz = (int)(t->z / FLORA_TILE);
+    if ((unsigned)tx >= NT || (unsigned)tz >= NT) continue;
+    int group = ((t->rg * SP_COUNT + t->sp) * NT + tz) * NT + tx;
+    next[i] = head[group];
+    head[group] = (uint16_t)(i + 1);
+  }
   int k = 0;
   nfb = 0;
-  for (int rg = 0; rg < RG_COUNT; rg++)
-    for (int sp = 0; sp < SP_COUNT; sp++)
-      for (int tz = 0; tz < NT; tz++)
-        for (int tx = 0; tx < NT; tx++) {
-          int first = k;
-          float cx = 0, cz = 0;
-          for (int i = 0; i < ntree; i++) {
-            const tree *t = &TREE[i];
-            if (t->rg == rg && t->sp == sp && (int)(t->x / FLORA_TILE) == tx && (int)(t->z / FLORA_TILE) == tz) SORTED[k++] = *t, cx += t->x, cz += t->z;
-          }
-          if (k > first && nfb < MAXFB) {
-            int n = k - first;
-            float r = 0;
-            cx /= (float)n, cz /= (float)n;
-            for (int i = first; i < k; i++) r = fmaxf(r, sqrtf(dist2(SORTED[i].x, SORTED[i].z, cx, cz)));
-            FB[nfb++] = (fbatch){ .sp = sp, .rg = rg, .first = first, .n = n, .cx = cx, .cz = cz, .r = r, .lod = -1 };
-          }
-        }
+  for (int group = 0; group < GROUPS; group++) {
+    if (!head[group]) continue;
+    int first = k;
+    float cx = 0, cz = 0, r = 0;
+    for (int j = head[group]; j; j = next[j-1]) {
+      const tree *t = &TREE[j-1];
+      SORTED[k++] = *t;
+      cx += t->x, cz += t->z;
+    }
+    int n = k - first;
+    cx /= (float)n, cz /= (float)n;
+    for (int i = first; i < k; i++) r = fmaxf(r, sqrtf(dist2(SORTED[i].x, SORTED[i].z, cx, cz)));
+    if (nfb < MAXFB)
+      FB[nfb++] = (fbatch){ .sp = SORTED[first].sp, .rg = SORTED[first].rg, .first = first,
+                            .n = n, .cx = cx, .cz = cz, .r = r, .lod = -1 };
+  }
   memcpy(TREE, SORTED, sizeof(tree) * (size_t)k);
   bool nocrown = getenv("ADV_PROBE_NOCROWNSHADOW") != NULL;
   bool separate = getenv("ADV_PROBE_FOLLOW_ALL") != NULL;
