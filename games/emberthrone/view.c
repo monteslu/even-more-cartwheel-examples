@@ -183,10 +183,17 @@ static void rim(t3_object *o, int kind) {
     t3_mesh *m = (t3_mesh *)o;
     for (int k = 0; k < m->material_count; k++) {
       t3_material *mat = m->materials[k];
-      if (!mat || cw_rim_light_get(mat, NULL) || (mat->name && !strncmp(mat->name, "eye", 3))) continue;
+      if (!mat || cw_rim_light_get(mat, NULL)) continue;
+      if (mat->name && !strncmp(mat->name, "eye", 3)) {
+        if (kind == K_WAYFARER) {
+          mat->color = (t3_color){ .79f, .57f, .53f };
+          mat->clearcoat = .36f;
+        }
+        continue;
+      }
       /* Leave headroom in the sunlit skin texture across the brow and cheeks. */
       if (kind == K_WAYFARER && mat->name && !strcmp(mat->name, "skin_skin")) {
-        mat->color.r *= .70f, mat->color.g *= .57f, mat->color.b *= .49f;
+        mat->color = (t3_color){ .495f, .413f, .375f };
       }
       /* The Tidecaller's silver hair and skin sit in the open court's
        * reflected skylight. Preserve the face against the pale arch. */
@@ -207,6 +214,11 @@ static void rim(t3_object *o, int kind) {
       /* The clothing atlas carries baked creases. Leave room for the
        * moving sky light and screen-space occlusion on top of them. */
       if (kind <= K_WARDEN && mat->name) {
+        if (kind == K_WAYFARER && !strcmp(mat->name, "skin_skin")) d.strength = .105f;
+        if (kind == K_WAYFARER && !strcmp(mat->name, "hair_hair")) {
+          mat->color = (t3_color){ .77f, .81f, .84f };
+          d.strength = .15f;
+        }
         bool leather = !strncmp(mat->name, "leather_", 8);
         bool cloth = !strcmp(mat->name, "outfit_outfit");
         if (kind == K_WAYFARER && cloth) mat->color = (t3_color){ .62f, .61f, .72f };
