@@ -171,6 +171,9 @@ static void tint_outfit(t3_object *o, int kind, int region) {
  * colour. Per material: the file's materials are shared by every instance of a kind (and the foes' tinted clones),
  * so each gets its rim once. */
 static void rim(t3_object *o, int kind) {
+  /* The king's animated head and hands can leave their bind-pose bounds
+   * in a portrait. The rig already has a distance visibility check. */
+  if (kind == K_EMBER && o->type == T3_SKINNED_MESH) o->frustum_culled = false;
   static const t3_color C[K_KINDS] = { { 1, 0.82f, 0.55f }, { 1, 0.82f, 0.55f }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 }, { 0.75f, 0.85f, 1 },
                                        { 0.6f, 0.85f, 0.45f }, { 0.75f, 0.6f, 1 }, { 1, 0.55f, 0.25f } };
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) {

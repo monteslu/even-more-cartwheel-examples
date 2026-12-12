@@ -3,7 +3,7 @@
 // `tale scene <name>`), the director's shots taken through it in one ranged call, and the faces' debug fields read after
 // (tale.jaw_max: the widest a speaking face opened its jaw; tale.mouth_ok: a face has spoken).
 //
-//   node games/emberthrone/tools/look-talk.mjs <cart.wasc> <out dir> [--gpu gl|webgpu] [--scenes intro,thorn_intro]
+//   node games/emberthrone/tools/look-talk.mjs <emberthrone_auto.wasc> <out dir> [--gpu gl|webgpu] [--scenes intro,thorn_intro]
 //        [--shots 6] [--every 50]
 //
 // Writes <out dir>/<gpu>-talk-<scene>-<k>.png and prints each scene's jaw_max and mouth_ok.
@@ -31,10 +31,9 @@ const unwrap = (r) => (r && typeof r === 'object' && 'reply' in r ? r.reply : r)
 for (const [scene, [from, settle]] of Object.entries(SCENES)) {
   if (only && !only.includes(scene)) continue;
   const session = `ember-chars-talk-${gpu}-${scene}-${process.pid}`;
-  const loaded = await call('loadMedia', { platform: 'wasmcart', path: resolve(cart), wgpu: gpu === 'webgpu', preferredSize: { width: 1920, height: 1080 } }, session);
+  const loaded = await call('loadMedia', { platform: 'wasmcart', path: resolve(cart), wgpu: gpu === 'webgpu', firstCommand: 'env ADV_STORY=1 ADV_NO_HUD=1 ADV_GOD=1 -- test_run', preferredSize: { width: 1920, height: 1080 } }, session);
   try {
     if (gpu === 'webgpu' && loaded.gpu !== 'webgpu') throw new Error(`asked for WebGPU, runs on ${loaded.gpu}`);
-    for (const e of ['ADV_NO_HUD=1', 'ADV_GOD=1']) await call('wasm', { op: 'command', text: `env ${e}` }, session);
     let idx = from;
     if (from < 0) {
       const probe = unwrap(await call('wasm', { op: 'command', text: 'from 100000' }, session));

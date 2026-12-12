@@ -63,7 +63,7 @@ static struct {
   uint32_t bark_key;
   float jaw_max;
   cw_dir_camera cam;
-  bool cam_on;
+  bool cam_on, king_portrait;
 } T;
 
 static int cast_actor(int c) {
@@ -114,6 +114,8 @@ static void npc_add(cw_node root, const char *model, int cast, float x, float z,
   cw_node anim = cw_node_new("AnimationPlayer", "Anim");
   cw_node_add_child(n->node, anim);
   for (int k = 0; k < g->gltf->animation_count; k++) {
+    /* Keepers and the guide only play idle. Their faces run independently. */
+    if (strcmp(g->gltf->animations[k]->name, "idle")) continue;
     cw_anim a = cw_anim_from_t3_clip(g->gltf->animations[k], "");
     cw_anim_player_add(anim, g->gltf->animations[k]->name, a);
     cw_anim_release(a);
@@ -155,7 +157,7 @@ static void npcs_build(cw_node root) {
     const wobj *o = &g_obj[k];
     float side = cw_cos(o->yaw), fwd = -cw_sin(o->yaw);
     T.guide = T.nnpc;
-    npc_add(root, "models/guide.glb", C_GUIDE, o->x - side * 2.2f, o->z - fwd * 1.2f, o->yaw + CW_PI * 1.2f, 1.0f, (t3_color){ 0.62f, 0.7f, 0.85f });
+    npc_add(root, "models/guide.glb", C_GUIDE, o->x - side * 2.2f, o->z - fwd * 1.2f, o->yaw + CW_PI * 1.2f, 1.0f, (t3_color){ 1.3f, 2.0f, 2.72f });
   }
 }
 
@@ -182,7 +184,18 @@ static int map_subject[C_N];
 static void on_shot(const cw_story_shot *s, void *u) {
   (void)u;
   if (!T.dir) return;
+  T.king_portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 && s->subj[0] == C_KING;
   if (s->type == CW_SHOT_RELEASE) { back_to_play(); return; }
+  /* In close quarters the low reverse angle on the wanderer can be
+   * inside the king's cape. Cut to the wanderer's face from eye height. */
+  const char *scene = cw_story_scene(T.st);
+  if (scene && !strcmp(scene, "king_intro") && s->type == CW_SHOT_HERO) {
+    cw_story_shot reaction = *s;
+    reaction.type = CW_SHOT_REACT;
+    reaction.dist = 1.1f;
+    cw_director_cut_story(T.dir, &reaction, map_subject);
+    return;
+  }
   cw_director_cut_story(T.dir, s, map_subject);
 }
 static void on_emit(const char *name, int arg, void *u) {
@@ -496,6 +509,19 @@ void tale_tick(float dt) {
   }
   cw_director_set_gameplay(T.dir, &(cw_dir_camera){ S.cam_pos, S.cam_target, 60 });
   T.cam_on = cw_director_update(T.dir, dt, &T.cam);
+  /* The king can turn while the dolly moves. Keep the lens on the open
+   * shoulder so the camera never crosses the cloak during the line. */
+  if (T.cam_on && T.king_portrait && cw_story_active(T.st)) {
+    int ai = cast_actor(C_KING);
+    t3_vec3 b[5]; float yaw;
+    if (ai >= 0 && view_subject(ai, b, &yaw)) {
+      float dx = T.cam.pos.x - b[0].x, dz = T.cam.pos.z - b[0].z;
+      float d = 2.95f + .45f * cw_clampf(sqrtf(dx*dx + dz*dz) - 1.2f, 0, 1.5f);
+      T.cam.pos = (t3_vec3){ b[0].x + d*cw_sin(yaw - .38f), b[0].y - .22f, b[0].z + d*cw_cos(yaw - .38f) };
+      T.cam.look = (t3_vec3){ b[0].x, b[0].y - .15f, b[0].z };
+      T.cam.fov = 30;
+    }
+  }
   { /* the log names each frame a measure counts (what to look at when a gate fails) */
     static float last[4];
     float m[4] = { cw_director_measure(T.dir, CW_DIR_M_BLOCKED), cw_director_measure(T.dir, CW_DIR_M_AWAY), cw_director_measure(T.dir, CW_DIR_M_OUT), cw_director_measure(T.dir, CW_DIR_M_REVERSALS) };

@@ -50,7 +50,14 @@ function material(glb, d, g) {
   const o = { ext: sh.ext, extras: sh.extras, rough: 1, normal: 1, metal: 1 };
   if (g.key === 'leather' && d.name === 'wayfarer') o.tint = [0.47, 0.37, 0.26];
   if (g.cls === 'skin') o.normal = 0.6;
-  if (g.cls === 'eye') { o.normal = 0.3; if (g.glow) o.emissive = [2.5, 2.5, 2.5]; }
+  if (g.key === 'teeth') o.tint = [0.55, 0.465, 0.38];
+  if (g.cls === 'eye') {
+    o.normal = 0.3;
+    if (d.name === 'guide') {
+      o.tint = [0.68, 0.595, 0.52];
+      o.ext.KHR_materials_clearcoat.clearcoatFactor = 0.24;
+    } else if (g.glow) o.emissive = [2.5, 2.5, 2.5];
+  }
   if (g.glow && g.cls !== 'eye') o.emissive = g.glow;
   if (g.cls === 'hair') { o.alphaMode = 'MASK'; o.alphaCutoff = 0.42; o.doubleSided = true; }
   if (g.cls === 'robe') o.doubleSided = true;
@@ -73,9 +80,50 @@ function load(name) {
   return d;
 }
 
+// Split a facial material without duplicating the entire set of shape keys.
+function compactFace(g) {
+  const ids = Array.from(new Set(g.idx));
+  const index = new Map(ids.map((v, i) => [v, i]));
+  const select = (a, n) => a.constructor.from({ length: n * ids.length },
+    (_, i) => a[ids[Math.floor(i / n)] * n + i % n]);
+  g.idx = Uint32Array.from(g.idx, v => index.get(v));
+  for (const [name, n] of Object.entries({ pos: 3, nrm: 3, uv: 2, joints: 4, weights: 4 }))
+    g[name] = select(g[name], n);
+  g.targets = g.targets.map(t => ({ pos: select(t.pos, 3), nrm: select(t.nrm, 3) }));
+}
+
 function emit(name) {
   const d = load(name);
   d.name = name;
+  if (name === 'guide') {
+    // The grey beard shell crosses the animated cheeks and chin. Keep
+    // brows and lashes, which share the face atlas with the shell.
+    const hair = d.groups.find(g => g.node === 'Face' && g.cls === 'hair');
+    const keep = [];
+    for (let i = 0; i < hair.idx.length; i += 3) {
+      const tri = hair.idx.subarray(i, i + 3);
+      if (!tri.every(v => hair.uv[v*2] >= 0.75 && hair.uv[v*2+1] >= 0.5)) keep.push(...tri);
+    }
+    hair.idx = Uint32Array.from(keep);
+    // Inset the teeth behind the lips, preserving all speech targets.
+    const face = d.groups.find(g => g.node === 'Face' && g.cls === 'skin');
+    const teeth = [], skin = [];
+    const dental = v => face.uv[v*2] < 0.068 && face.uv[v*2+1] >= 0.619 && face.uv[v*2+1] <= 0.683;
+    for (let i = 0; i < face.idx.length; i += 3) {
+      const tri = face.idx.subarray(i, i + 3);
+      (tri.every(dental) ? teeth : skin).push(...tri);
+    }
+    if (!teeth.length) throw Error('Missing guide teeth');
+    face.idx = Uint32Array.from(skin);
+    const dentalMesh = { ...face, key: 'teeth', idx: Uint32Array.from(teeth) };
+    d.groups.push(dentalMesh);
+    for (let v = 0; v < face.pos.length / 3; v++) {
+      if (dental(v)) face.pos[v*3+2] -= 0.007;
+    }
+    compactFace(face);
+    compactFace(dentalMesh);
+    compactFace(hair);
+  }
   // The Wayfarer wears closed boots, trousers, sleeves and gloves. The
   // residual skin inside those layers breaks through when the pose bends.
   // Keep the collar, head and separate glove mesh intact.
