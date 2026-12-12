@@ -442,6 +442,13 @@ static void rig_bones(rig *r) {
     r->b_npath[k] = o && o == r->b_chest ? n : 0;
   }
 }
+/* A scene object can have only one parent. Each node owns its mesh,
+ * sharing the template's geometry and single material. */
+static void attach_mesh_copy(cw_node node, t3_mesh *source) {
+  t3_mesh *copy = t3_mesh_new(source->geometry, source->materials[0]);
+  if (!cw_mesh3d_set_procedural(node, copy)) cw_error("emberthrone: could not attach mesh instance");
+  t3_release(copy);
+}
 static void rig_make(int i, int kind) {
   rig *r = &RIG[i];
   memset(r, 0, sizeof *r);
@@ -563,7 +570,7 @@ static void rig_make(int i, int kind) {
   if (r->role == R_SHIELD && SHIELD_MESH) {
     r->shield = cw_node_new("MeshInstance3D", "Shield");
     cw_node_add_child(r->root, r->shield);
-    cw_mesh3d_set_procedural(r->shield, SHIELD_MESH);
+    attach_mesh_copy(r->shield, SHIELD_MESH);
   }
   cop_separate(inst, 0.002f, NULL); /* the model's rigid parts laid flush on each other 2 mm apart (games/common/coplanar.h) */
   rig_bones(r);
@@ -807,7 +814,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
         snprintf(nm, sizeof nm, "Stone%d", i);
         V_stone[i] = cw_node_new("MeshInstance3D", nm);
         cw_node_add_child(V_world, V_stone[i]);
-        cw_mesh3d_set_procedural(V_stone[i], STONE_MESH);
+        attach_mesh_copy(V_stone[i], STONE_MESH);
         cw_node_set(V_stone[i], "visible", cw_val_bool(false));
         V_stone_trail[i] = cw_node_new("Trail3D", "StoneTrail");
         cw_node_add_child(V_stone[i], V_stone_trail[i]);
