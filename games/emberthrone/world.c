@@ -3702,7 +3702,9 @@ static void build_wood(void) {
         flora_fixed(R,SP_GLOWCAP,px,pz,.13f+.055f*k+.13f*hash01(i,k,881));
     }
     GILLS[i] = (t3_vec3){ x, world_height(x,z)+s*2.48f, z };
-    lantern(R,x,GILLS[i].y,z,1,.51f,.21f,18*s);
+    /* A taller cap puts its gills farther above the plants. Scale
+     * intensity with height squared to hold the pool at its roots. */
+    lantern(R,x,GILLS[i].y,z,1,.42f,.15f,26*s*s);
   }
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
   foe_r(K_RAIDER, R, 24, 482, 346, 2.0f, R_SHIELD);
@@ -4594,7 +4596,8 @@ void world_colour(float x, float y, float z, float dt) {
   /* Preserve the directional sky fill at the expense of uniform ambient.
    * Keep shaded vertical surfaces cool and give their undersides bounce. */
   float canopy = w[RG_WOOD]/sum;
-  t.hemi *= 1+.09f*canopy;
+  t.amb_e *= 1-.205f*canopy;
+  t.hemi *= 1-.035f*canopy;
   t.gnd[0] *= 1+.24f*canopy;
   t.gnd[1] *= 1+.15f*canopy;
   float day = 1-w[RG_UNDER]/sum;
