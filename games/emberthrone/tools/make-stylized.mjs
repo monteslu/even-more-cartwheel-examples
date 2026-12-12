@@ -22,7 +22,10 @@ const MOD = join(ASSETS, 'models'), TEX = join(ASSETS, 'textures');
 const TMP = join(ROOT, 'out', 'stylized-tmp');
 mkdirSync(TMP, { recursive: true });
 const NATURE = join(SRC, 'nature', 'glTF'), VILLAGE_TEX = join(SRC, 'village', 'Textures'), VILLAGE = join(SRC, 'village', 'glTF'), PROPS = join(SRC, 'props', 'Exports', 'glTF');
-for (const d of [NATURE, VILLAGE_TEX, VILLAGE, PROPS]) if (!existsSync(d)) throw new Error(`${d} missing: unzip the Quaternius packs into ${SRC}/{nature,village} first`);
+const only = process.argv.slice(2);
+if (!only.length || only.some(name => name !== "flora_glowcap")) {
+  for (const d of [NATURE, VILLAGE_TEX, VILLAGE, PROPS]) if (!existsSync(d)) throw new Error(`${d} missing: unzip the Quaternius packs into ${SRC}/{nature,village} first`);
+}
 
 const magick = (...a) => execFileSync('magick', a, { stdio: ['ignore', 'ignore', 'inherit'] });
 /** an image resized to fit `size` (and graded: -modulate brightness,saturation,hue and a colour multiply), as PNG bytes */
@@ -221,33 +224,6 @@ function village() {
   }
   o.write(join(MOD, 'village.glb'));
 }
-/** the glowcap wood's giant mushroom (flora_glowcap.glb): the kit's common mushroom grown to the old species' size (its cap
- * 2.1 m round, 4.95 m tall), cut into the Trunk (the stem, under the cap's rim) and the Crown (the cap) the game sways;
- * the cap glowing softly in its own painted violet (an emissive map: the colour map, a steady glow, never flickering) */
-function glowcap() {
-  const ps = prims('Mushroom_Common'), b = bounds(ps), cx = (b.lo[0] + b.hi[0]) / 2, cz = (b.lo[2] + b.hi[2]) / 2;
-  let maxR = 0;
-  for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) maxR = Math.max(maxR, Math.hypot(p.pos[i] - cx, p.pos[i + 2] - cz));
-  let ycap = 1e9;
-  for (const p of ps) for (let i = 0; i < p.pos.length; i += 3) if (Math.hypot(p.pos[i] - cx, p.pos[i + 2] - cz) > 0.6 * maxR) ycap = Math.min(ycap, p.pos[i + 1]);
-  // the stem drawn up to 3.4 m (the old species' cap height, where its crown box sits) and the cap over it to 4.95 m
-  const kx = 2.1 / maxR, y0 = ycap - b.lo[1], H = b.hi[1] - b.lo[1], ks = 3.4 / y0, kc = 1.55 / (H - y0);
-  xform(ps, (p, n) => { const y = p[1] - b.lo[1], ky = y < y0 ? ks : kc; return [[(p[0] - cx) * kx, y < y0 ? y * ks : 3.4 + (y - y0) * kc, (p[2] - cz) * kx], [n[0] / kx, n[1] / ky, n[2] / kx]]; });
-  const yc = 3.4;
-  const split = (p, cap) => {
-    const idx = [];
-    for (let t = 0; t < p.idx.length; t += 3) {
-      const y = (p.pos[p.idx[t] * 3 + 1] + p.pos[p.idx[t + 1] * 3 + 1] + p.pos[p.idx[t + 2] * 3 + 1]) / 3;
-      if ((y >= yc - 0.05) === cap) idx.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]);
-    }
-    return { ...p, idx };
-  };
-  const o = new Out();
-  o.node('Trunk', ps.map((p) => ({ p: split(p, false), mat: o.material(p, { size: 512, rough: 0.8 }) })));
-  o.node('Crown', ps.map((p) => ({ p: split(p, true), mat: o.material(p, { size: 512, rough: 0.6, emissive: [0.32, 0.22, 0.42] }) })));
-  o.write(join(MOD, 'flora_glowcap.glb'));
-  console.log(`glowcap: cap from ${yc.toFixed(2)} m`);
-}
 /** a held weapon from the props kit, as the game hangs its weapons on the hand: the grip at the origin, along +z to its
  * head, the head's broad side across y; `len` metres long from `bottom` (the haft's end below the fist) */
 function weaponFit(name, src, len, bottom) {
@@ -327,7 +303,7 @@ const MODELS = {
   // the marsh's reeds (the Reeds scatter and the reed props): the kit's wispy grass grown 1.3 m tall, graded to an olive teal
   reeds: () => plain('reeds', 'Grass_Wispy_Tall', 0.8, { size: 256, rough: 0.9, cutoff: 0.35, base: true, grade: { all: { modulate: [72, 62, 112] } } }),
   village: () => village(),
-  flora_glowcap: () => glowcap(),
+  flora_glowcap: () => execFileSync(process.execPath, [join(HERE, 'make-glowcap.mjs')], { stdio: 'inherit' }),
   cleaver: () => weaponFit('cleaver', 'Axe_Bronze', 0.82, -0.14),
   barrel: () => rockFit('barrel', 'Barrel', [-0.36, 0, -0.36], [0.36, 0.83, 0.36], false, PROPS, PROP_MAT),
   crate: () => rockFit('crate', 'Crate_Wooden', [-0.4, 0, -0.37], [0.4, 0.61, 0.37], false, PROPS, PROP_MAT),
@@ -388,5 +364,4 @@ const SETS = {
   slate: () => set('slate', T('T_RoundTiles_BaseColor.png'), join(VN, 'T_RoundTiles_Normal.png'), T('T_RoundTiles_Roughness.png'), { modulate: [96, 90, 100] }),
 };
 
-const only = process.argv.slice(2);
 for (const [k, f] of [...Object.entries(MODELS), ...Object.entries(SETS)]) if (!only.length || only.includes(k)) f();

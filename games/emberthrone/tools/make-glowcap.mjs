@@ -1,0 +1,119 @@
+// Original lantern fungi for Glowcap Wood. Run node games/emberthrone/tools/make-glowcap.mjs.
+// The full and simplified surfaces share a UV atlas and overlap at the
+// 3.4 m hinge, so the animated cap can sway without exposing a gap.
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Glb } from './chars/gltf-writer.mjs';
+import { cells, clamp, fbm, hash2, lerp, save, smooth } from './chars/texlib.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const gen = join(here, '../../../out/glowcap');
+const tau = Math.PI*2, { sin, cos } = Math;
+const blend = (a,b,t) => a.map((n,i) => lerp(n,b[i],t));
+
+// Angle runs along U. V follows the stem or travels from the underside
+// of the cap over the lip to its centre. Leave the top skin dark so that
+// the lamellae and the pores remain readable against backlit foliage.
+function surfaceMaps(cap) {
+  const width = 512, height = cap ? 384 : 256;
+  const color = new Uint8Array(width*height*3), glow = new Uint8Array(color.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const u = x/width, v = y/height, offset = 3*(y*width+x);
+    const cloud = fbm(u,v,8,5,45), fleck = hash2(x,y,58);
+    const warp = u + .027*(fbm(u,v,5,4,15)-.5);
+    const grain = fbm(warp,v*.18,56,3,77);
+    const streak = .5+.5*cos(tau*(warp*76+v*.3));
+    let rgb;
+    if (!cap) {
+      const root = smooth(.02,.65,v+.19*(cloud-.5));
+      rgb = blend([42,30,44],[204,154,114],.17+.82*root);
+      rgb = blend(rgb,[88,44,42],smooth(.58,.84,grain)*.76);
+      rgb = blend(rgb,[255,181,102],smooth(.76,1,v)*.86);
+    } else {
+      const skin = smooth(.385,.43,v+.028*(cloud-.5));
+      const gill = (.5+.5*cos(tau*(u*64+.15*cloud)))**2;
+      const vein = .45+.55*gill;
+      const rim = Math.exp(-((v-.39)**2)/.0012);
+      const [dist,,seed] = cells(u,v*.8,31,56);
+      const spots = (1-smooth(.04,.2,dist)) * smooth(.6,.91,seed)*smooth(.45,.55,v)*(1-smooth(.86,.98,v));
+      const mottling = smooth(.27,.8,.68*cloud+.32*grain);
+      const top = blend([69,17,41],[200,70,29],mottling);
+      rgb = blend([247,154*vein,57*vein],top,skin);
+      const light = Math.min(1,rim+spots);
+      rgb = blend(rgb,[255,214,117],light);
+      const e = clamp((1-skin)*vein*.98 + light);
+      glow.set([255*e,145*e,51*e],offset);
+    }
+    const shade = .66+.35*grain+.17*cloud+.11*fleck+.06*streak;
+    color.set(rgb.map(c=>clamp(c*shade,0,255)),offset);
+  }
+  const key = cap ? 'lantern' : 'stipe';
+  save(join(gen,key+'.png'),width,height,3,color);
+  if (cap) save(join(gen,'gills.png'),width,height,3,glow);
+  return join(gen,key+'.png');
+}
+
+// Radius, height and V. A skirt flares below the crown and the ribs
+// spread at the foot where the stem meets the moss.
+const stem = [[.66,-.42,.01],[.62,.24,.1],[.4,.57,.2],[.28,1.2,.36],[.22,2,.5],
+  [.24,2.47,.61],[.49,2.43,.65],[.4,2.62,.72],[.24,2.75,.8],[.31,3.18,.91],[.42,3.65,.99]];
+const cap = [[.005,3.32,.01],[.39,3.28,.08],[.89,3.33,.17],[1.61,3.46,.29],
+  [2.04,3.57,.366],[2.09,3.64,.39],[2.01,3.77,.432],[1.68,4.07,.54],
+  [1.22,4.37,.68],[.73,4.61,.81],[.36,4.71,.91],[.005,4.74,.99]];
+
+function position(profile,i,a) {
+  let [r,y] = profile[i];
+  const wave = .068*sin(a*3+.4)+.033*sin(a*7)+.017*sin(a*13);
+  if (profile === cap) {
+    y += r*(.106*cos(a)+wave);
+    r *= 1+wave*.55;
+  } else {
+    r *= 1+(.11+.19*(1-smooth(.3,1.3,y)))*sin(a*6+.51*y);
+    if (i === 6) y += wave;
+  }
+  return [cos(a)*r+.13*sin(1.85*y), y, sin(a)*r+.068*sin(2.6*y)];
+}
+function geometry(profile,segments,rows) {
+  const g = { pos:[], nrm:[], uv:[], idx:[] };
+  const sub = (a,b) => a.map((x,i)=>x-b[i]);
+  for (const i of rows) for (let j = 0; j <= segments; j++) {
+    const a = tau*j/segments;
+    const [x,y,z] = sub(position(profile,Math.min(i+1,profile.length-1),a),position(profile,Math.max(i-1,0),a));
+    const [u,v,w] = sub(position(profile,i,a+.001),position(profile,i,a-.001));
+    const n = [y*w-z*v,z*u-x*w,x*v-y*u], length = Math.hypot(...n);
+    g.pos.push(...position(profile,i,a));
+    g.nrm.push(...n.map(k=>k/length));
+    g.uv.push(j/segments,profile[i][2]);
+    if (i && j) {
+      const d = g.pos.length/3-1, b = d-segments-1;
+      g.idx.push(b-1,d-1,b, b,d-1,d);
+    }
+  }
+  return g;
+}
+
+const glb = new Glb();
+function material(name,isCap) {
+  const id = glb.pbr(name,null,null,{rough:isCap ? .56 : .84, doubleSided:true});
+  const m = glb.materials[id];
+  m.pbrMetallicRoughness.baseColorTexture = {index:glb.tex(surfaceMaps(isCap))};
+  if (isCap) {
+    m.emissiveFactor = [1,.85,.6];
+    m.emissiveTexture = {index:glb.tex(join(gen,'gills.png'))};
+  }
+  return id;
+}
+const stipe = material('Stipe',false), mantle = material('Lantern',true);
+function part(name,profile,segments,rows=profile.map((_,i)=>i)) {
+  const g = geometry(profile,segments,rows);
+  if (!g.nrm.every(Number.isFinite)) throw Error(name+' has degenerate normals');
+  const mesh = glb.mesh(name,g,profile === cap ? mantle : stipe);
+  glb.sceneNodes.push(glb.node({name,mesh}));
+  console.log(name,g.idx.length/3,'triangles');
+}
+part('Trunk',stem,16);
+part('TrunkFar',stem,8,[0,2,4,8,10]);
+part('Crown',cap,36);
+part('CrownMid',cap,18,[0,1,3,5,7,9,11]);
+part('CrownFar',cap,10,[0,5,8,11]);
+glb.write(join(here,'../assets/models/flora_glowcap.glb'));

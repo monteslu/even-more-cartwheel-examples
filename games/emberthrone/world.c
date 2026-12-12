@@ -228,6 +228,31 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     }
     pt = HIGH[nr];
   }
+  /* The crossing fans out as it reaches the wood. Grade its banks
+   * outside the footpath so the rock layers have room to break up. */
+  if (x > 312 && x < 416 && z > 226 && z < 340) {
+    float u = cw_clampf((x-360)/44, 0, 1);
+    float path = x < 360 ? 282+(x-360)*2/3 : 282+22*u;
+    float grade = x < 360 ? 14+(x-360)*5.8f/54 : 14-u;
+    float bank = fabsf(z-path);
+    if (bank < 32) {
+      float breadth = 13+18*fbm(x/16,z/13,890,3);
+      float w = smooth01(312,339,x)*(1-smooth01(395,416,x))*(1-smooth01(3,breadth,bank));
+      h -= fmaxf(0,h-grade)*w;
+    }
+  }
+  /* Rolling buttresses around two low clearings. Keep the approach,
+   * the shrine, and both sides of the combat lane free of steep slopes. */
+  if (rg == RG_WOOD && x > 398) {
+    float centre = x < 445 ? 322+(x-445)*18/41 : 322+(x-445)*40/65;
+    float bank = z-centre;
+    float fold = fbm(x/12,z/10,871,3)-.5f;
+    float shoulder = smooth01(6,23,fabsf(bank)+fold*6)*(1-smooth01(26,61,fabsf(bank)));
+    float rise = 4+12*fbm(x/23,z/28,874,3)+5*fold;
+    float gap = 1-.86f*(1-smooth01(4,19,fabsf(x-(bank<0 ? 496 : 462))));
+    float backdrop = 16*smooth01(514,546,x)*(1-smooth01(547,569,x));
+    h += smooth01(398,416,x)*smooth01(.1f,.9f,best)*(rise*shoulder*gap + backdrop*(.83f+fold));
+  }
   /* A notch in the ridge opens the sky behind the crescent. The
    * court and the top of the quay stay on their level terrace. */
   if (z > 293 && z < 390 && x > 213 && x < 349) {
@@ -2046,12 +2071,29 @@ static void build_spire(void) {
   foe(K_LANCER, R, 22, 182, 478, 1.4f);
   foe(K_BRUTE, R, 23, 212, 456, 2.2f);
 }
+static float land_slope(float x, float z);
 static void build_wood(void) {
   const int R = RG_WOOD;
   shrine(R, 448, 322, -CW_PI / 2);
   for (int k = 0; k < 9; k++) { float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "rock_moss_a" : "outcrop_a", x, z, a, k % 2 ? 0.8f : 0.48f, 1.45f, 0.21f, 0.78f, k % 2 ? 0.56f : 2.15f); }
   chest(R, 510, 362, CW_PI, IT_CHARM, 11);
-  for (int k = 0; k < 5; k++) lantern(R, 460 + (float)k * 14, world_height(460 + (float)k * 14, 340) + 1.5f, 340 + (float)(k % 2) * 12, 0.3f, 0.9f, 1, 18);
+  /* Anchor each pool of warm light to the underside of a mature cap.
+   * The little fruiting bodies at its foot share the same instanced tile. */
+  static const float CLUMPS[][3] = {
+    {416,302,1.73f}, {429,323,1.36f}, {444,313,2.12f}, {456,335,1.7f},
+    {472,327,1.23f}, {479,353,2.4f}, {496,342,1.8f}, {516,361,1.92f}
+  };
+  for (int i = 0; i < (int)CW_ARRAY_LEN(CLUMPS); i++) {
+    float x = CLUMPS[i][0], z = CLUMPS[i][1], s = CLUMPS[i][2];
+    flora_fixed(R,SP_GLOWCAP,x,z,s);
+    for (int k = 0; k < 5; k++) {
+      float a = i*2.3f+k*2.4f, d = 1.1f+.37f*k;
+      float px = x+d*cw_cos(a), pz = z+d*cw_sin(a);
+      if (land_slope(px,pz) < .62f)
+        flora_fixed(R,SP_GLOWCAP,px,pz,.13f+.055f*k+.13f*hash01(i,k,881));
+    }
+    lantern(R,x,world_height(x,z)+s*2.48f,z,1,.49f,.17f,17*s);
+  }
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
   foe_r(K_RAIDER, R, 24, 482, 346, 2.0f, R_SHIELD);
   foe(K_RAIDER, R, 25, 500, 320, 3.0f);
@@ -2276,7 +2318,6 @@ static bool stones_density_map(void) {
 }
 static void build_flora(void);
 static void attach_flora(void);
-static float land_slope(float x, float z);
 static void build_sky(cw_node world);
 static bool place_cliffs_step(void);
 static bool build_cliffs_batch(void);
@@ -2763,7 +2804,7 @@ static const look LOOK[RG_COUNT] = {
   /* the spire's downs: wind, a high clear sky */
   { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
   /* the glowcap wood: deep green under the canopy, teal glow */
-  { { 0.1f, 0.26f, 0.31f }, 0.009f, { 0.7f, 0.75f, 1 }, 0.9f, { 0.6f, 0.7f, 0.85f }, { 0.25f, 0.22f, 0.3f }, 0.85f, { 1, 0.92f, 0.8f }, 2.35f, 1.16f },
+  { { .08f, .20f, .29f }, .0064f, { .59f, .79f, 1 }, .72f, { .54f, .72f, 1 }, { .29f, .22f, .31f }, .94f, { 1, .71f, .43f }, 2.9f, 1.04f },
 };
 static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
@@ -2897,7 +2938,7 @@ static const grove GROVE[RG_COUNT] = {
   [RG_HEIGHTS] = { 9, 0.67f, (1u << 1), SP_FIR, SP_PINE, 0.25f },
   [RG_UNDER] = { 1000, 0, 0, SP_OAK, SP_OAK, 0 },
   [RG_SPIRE] = { 7, 0.89f, 1u << 0, SP_WINDSWEPT, SP_BIRCH, 0.32f },
-  [RG_WOOD] = { 7, 0.73f, (1u << 5) | (1u << 0), SP_DEEPWOOD, SP_GLOWCAP, 0.5f },
+  [RG_WOOD] = { 7, 0.73f, (1u << 5) | (1u << 0), SP_DEEPWOOD, SP_GLOWCAP, 0.31f },
 };
 static bool clear_of_things(float x, float z) {
   for (int i = 0; i < nbox; i++) {
@@ -2917,10 +2958,11 @@ static bool clear_of_things(float x, float z) {
 }
 static void add_tree(int rg, int sp, float x, float z, float s, float yaw, float phase) {
   if (ntree >= MAXTREE) return;
-  if (sp == SP_DEEPWOOD) s *= 1.25f;
+  if (sp == SP_DEEPWOOD) s *= 1.02f+.67f*phase/CW_TAU;
   if (rg == RG_SPIRE) s *= 1.18f + .55f*phase/CW_TAU;
   tree *t = &TREE[ntree++];
   *t = (tree){ x, world_height(x, z) - 0.25f * s, z, yaw, s, phase, sp, rg };
+  if (sp == SP_GLOWCAP && s < .52f) return; /* small caps have no collision, like the undergrowth */
   col_box(rg, x, t->y + 1.5f * s, z, SP_TRUNK[sp] * s, 1.5f * s, SP_TRUNK[sp] * s, 0);
   crown(rg, x, t->y, z, SP_CROWN[sp][0] * s, SP_CROWN[sp][1] * s, SP_CROWN[sp][2] * s);
 }
@@ -2991,6 +3033,9 @@ static const rockset ROCKSETS[] = {
   { RG_SPIRE, "outcrop_a", 6, 2.6f, 4.2f, .6f, 1, 1.9f, .38f },
   { RG_SPIRE, "outcrop_b", 7, 3, 6, .8f, .9f, 1.65f, .42f },
   { RG_SPIRE, "rock_moss_a", 12, 1.4f, .8f, .12f, .8f, 1.6f, .14f },
+  { RG_WOOD, "outcrop_b", 10, 3, 6, .8f, 1, 1.8f, .44f },
+  { RG_WOOD, "outcrop_a", 10, 2.6f, 4.2f, .6f, .7f, 1.4f, .28f },
+  { RG_WOOD, "rock_moss_a", 18, 1.4f, .8f, .12f, .85f, 1.7f, .06f },
 };
 static void place_rocksets(void) {
   for (int k = 0; k < (int)CW_ARRAY_LEN(ROCKSETS); k++) {

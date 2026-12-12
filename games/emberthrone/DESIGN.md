@@ -125,7 +125,7 @@ round the edge. Painted by zone and slope, with soft edges where a path meets th
 the engine. The look is one stylized, hand-painted world that matches the characters: the trees, rocks, foliage, the buildings'
 materials and the village props come from the CC0 Quaternius kits (tools/make-stylized.mjs, CREDITS), and the ground is
 painted in the same style by our own code. Trees: nine species (oak, birch, aspen, willow, pine, fir, windswept, deepwood
-and the glowcap), a few per region (every species but the glowcap the kit's painted trees, graded to its region: green oaks and
+and the glowcap). The glowcap comes from tools/make-glowcap.mjs. The others use the kit's painted trees graded by region (green oaks and
 birches, the canyon's gold, the marsh's teal, frosted firs), each a trunk and a crown, drawn in 48 m tiles (one instanced mesh
 per species, region and tile): full crowns that sway in the wind within 70 m, an impostor crown of a few large clusters
 out to 190 m, nothing past that (the haze has them). The ground is eight painted layers (tools/make-ground.mjs: grass in broad

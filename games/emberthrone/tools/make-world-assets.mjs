@@ -322,24 +322,12 @@ function writeSpecies(name, sp) {
   glb.write(join(MOD, 'flora_' + name + '.glb'));
   console.log('flora', name);
 }
-function glowcap() { // the wood's giant mushroom: a pale stem, a glowing cap (the crown)
-  const glb = new Glb();
-  const stem = glb.pbr('stem', TEX, null, { tint: [0.78, 0.7, 0.74], rough: 0.7, metal: 0 });
-  const cap = glb.pbr('cap', TEX, null, { tint: [0.3, 0.07, 0.42], rough: 0.55, metal: 0, emissive: [0.025, 0.0, 0.04] });
-  const t = new Mesher(), c = new Mesher();
-  lathe(t, 'stem', [[-0.2, 0.5], [0.3, 0.38], [3.2, 0.3], [3.6, 0.34]], { n: 12, uv: 1 });
-  lathe(c, 'cap', [[3.4, 0.4], [3.5, 2.0], [3.75, 2.1], [4.2, 1.7], [4.7, 0.9], [4.95, 0.0]], { n: 18, uv: 1 });
-  glb.sceneNodes.push(glb.node({ name: 'Trunk', mesh: glb.mesh('glowcap_stem', t.prims({ stem })) }));
-  glb.sceneNodes.push(glb.node({ name: 'Crown', mesh: glb.mesh('glowcap_cap', c.prims({ cap })) }));
-  glb.write(join(MOD, 'flora_glowcap.glb'));
-  console.log('flora glowcap');
-}
 // (every species but the glowcap is the Stylized Nature kit's trees now: tools/make-stylized.mjs)
 const STYLIZED_SPECIES = ['oak', 'birch', 'aspen', 'willow', 'pine', 'fir', 'windswept', 'deepwood'];
 if (want('flora')) {
   leafTexture(LEAF_PNG);
   for (const [n, sp] of Object.entries(SPECIES)) if (!STYLIZED_SPECIES.includes(n)) writeSpecies(n, sp);
-  // (the glowcap is the kit's mushroom now: tools/make-stylized.mjs)
+  // (tools/make-glowcap.mjs generates the glowcap separately)
 }
 
 // ── the sky's clouds: a tileable sheet of painted cumulus (alpha the cloud), drawn on a dome round the camera: each
