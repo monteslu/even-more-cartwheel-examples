@@ -323,16 +323,21 @@ wave1 = vec4(75, 3, 0.02, 0.5)
 wave_count = 2
 color = color(0.27, 0.54, 0.55, 1)
 deep_color = color(0.01, 0.06, 0.09, 1)
-shallow_color = color(0.06, 0.24, 0.22, 1)
-normal_scale = 0.32
-detail = 0.8
-glint = 1.6
+shallow_color = color(0.035, 0.19, 0.18, 1)
+normal_scale = 0.21
+detail = 0.56
+glint = 0.92
 reflection = false
 refraction = true
-murk = 0.6
-clarity = 4
-shore_foam = 0.4
-crest_foam = 0.15
+refraction_mode = SCREEN
+murk = 0.76
+clarity = 1.85
+shore_foam = 0
+ripple_size = vec2(24, 24)
+ripple_cells = 144
+ripple_strength = 1.6
+foam_fade = 2.6
+crest_foam = 0.025
 
 ; Oat grass and flowers in a band
 ; along the paths' edges (world/foliage_edge.png), bushes, ferns, flowers and clumps of grass in drifts out in the sward

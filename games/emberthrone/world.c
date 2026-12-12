@@ -96,7 +96,7 @@ static const zone ZONES[] = {
   { 1, 207, 104, 12, 11, 26, 3, 0.2f, RG_CANYON, 3 },      /* the terrace with the chest */
   { 1, 121, 112, 6, 8, 25, 3, 0.0f, RG_CANYON, 3 },        /* the west ledge (a heart) */
   { 0, 268, 212, 46, 88, 7.4f, 18, 1.5f, RG_MARSH, 5 },    /* the marsh basin */
-  { 0, 249, 142, 6, 6, 9.2f, 4, 0.0f, RG_MARSH, 2 },       /* the marsh shrine's knoll */
+  { 0, 249, 142, 6, 6, 9.2f, 4, 0.0f, RG_MARSH, 0 },       /* the marsh shrine's knoll */
   { 0, 300, 188, 6, 6, 9.6f, 4, 0.3f, RG_MARSH, 0 },       /* the charm's island */
   { 1, 276, 276, 19, 17, 11, 3, 0.0f, RG_MARSH, 6 },       /* the temple court */
   { 0, 60, 168, 46, 82, 19, 16, 1.0f, RG_KEEP, 7 },        /* the keep hill */
@@ -131,7 +131,7 @@ static const ramp RAMPS[] = {
   { 160, 252, 12.2f, 122, 241, 12.2f, 1.8f, 2, 2 },
   { 160, 252, 12.2f, 205, 228, 12.4f, 1.8f, 2, 2 },
   { 160, 176, 20, 160, 103, 19.65f, 2.0f, 2, 2 },
-  { 248, 144, 9.2f, 270, 238, 7.6f, 1.8f, 2, 2 },
+  { 248, 144, 9.2f, 270, 238, 7.6f, 1.35f, 4, 2 },
   /* the switchbacks up the cliffs from the marsh to the heights */
   { 304, 168, 8.4f, 336, 150, 18, 2.6f, 3, 2 },
   { 336, 150, 18, 316, 126, 28, 2.6f, 3, 2 },
@@ -228,6 +228,13 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     }
     pt = HIGH[nr];
   }
+  /* A notch in the ridge opens the sky behind the crescent. The
+   * court and the top of the quay stay on their level terrace. */
+  if (z > 293 && z < 390 && x > 213 && x < 349) {
+    float u = fabsf(x-276+(z-293)*.1f+6*(fbm(x/13,z/11,587,3)-.5f));
+    float cut = smooth01(293,303,z)*(1-smooth01(347,390,z))*(1-smooth01(12,48,u));
+    h -= cut*fmaxf(0,h-12-6*fbm(x/18,z/15,588,3));
+  }
   /* Splay the rock at the mouths of the cutting. The inner ramp
    * still defines the road bed and its painted width. */
   if ((z > 290 && z < 337 && x > 132 && x < 198) ||
@@ -246,6 +253,10 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     float rh;
     float w = ramp_w(&RAMPS[i], x, z, &rh, NULL);
     if (w <= 0) continue;
+    if (RAMPS[i].ax == 248 && RAMPS[i].az == 144) {
+      float edge = fbm(x/6,z/7,586,3)-.5f;
+      w = cw_clampf(w+1.3f*edge*w*(1-w),0,1);
+    }
     h = h + (rh - h) * w;
     /* Let the worn strip wander inside the level road bed. */
     if (rg == RG_MEADOW && RAMPS[i].ax == 160 && RAMPS[i].bx == 160 && z >= 211 && z <= 300 && RAMPS[i].az >= 252) {
@@ -1242,9 +1253,181 @@ static void build_canyon(void) {
   foe_r(K_RAIDER, R, 7, 124, 114, 0.4f, R_SLINGER);
   foe(K_THORN, R, 8, 160, 68, 0);
 }
+/* Water lilies. The pads ride just above mean water, so the little
+ * waves wash over their edges. Cluster them along the reed beds, with
+ * folded flowers growing out of the centre of the larger rosettes. */
+static void lily_vertex(mbuf *b, float x, float y, float z, float nx, float ny, float nz, float r, float g, float blue) {
+  int v = b->nv++;
+  float *p = b->p+3*v, *n = b->n+3*v, *c = b->c+3*v;
+  float scale = 1/sqrtf(nx*nx + ny*ny + nz*nz);
+  p[0] = x, p[1] = y, p[2] = z;
+  n[0] = nx*scale, n[1] = ny*scale, n[2] = nz*scale;
+  c[0] = r, c[1] = g, c[2] = blue;
+  b->uv[2*v] = x*.051f, b->uv[2*v+1] = z*.049f+y*.034f;
+}
+
+static void water_lilies(void) {
+  mbuf *b = &MB[RG_MARSH][MT_MARBLE];
+  for (int i = 0; i < 126; i++) {
+    float z = 152 + 100*hash01(i,1,426);
+    float x = 250 + .24f*(z-150) + (i%2 ? 1 : -1)*(2.6f + 18*hash01(i,2,426));
+    float y = MARSH_WATER+.026f + .022f*hash01(i,3,426);
+    float scale = .18f+.19f*hash01(i,4,426);
+    float phase = CW_TAU*hash01(i,5,426);
+    for (int k = 0; k < 7; k++) {
+      float angle = phase+k*2.4f, d = scale*sqrtf(k)*1.58f;
+      float px = x + d*cw_cos(angle), pz = z + d*cw_sin(angle);
+      float floor = world_height(px,pz);
+      if (floor > MARSH_WATER-.14f || floor < MARSH_WATER-1.7f) continue;
+      float r = scale*(1-.062f*k), v = .34f+.39f*hash01(i,k,427);
+      int first = b->nv;
+      mb_reserve(b, 14, 36);
+      lily_vertex(b,px,y-.036f,pz,0,1,0,.047f,.13f,.081f);
+      for (int j = 0; j <= 12; j++) {
+        float a = angle+j*.487f, c = cw_cos(a), s = cw_sin(a);
+        float h = .025f*cw_sin(3*a+phase), rim = v*(j%2 ? .84f : 1);
+        lily_vertex(b,px+r*c,y+h,pz+r*s,-.23f*c,1,-.23f*s,.43f*rim,.84f*rim,.35f*rim);
+        if (j) {
+          b->ix[b->ni++] = first;
+          b->ix[b->ni++] = b->nv-1;
+          b->ix[b->ni++] = b->nv-2;
+        }
+      }
+      if (k || i%3 == 0) continue;
+      mb_reserve(b, 15*8, 15*18);
+      for (int j = 0; j < 15; j++) {
+        float a = angle + j*2.39996f, c = cw_cos(a), s = cw_sin(a);
+        float open = j/14.f;
+        float len = r*(.16f+.54f*open), rise = r*(.68f-.39f*open);
+        float pink = .21f+.32f*hash01(j,i,429);
+        for (int row = 0; row < 4; row++) {
+          float t = row/3.f, u = r*(row==0 ? .024f : row==3 ? .012f : .126f);
+          float h = y-.022f + rise*t*t + r*.09f*t;
+          for (int sd = -1; sd <= 1; sd += 2)
+            lily_vertex(b,x+len*t*c-u*sd*s,h,z+len*t*s+u*sd*c,
+                        -c*t-sd*s*.37f,.88f,-s*t+sd*c*.37f,
+                        1.15f+t, .12f+pink*t*t*2, .26f+t*(1.13f-.29f*open));
+          if (row) {
+            int v = b->nv-4;
+            uint32_t ix[] = {v,v+1,v+2, v+2,v+1,v+3};
+            memcpy(b->ix+b->ni,ix,sizeof ix), b->ni+=6;
+          }
+        }
+      }
+    }
+  }
+}
+
+/* The Tidecaller's crescent rests on the rear parapet. The pale inner
+ * rim, darker outer ring and their bronze ribs are cut from the same
+ * arc, narrowing towards both horns. Angles run from the nadir. */
+static void moon_arc(float x, float y, float z, float radius, float half_arc, int count, bool outer) {
+  mbuf *b = &MB[RG_MARSH][MT_MARBLE];
+  for (int i = 0; i < count; i++) {
+    float a = ((2*i+1.f)/count-1)*half_arc;
+    if (outer && i > count-8) continue;
+    bool rib = i%5 == 2;
+    float depth = outer ? .45f : .86f;
+    int first = b->nv;
+    mb_box(b, 0, 0, 0, 1, 1, 1, 0, 1);
+    for (int j = first; j < b->nv; j++) {
+      float *p = b->p+3*j, *n = b->n+3*j, *col = b->c+3*j;
+      float t = a + p[0]*.994f*half_arc/count;
+      float c = cw_cos(t), s = cw_sin(t);
+      float width = outer ? .44f : .08f + 1.58f*cw_cos(t*CW_PI/(2*half_arc));
+      float dr = p[1]*(width+(rib ? .11f : 0));
+      float r = radius-dr, nx = n[0], ny = n[1];
+      float dz = p[2]*(depth+(rib ? .17f : 0))*(outer ? 1 : .44f+.34f*width);
+      p[0] = x+s*r, p[1] = y-c*r, p[2] = z+dz;
+      n[0] = c*nx-s*ny, n[1] = s*nx+c*ny;
+      b->uv[2*j] = (fabsf(nx) > .5f ? dz : t*radius)/5;
+      b->uv[2*j+1] = (fabsf(ny) > .5f ? dz : dr)/5 + i*.13f;
+      float v = (.66f+.31f*hash01(i,count,746))*(dr>0 ? 1 : .61f);
+      col[0] = v*(rib ? 1.55f : outer ? .18f : .88f);
+      col[1] = v*(rib ? .71f : outer ? .31f : 1);
+      col[2] = v*(rib ? .24f : outer ? .36f : 1.07f);
+    }
+  }
+}
+
+static void tide_temple(void) {
+  const int R = RG_MARSH;
+  mbuf *b = &MB[R][MT_MARBLE], *base = &MB[R][MT_FLAG];
+  moon_arc(276, 23.4f, 291.1f, 10.3f, 2.53f, 55, false);
+  moon_arc(276, 23.4f, 292.6f, 12.65f, 2.97f, 67, true);
+  /* Fan the plinth out below the arc. Its end piers rise against
+   * the shoulders of the outer ring. */
+  for (int i = -6; i <= 6; i++) {
+    float x = 276 + i*2.1f;
+    float h = 2.2f + .24f*i*i;
+    mb_box(base, x, 10+h/2, 291.6f, 1.04f, h/2, 1.22f, 0, 6);
+    mb_box(b, x, 10+h, 291.6f, 1.08f, .21f, 1.34f, 0, 4);
+    mb_box(b, x, 10+h/2, 290.5f, .24f, h/2, .4f, 0, 3);
+  }
+  /* Flooded quay. Stop short of the sloping entrance and leave
+   * the central view of the crescent open between the two arcades. */
+  for (int side = -1; side <= 1; side += 2) {
+    float x = side < 0 ? 263 : 287.5f, width = side < 0 ? 6 : 7.5f;
+    mb_box(base, x, 7.5f, 258.3f, width, 3.46f, 1.14f, 0, 5.4f);
+    mb_box(b, x, 10.74f, 258.2f, width+.12f, .24f, 1.3f, 0, 5);
+    for (int i = 0; i < 4; i++) {
+      float px = x-width+.55f + (2*width-1.1f)*i/3;
+      mb_box(b, px, 7.36f, 257.2f, .36f, 3.6f, .56f, 0, 4);
+      mb_box(base, px, 10.51f, 257.2f, .57f, .23f, .72f, 0, 4);
+    }
+    for (int row = 0; row < 2; row++) {
+      float z = row ? 289 : 263;
+      arch_rings(b, 276 + side*10.5f, z, 16.18f, 3.04f, 1, .42f);
+      for (int k = 1; k <= 2; k++) {
+        float px = 276 + side*k*7;
+        mb_box(base, px, 16.12f, z, .88f, .16f, .88f, 0, 3.8f);
+        mb_box(b, px, 16.36f, z, .78f, .11f, .78f, 0, 3);
+      }
+    }
+  }
+  /* Broad slabs follow the road grade up from the pool. */
+  for (int step = 0; step < 11; step++) {
+    float z = 248.5f+step, x = 272+(z-246)*2/13;
+    for (int k = -2; k <= 2; k++) {
+      int first = b->nv;
+      mb_box(b, x+1.21f*k, 0, z, .597f, .22f, .494f, .15265f, 3);
+      for (int j = first; j < b->nv; j++) {
+        float *p = b->p+3*j;
+        p[1] += world_height(p[0],p[2])-.19f;
+        float shade = (abs(k)==2 ? .65f : .36f)+.14f*hash01(k,step,753);
+        b->c[3*j] = shade*.78f, b->c[3*j+1] = shade, b->c[3*j+2] = shade;
+      }
+    }
+  }
+}
+
+/* The way shrine faces west. A small version of the moon above
+ * its lintel points travellers to the temple on the far shore. */
+static void tide_shrine(void) {
+  const float x = 249, z = 143;
+  shrine(RG_MARSH, x, z, -CW_PI/2);
+  float y = ground_min(x,z,1.6f,1.6f,0)-.05f;
+  mbuf *b = &MB[RG_MARSH][MT_MARBLE];
+  int first = b->nv;
+  moon_arc(0, 0, 0, 10.3f, 2.53f, 25, false);
+  for (int i = first; i < b->nv; i++) {
+    float *p = b->p+i*3, *n = b->n+i*3, u = p[0], nx = n[0];
+    p[0] = x-.119f*p[2], p[1] = y+4.12f+.119f*p[1], p[2] = z+.119f*u;
+    n[0] = -n[2], n[2] = nx;
+  }
+  mb_box(b,x,y+2.83f,z,.32f,.06f,1.24f,0,2);
+  for (int k = -1; k <= 1; k += 2) {
+    float pz = z+k*.87f;
+    mb_box(b,x,y+2.65f,pz,.33f,.12f,.32f,0,2);
+    mb_box(b,x,y+.61f,pz,.34f,.24f,.29f,0,2);
+    mb_box(b,x,y+.87f,pz,.38f,.058f,.33f,0,2);
+    for (int side = -1; side <= 1; side += 2)
+      mb_box(b,x+.208f*side,y+1.67f,pz,.059f,.87f,.095f,0,1.35f);
+  }
+}
 static void build_marsh(void) {
   const int R = RG_MARSH;
-  shrine(R, 249, 143, -CW_PI / 2);
+  tide_shrine();
   /* stilt trees and reeds */
   static const float MANG[][2] = { { 262, 165 }, { 290, 172 }, { 252, 196 }, { 296, 214 }, { 258, 228 }, { 288, 240 }, { 246, 262 }, { 300, 258 } };
   for (int i = 0; i < 8; i++) flora_fixed(R, SP_WILLOW, MANG[i][0], MANG[i][1], 1.0f + 0.1f * (float)(i % 3));
@@ -1255,7 +1438,8 @@ static void build_marsh(void) {
     float x = 240 + hash01(i, 1, 33) * 60, z = 150 + hash01(i, 2, 33) * 110;
     prop(R, "reeds", x, z, (float)i, 1.0f, 0, 0.05f, false);
   }
-  /* the temple: a marble court, columns, steps */
+  water_lilies();
+  tide_temple();
   for (int k = 0; k < 10; k++) {
     float x = 262 + (float)(k % 5) * 7, z = k < 5 ? 263 : 289;
     prop_solid(R, "pillar", x, z, 0, 1.15f, 0.6f, 0.05f, 0.5f, 5.2f);
@@ -1580,7 +1764,7 @@ static void cmd_water(int argc, const char **argv, cw_reply *r) {
   (void)argc, (void)argv;
   cw_water_stats w;
   cw_water_get_stats(W_tree, &w);
-  cw_reply_printf(r, "{\"surfaces\":%d,\"hidden\":%d,\"flat_normal\":%d,\"triangles\":%d}", w.surfaces, w.hidden, w.flat_normal, w.triangles);
+  cw_reply_printf(r, "{\"surfaces\":%d,\"hidden\":%d,\"flat_normal\":%d,\"triangles\":%d,\"screen\":%d}", w.surfaces, w.hidden, w.flat_normal, w.triangles, w.refraction_screen);
 }
 static void cmd_stones(int argc, const char **argv, cw_reply *r) {
   (void)argc, (void)argv;
@@ -2524,7 +2708,7 @@ static const look LOOK[RG_COUNT] = {
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
   /* the marsh: teal and violet, a thicker cool mist */
-  { { 0.19f, 0.4f, 0.48f }, 0.008f, { 0.7f, 0.95f, 1 }, 0.45f, { 0.55f, 0.6f, 1 }, { 0.2f, 0.4f, 0.32f }, 0.85f, { 0.85f, 0.95f, 1 }, 3.0f, 1.18f },
+  { { 0.18f, 0.34f, 0.41f }, 0.0056f, { 0.7f, 0.87f, 1 }, 0.82f, { 0.55f, 0.69f, 1 }, { 0.29f, 0.4f, 0.32f }, 1.32f, { 1, 0.84f, 0.71f }, 3.3f, 1.12f },
   /* the keep: a crimson sunset, ember haze */
   { { 0.72f, 0.42f, 0.37f }, 0.0045f, { .62f, .68f, .95f }, .63f, { .52f, .59f, .93f }, { .48f, .23f, .16f }, .94f, { 1, .68f, .4f }, 3.45f, 1.06f }, /* (more fill in the shade of its walls, not more exposure: the sunlit paving keeps its highlights) */
   /* the heights: cold bright air, blue shadows on the snow */
@@ -3547,7 +3731,6 @@ static void build_landmarks(cw_node world) {
 #define EDGE_MAP_PATH "world/foliage_edge.png"
 #define FIELD_MAP_PATH "world/foliage_field.png"
 #define REEDS_MAP_PATH "world/foliage_reeds.png"
-#define MARSH_WATER 8.3f /* the marsh water's surface (assets/scenes/main.cwscene) */
 static const bool FOLIAGE_IN[RG_COUNT] = { [RG_MEADOW] = true, [RG_CANYON] = true, [RG_MARSH] = true, [RG_SPIRE] = true, [RG_WOOD] = true };
 /* the foliage's density maps' rows (cw_parallel_for: each texel reads the land, the builders' boxes, objects, props and
  * route, all built by now and left alone, and writes its own texels: the same bits on any thread) */

@@ -26,6 +26,7 @@
 #define MAXA (MAXP + MAXE)
 
 /* ── the world ─────────────────────────────────────────────────────── */
+#define MARSH_WATER 8.3f /* Water surface in assets/scenes/main.cwscene */
 #define WORLD_N 640  /* terrain quads a side, 1 m each */
 enum { RG_MEADOW, RG_CANYON, RG_MARSH, RG_KEEP, RG_HEIGHTS, RG_UNDER, RG_SPIRE, RG_WOOD, RG_COUNT };
 extern const char *const REGION_NAME[RG_COUNT];

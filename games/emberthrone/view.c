@@ -16,6 +16,7 @@
 
 #include "cartwheel/anim.h"
 #include "cartwheel/cloth.h"
+#include "cartwheel/water.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/foliage.h"
 #include "cartwheel/ik.h"
@@ -82,7 +83,7 @@ static float clip_len(int kind, const char *c) {
   for (int k = 0; k < CLIPS[kind].n; k++) if (!strcmp(CLIPS[kind].name[k], c)) return CLIPS[kind].len[k];
   return 1;
 }
-static cw_node V_world, V_figures[RG_COUNT], V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
+static cw_node V_water, V_world, V_figures[RG_COUNT], V_ring[8], V_shock[4], V_stone[MAXSTONE], V_stone_trail[MAXSTONE];
 static t3_material *RING_MAT[8], *SHOCK_MAT[4];
 static t3_mesh *SHIELD_MESH, *STONE_MESH;
 static cw_res RES_KIND[K_KINDS], RES_WEAP[8], RES_FLASK;
@@ -741,6 +742,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
   if (init_stage == 0) {
     if (!figures) {
       V_world = cw_node_get(root, "World");
+      V_water = cw_node_get(root, "World/Water");
       figures_init(root);
       figures = true;
     }
@@ -1490,6 +1492,27 @@ static void lod_shown(const rig *r) {
   cw_gltf_instance_auto_lod(r->inst, c, (float)LOD_HEIGHT, 1.5f);
   view_lod_picks++;
 }
+/* Keep a small, high-detail patch around the crossing. Only actors
+ * intersecting the water line disturb it, once per fixed tick. */
+static void marsh_wakes(void) {
+  if (!V_water.id || S.region != RG_MARSH || S.state != GS_PLAY) return;
+  t3_vec3 eye = S.a[0].mv.position;
+  cw_water_ripple_follow(V_water, eye.x, eye.z);
+  for (int i = 0; i < MAXA; i++) {
+    const actor *a = &S.a[i];
+    if (!a->used || !a->active || a->state == ST_DEAD) continue;
+    t3_vec3 p = a->mv.position, v = a->mv.velocity;
+    if (p.y > MARSH_WATER || p.y < MARSH_WATER-1.85f || dist2(p.x,p.z,eye.x,eye.z) > 121) continue;
+    float speed = sqrtf(v.x*v.x+v.z*v.z);
+    if (speed < .2f) continue;
+    float strength = cw_clampf(speed*.2f,0,1);
+    float radius = .28f + cw_clampf(MARSH_WATER-p.y,0,1)*.15f;
+    float foot = cw_sin((S.tick+i*7)*.17f);
+    float dx = v.z/speed*.14f*foot, dz = -v.x/speed*.14f*foot;
+    cw_water_wake(V_water,p.x+dx,p.z+dz,v.x,v.z,radius,.009f*strength,.085f*strength*foot*foot);
+  }
+}
+
 void view_fixed(void) {
   static bool mrec_cmd;
   if (!mrec_cmd) {
@@ -1503,6 +1526,7 @@ void view_fixed(void) {
   if (!trl_cmd) cw_debug_command("trail", "trail rec <ticks> | get | lag <ticks> | offset <m>: the blade trail recorder (tests/emberthrone-trail.mjs); lag and offset, its controls: the ribbon behind or off the tip", cmd_trail), trl_cmd = true;
   mrec_tick++;
   movers_tick();
+  marsh_wakes();
   VST.rigs = VST.drawn = 0;
   memset(trail_on, 0, sizeof trail_on);
   for (int i = 0; i < MAXA; i++) {
