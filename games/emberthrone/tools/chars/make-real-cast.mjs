@@ -92,11 +92,55 @@ function compactFace(g) {
   g.targets = g.targets.map(t => ({ pos: select(t.pos, 3), nrm: select(t.nrm, 3) }));
 }
 
+// A fan of overlapping locks. Carry the jaw's speech motion down each
+// lock, with the two beard springs taking over from the cheek at the tip.
+function kingBeard(d, hair, face) {
+  const pos = [], nrm = [], uv = [], idx = [], joints = [], weights = [], roots = [];
+  const bones = ['Head', 'Beard0', 'Beard1'].map(n => d.bones.indexOf(n));
+  if (bones.includes(-1)) throw Error('Missing beard chain');
+  for (let k = -7; k <= 7; k++) {
+    const side = k/7, edge = Math.abs(side);
+    const x = .048*side, y = 1.547 + .028*edge**3;
+    let z = 0, root;
+    for (let j = 0; j < face.pos.length; j += 3) {
+      if (Math.abs(face.pos[j]-x) < .006 && Math.abs(face.pos[j+1]-y) < .006 && face.pos[j+2] > z)
+        z = face.pos[j+2], root = j;
+    }
+    if (!z) throw Error('Missing jaw anchor ' + k);
+    for (let row = 0; row <= 6; row++) {
+      const t = row/6, r = .009*(1-t*t)+.0006, bend = Math.min(1, t*2);
+      for (let i = 0; i <= 6; i++) {
+        const a = Math.PI*i/3, c = Math.cos(a), s = Math.sin(a), v = roots.length;
+        roots.push(root);
+        pos.push(x*(1-.52*t*t)+r*c, y-t*(.085-.018*edge+.004*Math.cos(4*k)),
+          lerp(z-.009, .159-.024*edge, Math.sin(t*Math.PI*.68)) + r*s);
+        nrm.push(c, 0, s);
+        uv.push(.79+.009*(7+k)+.005*i, .54+.19*t);
+        joints.push(...bones, 0);
+        weights.push(1-bend, bend*(1-t), bend*t, 0);
+        if (i && row) idx.push(v-8, v-7, v, v-8, v, v-1);
+      }
+    }
+  }
+  const append = (a, b) => {
+    const out = new a.constructor(a.length+b.length);
+    out.set(a); out.set(b, a.length);
+    return out;
+  };
+  hair.idx = append(hair.idx, idx.map(i => i+hair.pos.length/3));
+  for (const [key, values] of Object.entries({ pos, nrm, uv, joints, weights })) hair[key] = append(hair[key], values);
+  hair.targets.forEach((target, i) => {
+    const delta = face.targets[i].pos;
+    target.pos = append(target.pos, roots.flatMap(j => [delta[j], delta[j+1], delta[j+2]]));
+    target.nrm = append(target.nrm, new Float32Array(pos.length));
+  });
+}
+
 function emit(name) {
   const d = load(name);
   d.name = name;
-  if (name === 'guide') {
-    // The grey beard shell crosses the animated cheeks and chin. Keep
+  if (name === 'guide' || name === 'emberking') {
+    // The beard shell crosses the animated cheeks and chin. Keep
     // brows and lashes, which share the face atlas with the shell.
     const hair = d.groups.find(g => g.node === 'Face' && g.cls === 'hair');
     const keep = [];
@@ -113,7 +157,7 @@ function emit(name) {
       const tri = face.idx.subarray(i, i + 3);
       (tri.every(dental) ? teeth : skin).push(...tri);
     }
-    if (!teeth.length) throw Error('Missing guide teeth');
+    if (!teeth.length) throw Error('Missing teeth for ' + name);
     face.idx = Uint32Array.from(skin);
     const dentalMesh = { ...face, key: 'teeth', idx: Uint32Array.from(teeth) };
     d.groups.push(dentalMesh);
@@ -123,6 +167,7 @@ function emit(name) {
     compactFace(face);
     compactFace(dentalMesh);
     compactFace(hair);
+    if (name === 'emberking') kingBeard(d, hair, face);
   }
   // The Wayfarer wears closed boots, trousers, sleeves and gloves. The
   // residual skin inside those layers breaks through when the pose bends.
