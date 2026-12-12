@@ -71,7 +71,8 @@ function assess(run) {
   const first = drift(run, 40, 70), launch = drift(run, 250, 280)
   const stride = drift(run, 280, 340), brake = drift(run, 340, 370)
   console.log(gpu, { first, launch, stride, brake })
-  return first.mean < .07 && launch.mean < .07 && launch.peak < .18 &&
+  return first.mean < .055 && launch.mean < .055 && first.peak < .105 && launch.peak < .105 &&
+    Math.abs(first.mean - launch.mean) < .005 && Math.abs(first.peak - launch.peak) < .005 &&
     stride.mean < .01 && brake.mean < .015 && brake.peak < .065
 }
 

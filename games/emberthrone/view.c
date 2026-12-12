@@ -59,6 +59,7 @@ typedef struct rig {
   int shadow;        /* casting the sun's shadow now (-1 unknown) */
   bool fresh;        /* made this tick: placed at once where its actor stands */
   int act;           /* the action playing over the locomotion (ACT index), -1 none */
+  cw_blend_id gait;  /* restart the player's legs independently of actions */
   float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, carry, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
   t3_vec3 cape_at;   /* where the cape's top edge hangs (model frame, the figure at rest) */
   t3_vec3 last_pos;  /* the last tick's place (a jump re-hangs the cape) */
@@ -1086,6 +1087,11 @@ static void tree_make(rig *r, int kind) {
   cw_animtree_blend1d_add(t, lu, cw_animtree_clip(t, "run_w"), r->gv[1]);
   cw_animtree_set_sync(t, lu, true);
   cw_blend_id loco = cw_animtree_time_scale(t, cw_animtree_blend2(t, lu, lw, "armed"), "rate");
+  if (kind <= K_WARDEN) {
+    r->gait = cw_animtree_state_machine(t);
+    cw_animtree_sm_add_state(t, r->gait, "stride", loco);
+    loco = r->gait;
+  }
   /* the guard: the sword stand's arms over the walks (the walks are the library's unarmed ones, arms swinging), so a figure
    * that fights keeps its weapon up as it moves and comes back to its guard out of a roll, a hit or a cut, not to a
    * stroll */
@@ -1836,6 +1842,12 @@ void view_fixed(void) {
       static int slow_blend = -1;
       if (slow_blend < 0) slow_blend = getenv("ADV_PROBE_SLOWBLEND") != NULL;
       bool quick = i < MAXP && !slow_blend && !facing && a->state == ST_MOVE;
+      /* Synced walks advance even at zero weight. Leave a settled stand
+       * on the same foot regardless of how long the player waited. */
+      static int no_phase = -1;
+      if (no_phase < 0) no_phase = getenv("ADV_PROBE_NOPHASE") != NULL;
+      bool launch = quick && !no_phase && r->bs < .025f && sp > .5f && r->last_state == ST_MOVE;
+      if (launch) cw_animtree_sm_start(t, r->gait, "stride");
       float k = quick ? .30f : .2f;
       float up = quick ? .14f + .54f * cw_clampf((r->bs - .7f) / .85f, 0, 1) : .08f;
       float dn = quick ? .58f : .2f;
@@ -1847,7 +1859,11 @@ void view_fixed(void) {
       cw_animtree_set_param(t, "my", r->by);
       cw_animtree_set_param(t, "speed", r->bs);
       /* past the run's own speed the cycle runs faster (no sliding feet) */
-      cw_animtree_set_param(t, "rate", r->bs > r->gv[1] ? cw_clampf(r->bs / r->gv[1], 1, 1.6f) : 1);
+      float rate = r->bs > r->gv[1] ? cw_clampf(r->bs / r->gv[1], 1, 1.6f) : 1;
+      /* Sample the push-off 14 ticks into the walk on this tick only.
+       * The action layers and game clock still advance one tick. */
+      if (launch) rate += 14.0f;
+      cw_animtree_set_param(t, "rate", rate);
       float armed = a->idx < MAXP || a->aggro ? 1.0f : 0.0f;
       r->armed = r->armed < 0 ? armed : r->armed + (armed - r->armed) * 0.08f;
       cw_animtree_set_param(t, "armed", r->armed);
