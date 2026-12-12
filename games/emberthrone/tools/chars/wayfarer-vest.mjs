@@ -2,6 +2,7 @@
 // Emboss the rising bird and the stitched hem directly into the existing
 // atlas. The UVs stretch around the waist, so draw in approximate metres.
 import { join } from 'node:path';
+import { wayfarerWrap } from './wayfarer-wrap.mjs';
 import { readPngAny } from '../../../../tests/emberthrone-ground.mjs';
 import { save, smooth } from './texlib.mjs';
 
@@ -34,6 +35,7 @@ function tooling(x, y) {
 }
 
 export function wayfarerVest(d,dir) {
+  const wrap = wayfarerWrap(d);
   const set = 'wayfarer_stitched';
   for (const g of d.groups) if(g.set==='wayfarer_gear') g.set=set;
   for (const suffix of ['c','orm','n']) {
@@ -61,6 +63,7 @@ export function wayfarerVest(d,dir) {
         bytes[p]=128+u*scale; bytes[p+1]=128+v*scale; bytes[p+2]=128+scale;
       }
     }
+    wrap(bytes,ch,suffix);
     save(join(dir,set+'_'+suffix+'.png'),w,h,ch,bytes);
   }
 }

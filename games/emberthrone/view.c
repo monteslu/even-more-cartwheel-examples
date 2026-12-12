@@ -209,6 +209,7 @@ static void rim(t3_object *o, int kind) {
       if (kind <= K_WARDEN && mat->name) {
         bool leather = !strncmp(mat->name, "leather_", 8);
         bool cloth = !strcmp(mat->name, "outfit_outfit");
+        if (kind == K_WAYFARER && cloth) mat->color = (t3_color){ .62f, .61f, .72f };
         if (leather || cloth) {
           mat->ao_map_intensity = .52f;
           mat->normal_scale = (t3_vec2){ .67f, .67f };
