@@ -2617,7 +2617,81 @@ static void royal_arcade(int side) {
   }
 }
 
+/* The meadow faces the portcullis from the east. The stonework and
+ * fixed fan sit outside the slot that takes the rising iron grille. */
+static void meadow_gate(void) {
+  const int R = RG_KEEP;
+  mbuf *b = &MB[R][MT_FLAG], *cap = &MB[R][MT_SLATE];
+  float sill = ground_max(104, 236, 1, 3, 0), spring = sill+4.94f;
+  for (int side = -1; side <= 1; side += 2) {
+    float z = 236 + side*4.6f;
+    float foot = ground_min(104,z,1.6f,1.6f,0)-1.5f, top = foot+10;
+    keep_tower(104,z,1.49f,sill+10.9f,sill+15.2f);
+    mb_box(cap,104,top,z,1.77f,.17f,1.77f,0,3);
+    for (int face = -1; face <= 1; face += 2) {
+      for (int k = -1; k <= 1; k += 2) {
+        float pz = z+.98f*k;
+        float x = 104+face*1.65f;
+        mb_box(cap,x,(foot+spring)/2,pz,.24f,(spring-foot)/2,.29f,0,4);
+        mb_box(b,x,spring-.13f,pz,.34f,.16f,.42f,0,3);
+        mb_box(b,x,spring-.42f,pz,.29f,.10f,.34f,0,3);
+        mb_box(b,x,(foot+sill+1)/2,pz,.33f,(sill+1-foot)/2,.41f,0,3);
+      }
+      mb_box(cap,104+face*1.61f,spring,z,.38f,.11f,1.59f,0,3);
+    }
+  }
+
+  /* A dark reveal between the bright fan and the lifting bars. */
+  mb_box(cap,104,sill+4.76f,236,1.48f,.32f,3.07f,0,3);
+  /* Two worn cart tracks, interrupted where the dirt has covered them.
+   * Fit the blocks to the actual grade, leaving the central path bare. */
+  for (int row = 0; row < 15; row++) {
+    float x = 104.6f + row*.94f, centre = 236 + (x-104)*.315f;
+    for (int side = -1; side <= 1; side += 2) {
+      for (int band = 0; band < 2; band++) {
+        float wear = hash01(row,side*(band+1),902);
+        if (row > 9 && wear < (row-9)*.16f) continue;
+        float z = centre+side*(band ? 2.52f : 1.42f);
+        int start = b->nv;
+        mb_box(b,x,0,z,.478f,.13f,band ? .26f : .49f,-.305f,3.1f);
+        for (int v = start; v < b->nv; v++) {
+          float *p = b->p+3*v, *n = b->n+3*v, *col = b->c+3*v;
+          p[1] += world_height(p[0],p[2])-.083f+.018f*wear;
+          if (n[1] > .9f) n[0] = .16f, n[1] = .985f, n[2] = .063f;
+          float value = (band ? .42f : .24f)+.16f*wear;
+          col[0] = value, col[1] = value*.86f, col[2] = value*.73f;
+        }
+      }
+    }
+  }
+
+  /* Build in the same plane as the royal arcade, then turn the entire
+   * arch a quarter turn. The narrow inner spokes echo the courtyard dial. */
+  int first = b->nv;
+  arch_rings(b,0,0,0,3.1f,2,1.27f);
+  int fan = b->nv;
+  for (int i = -8; i <= 8; i++) {
+    float theta = i*CW_PI/18, c = cw_cos(theta), s = cw_sin(theta);
+    int start = b->nv;
+    mb_box(b,0,0,0,.094f,1.49f,.095f,0,2);
+    for (int v = start; v < b->nv; v++) {
+      float *p = b->p+3*v, *n = b->n+3*v;
+      float dx = p[0], r = 1.68f + p[1], nx = n[0], ny = n[1];
+      p[0] = dx*c+r*s, p[1] = r*c-dx*s, p[2] += 1.58f;
+      n[0] = nx*c+ny*s, n[1] = ny*c-nx*s;
+    }
+  }
+  for (int v = first; v < b->nv; v++) {
+    float *p = b->p+3*v, *n = b->n+3*v, *col = b->c+3*v;
+    float dx = p[0], nx = n[0];
+    p[0] = 104+p[2], p[1] += spring, p[2] = 236-dx;
+    n[0] = n[2], n[2] = -nx;
+    if (v >= fan) col[0] = 1.65f, col[1] = .82f, col[2] = .22f;
+  }
+}
+
 static void build_keep(void) {
+  meadow_gate();
   const int R = RG_KEEP;
   shrine(R, 58, 212, CW_PI / 2);
   static const float grove[][3] = {
@@ -3559,7 +3633,8 @@ static void build_route(void) {
   route(184, 394, RA_GO, -1, -1);
   route(168, 326, RA_GO, -1, -1);
   route(160, 300, RA_GO, -1, -1);
-  route(150, 262, RA_GO, -1, -1);
+  /* Round the south-west corner of the mill before turning towards the gate. */
+  route(133, 261, RA_GO, -1, -1);
   /* the gate, the keep */
   route(116, 239, RA_GO, -1, -1);
   route(108, 237, RA_USE, -1, 9);
