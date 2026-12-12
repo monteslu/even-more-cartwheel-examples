@@ -83,7 +83,7 @@ static void g_concrete(float u, float v, texel *t) {
   float dk = 0.12f * joint + 0.22f * crack;
   t->r -= dk, t->g -= dk, t->b -= dk;
   t->h = 0.5f + 0.12f * n + 0.05f * fine - 0.25f * pit - 0.12f * joint - 0.2f * crack;
-  t->rough = 0.74f + 0.12f * fine - 0.22f * marks;
+  t->rough = 0.68f + 0.12f * fine - 0.36f * marks + 0.12f * joint + 0.07f * stain;
   t->ao = 1 - 0.12f * joint - 0.2f * pit - 0.3f * crack;
 }
 /* asphalt (a 4 m tile): dark aggregate, patched and sealed cracks, a little worn */

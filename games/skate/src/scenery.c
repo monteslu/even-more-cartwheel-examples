@@ -339,12 +339,32 @@ static void palm(float x, float z, float h, float lean) {
     cw_sincos(a, &sa, &ca);
     v3 d = V(ca, 0, sa), side = V(-sa, 0, ca);
     float len = rr(2.6f, 3.4f);
-    v3 mid = vadd(prev, vadd(vmul(d, len * 0.5f), V(0, 0.4f, 0))), tip = vadd(prev, vadd(vmul(d, len), V(0, -rr(0.6f, 1.2f), 0)));
-    v3 n = vnorm(vadd(V(0, 1, 0), vmul(d, 0.2f)));
-    int q[5] = { mb_vert(b, prev, n, 0, 0.5f), mb_vert(b, vadd(mid, vmul(side, 0.6f)), n, 0.5f, 0), mb_vert(b, mid, n, 0.5f, 0.5f),
-                 mb_vert(b, vadd(mid, vmul(side, -0.6f)), n, 0.5f, 1), mb_vert(b, tip, n, 1, 0.5f) };
-    for (int k = 0; k < 5; k++) mb_color(b, q[k], l.r * rr(0.85f, 1.1f), l.g, l.b);
-    mb_tri(b, q[0], q[2], q[1]), mb_tri(b, q[0], q[3], q[2]), mb_tri(b, q[1], q[2], q[4]), mb_tri(b, q[2], q[3], q[4]);
+    /* Alternate young upright fronds with an older drooping skirt.
+     * Preserve the five tint samples so the town keeps its layout. */
+    float drop = rr(.6f,1.2f);
+    float tint[5];
+    for (int k = 0; k < 5; k++) tint[k] = rr(.85f,1.1f);
+    float lift = f%3 == 0 ? 2.05f : f%3 == 1 ? 1.24f : .48f;
+    int last[3] = {0};
+    for (int k = 0; k < 7; k++) {
+      float t = k/6.f, arc = lift*t*(2-t) - drop*2.15f*t*t;
+      float w = .50f*(.04f+4*t*(1-t))*(k==4 ? .76f : 1.f);
+      v3 rib = vadd(prev,vadd(vmul(d,len*t),V(0,arc,0)));
+      v3 n = vnorm(vadd(V(0,1,0),vmul(d,(4.3f*drop*t-2*lift*(1-t))/len)));
+      int row[3];
+      for(int j=0;j<3;j++) {
+        float edge = (float)(j-1);
+        v3 pos = vadd(rib,vadd(vmul(side,w*edge),V(0,j==1 ? 0 : -.38f*w,0)));
+        row[j] = mb_vert(b,pos,vnorm(vadd(n,vmul(side,.42f*edge))),t,j*.5f);
+        float shade = (.54f+.6f*t)*(j==1 ? 1.22f : .91f);
+        mb_color(b,row[j],l.r*shade*tint[k%5],l.g*shade,l.b*(1.2f-.4f*t));
+      }
+      if(k) for(int j=0;j<2;j++) {
+        mb_tri(b,last[j],row[j],row[j+1]);
+        mb_tri(b,last[j],row[j+1],last[j+1]);
+      }
+      memcpy(last,row,sizeof row);
+    }
   }
 }
 /* a lumber stack: boards on bearers, lumber sides, sawn ends */
@@ -873,7 +893,37 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
 static bool beach_skip(float x, float z) { (void)z; return x > G_HI.x - 2; }
 static bool city_skip(float x, float z) { return rect_dist(x, z) < 420; }
 
+/* Inlaid sunrise and paired racing stripes through the two quarter-pipe approaches.
+ * World UVs keep the finish continuous across the bands. */
+static void sun_band(float z, float r, float width, int steps, int skip, t3_color c) {
+  mesh_build *b = &SB[SB_PAINT];
+  int last[2] = {0};
+  for (int i = 0; i <= steps; i++) {
+    float s, co;
+    cw_sincos(2 * PI_F * i / steps, &s, &co);
+    int row[2];
+    for (int j = 0; j < 2; j++) {
+      float radius = r + j * width, x = 18 + radius * co, y = z + radius * s;
+      row[j] = mb_vert(b, V(x, .004f, y), V(0, 1, 0), x / TU[SB_PAINT], y / TU[SB_PAINT]);
+      mb_color(b, row[j], c.r, c.g, c.b);
+    }
+    if (i && (!skip || i % skip)) mb_quad(b, last[0], row[0], row[1], last[1]);
+    last[0] = row[0], last[1] = row[1];
+  }
+}
+
 static void set_sunny(cw_node parent) {
+  for (int side = -1; side <= 1; side += 2) {
+    float z = 14 * side;
+    sun_band(z, 2.95f, .42f, 96, 0, lin(.12f, .54f, .59f));
+    sun_band(z, 3.48f, .09f, 96, 0, lin(.95f, .86f, .67f));
+    sun_band(z, 3.75f, .7f, 96, 3, lin(.94f, .50f, .19f));
+    for (int dir = -1; dir <= 1; dir += 2) {
+      float x = 18 + dir * 6;
+      flat(SB_PAINT, x, z - 11, x + .2f, z + 11, .004f, (float[]){.14f,.54f,.57f});
+      flat(SB_PAINT, x + .28f, z - 11, x + .36f, z + 11, .004f, (float[]){.96f,.81f,.55f});
+    }
+  }
   /* the boardwalk along the east fence */
   static const float boards[3] = { 0.86f, 0.7f, 0.52f }, rail[3] = { 0.95f, 0.95f, 0.92f };
   float bx = G_HI.x + 1.0f;
@@ -1103,8 +1153,8 @@ static void set_barn(cw_node parent) {
 /* ── the moods ───────────────────────────────────────────────────────── */
 static const scenery_mood MOODS[PARK_COUNT] = {
   /* Sunnyside: golden hour, the sea a deep teal */
-  { .time = 17.6f, .north = 210, .sun_energy = 5.2f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -0.4f, .hemi = 0.08f, .lm_gain = 0.6f,
-    .zenith = { 0.16f, 0.42f, 0.95f }, .horizon = { 0.78f, 0.86f, 0.98f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.56f, 0.68f, 0.9f }, .fog_density = 0.0010f,
+  { .time = 16.8f, .north = 210, .sun_energy = 4.4f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -0.32f, .hemi = 0.65f, .lm_gain = 0.6f,
+    .zenith = { 0.045f, 0.31f, 0.68f }, .horizon = { 0.99f, 0.74f, 0.49f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.56f, 0.68f, 0.9f }, .fog_density = 0.0010f,
     .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
