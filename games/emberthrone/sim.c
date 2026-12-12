@@ -274,11 +274,23 @@ static void camera_step(const input *in) {
     S.cam_pitch = cw_clampf(S.cam_pitch - cy * 1.8f * dt, -0.95f, 0.3f);
     /* lazy follow: moving with the camera left alone, it swings round behind the way the player runs */
     if (S.cam_idle > 45 && p->speed > 1.5f && p->state == ST_MOVE) {
-      float behind = p->yaw + CW_PI;
-      float d = wrapf(behind - S.cam_yaw);
-      float rate = 0.9f * dt * cw_clampf(fabsf(d), 0, 1.2f);
-      if (fabsf(d) < 2.6f) S.cam_yaw = turn_to(S.cam_yaw, behind, rate);
-      S.cam_pitch += (CAM_PITCH - S.cam_pitch) * 0.01f;
+      /* A fixed follow rate falls behind on the spiral and drives the
+       * lens into the next buttress. Follow the tangent from outside
+       * the rail. The right stick and target lock still take priority. */
+      float rx = c.x-SPIRE_X, rz = c.z-SPIRE_Z;
+      float radius2 = rx*rx+rz*rz;
+      float across = rx*cw_cos(p->yaw)-rz*cw_sin(p->yaw);
+      if (np == 1 && radius2 < 5.65f*5.65f && radius2 > 3.45f*3.45f && fabsf(across) > 2) {
+        float orbit = cw_atan2(rx,rz)+(across > 0 ? 1.11f : -1.11f);
+        S.cam_yaw = turn_to(S.cam_yaw,orbit,2.2f*dt);
+        S.cam_pitch += (-.36f-S.cam_pitch)*.075f;
+      } else {
+        float behind = p->yaw + CW_PI;
+        float d = wrapf(behind - S.cam_yaw);
+        float rate = 0.9f * dt * cw_clampf(fabsf(d), 0, 1.2f);
+        if (fabsf(d) < 2.6f) S.cam_yaw = turn_to(S.cam_yaw, behind, rate);
+        S.cam_pitch += (CAM_PITCH - S.cam_pitch) * 0.01f;
+      }
     }
   }
   S.cam_dist_want = CAM_DIST + spread * 0.55f + (S.boss >= 0 ? 1.4f : 0);

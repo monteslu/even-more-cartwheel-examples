@@ -762,13 +762,7 @@ static void brazier_flame(int rg, float x, float y, float z) {
   }
   cw_node3d_set_position(n, (t3_vec3){ x, y, z });
 }
-/* a prop at (x, z) on the ground under it (`r`: its footprint, the lowest ground under it so no edge floats; sink
- * pushes it in), facing yaw, scaled. Returns its node. */
-static cw_node prop(int rg, const char *file, float x, float z, float yaw, float scale, float r, float sink, bool cast) {
-  float y = (r > 0 ? ground_min(x, z, r, r, 0) : world_height(x, z)) - sink;
-  /* stood on a building: the top of the box under it */
-  float gy = world_ground(x, z, y + 3);
-  if (gy > y + 0.02f) y = gy - sink;
+static cw_node prop_at(int rg, const char *file, float x, float y, float z, float yaw, float scale, float r, float sink, bool cast) {
   t3_object *o = prop_obj(file);
   if (!o) { cw_error("emberthrone: %s did not load", file); return (cw_node){ 0 }; }
   shadows(o, cast);
@@ -788,6 +782,15 @@ static cw_node prop(int rg, const char *file, float x, float z, float yaw, float
   if (nprop == 7 && getenv("ADV_FLOAT_BUG") && strcmp(getenv("ADV_FLOAT_BUG"), "cliff")) y += 0.5f, cw_node3d_set_position(n, (t3_vec3){ x, y, z }); /* the grounding check's control: one tree lifted */
   if (nprop < MAXPROP) PROP[nprop++] = (wprop){ x, y + sink, z, r, file, rg };
   return n;
+}
+/* a prop at (x, z) on the ground under it (`r`: its footprint, the lowest ground under it so no edge floats; sink
+ * pushes it in), facing yaw, scaled. Returns its node. */
+static cw_node prop(int rg, const char *file, float x, float z, float yaw, float scale, float r, float sink, bool cast) {
+  float y = (r > 0 ? ground_min(x, z, r, r, 0) : world_height(x, z)) - sink;
+  /* stood on a building: the top of the box under it */
+  float gy = world_ground(x, z, y + 3);
+  if (gy > y + 0.02f) y = gy - sink;
+  return prop_at(rg,file,x,y,z,yaw,scale,r,sink,cast);
 }
 /* a tree's crown as a box the camera stops at (layer 3: only the camera's sweep sees it; bodies walk under it) */
 static void crown(int rg, float x, float y, float z, float hr, float hy, float cy) {
@@ -872,10 +875,11 @@ static int shrine(int rg, float x, float z, float yaw) {
   shrine_obj[nshrine++] = i;
   return i;
 }
-static int chest(int rg, float x, float z, float yaw, int item, int flag) {
-  float y = ground_min(x, z, 0.5f, 0.5f, yaw);
+/* Render, interaction and collision share the chosen floor, even
+ * when the chest sits several storeys above the terrain. */
+static int chest_at(int rg, float x, float y, float z, float yaw, int item, int flag) {
   int i = obj_add((wobj){ OB_CHEST, rg, x, y, z, yaw, 1, 0.6f, 0.62f, item, flag, -1, 0 });
-  OBJ_NODE[i] = prop(rg, "chest", x, z, yaw, 1, 0.5f, 0.02f, true);
+  OBJ_NODE[i] = prop_at(rg, "chest", x, y-.02f, z, yaw, 1, 0.5f, 0.02f, true);
   cw_node lid = cw_node_new("Node3D", "Lid");
   cw_node_add_child(OBJ_NODE[i], lid);
   t3_object *o = prop_obj("chest_lid");
@@ -885,6 +889,9 @@ static int chest(int rg, float x, float z, float yaw, int item, int flag) {
   OBJ_PART[i] = lid;
   col_box(rg, x, y + 0.4f, z, 0.5f, 0.4f, 0.31f, yaw);
   return i;
+}
+static int chest(int rg, float x, float z, float yaw, int item, int flag) {
+  return chest_at(rg,x,ground_min(x,z,.5f,.5f,yaw),z,yaw,item,flag);
 }
 static int pickup(int rg, float x, float z, int item, int flag) {
   float y = world_ground(x, z, world_height(x, z) + 6);
@@ -2347,8 +2354,6 @@ static void build_under(void) {
   foe_r(K_RAIDER, R, 21, 178, 372, 0.1f, R_SHIELD); /* a shield in the cutting: no room to go round */
 }
 /* the spire: a stone tower with a stair winding round it to the top */
-#define SPIRE_X 202.0f
-#define SPIRE_Z 472.0f
 #define SPIRE_STEP 0.28f
 #define SPIRE_TURN 0.2618f
 /* Sweep a straight masonry course into one sector of the spiral.
@@ -2412,7 +2417,10 @@ static void build_spire(void) {
     }
   }
   for (int j = marble_start; j < stone->nv; j++) {
-    stone->c[3*j] *= .43f, stone->c[3*j+1] *= .36f, stone->c[3*j+2] *= .28f;
+    /* Darker upper courses keep sunlit piers from flashing against
+     * recessed windows as the camera turns on the stair. */
+    float shade = 1-.64f*smooth01(base+4,base+12,stone->p[3*j+1]);
+    stone->c[3*j] *= .43f*shade, stone->c[3*j+1] *= .36f*shade, stone->c[3*j+2] *= .28f*shade;
   }
   spire_steps = (int)((top - base) / SPIRE_STEP);
   for (int i = 0; i < spire_steps; i++) {
@@ -2442,7 +2450,8 @@ static void build_spire(void) {
     if (nx * ca + nz * sa > 0.7f) continue;
     box_add(R, MT_STONE, SPIRE_X + nx * 2.85f, top + 0.5f, SPIRE_Z + nz * 2.85f, nz != 0 ? 3.0f : 0.15f, 0.5f, nx != 0 ? 3.0f : 0.15f, 0, true);
   }
-  chest(R, SPIRE_X - 1.2f * ca, SPIRE_Z - 1.2f * sa, la + CW_PI / 2, IT_HEART, 12);
+  court_dial(R, SPIRE_X, SPIRE_Z, top, .27f, 8);
+  chest_at(R, SPIRE_X - 1.45f * ca, top, SPIRE_Z - 1.45f * sa, CW_PI / 2 - la, IT_HEART, 12);
   lantern(R, SPIRE_X, top + 2.2f, SPIRE_Z, 1, 0.8f, 0.5f, 20);
   house(R, 176, 488, 7, 5, 2.4f, 1, false);
   house(R, 226, 455, 6, 6, 2.0f, 3, true);
@@ -2490,7 +2499,7 @@ static void route_spire(bool up) {
     int i = up ? k * 2 : spire_steps - 1 - k * 2;
     if (i < 0) i = 0;
     float a = (float)i * SPIRE_TURN;
-    route(SPIRE_X + cw_cos(a) * 4.6f, SPIRE_Z + cw_sin(a) * 4.6f, RA_GO, -1, -1);
+    route(SPIRE_X + cw_cos(a) * 4.78f, SPIRE_Z + cw_sin(a) * 4.78f, RA_GO, -1, -1);
   }
 }
 static void build_route(void) {
@@ -3174,7 +3183,7 @@ typedef struct look { float fog[3], density, amb[3], amb_e, sky[3], gnd[3], hemi
 static const look LOOK[RG_COUNT] = {
   /* the meadow: a low gold afternoon sun and a cool blue fill from the sky (the shade reads blue, not grey), a warm haze
    * that lays the hollow out in planes of depth and fades the far ranges into the light */
-  { { 0.8f, 0.74f, 0.64f }, 0.0017f, { 0.62f, 0.74f, 1 }, 0.8f, { 0.58f, 0.78f, 1 }, { 0.52f, 0.42f, 0.3f }, 1.14f, { 1, 0.73f, 0.46f }, 4.8f, 1.02f },
+  { { 0.8f, 0.74f, 0.64f }, 0.0017f, { .34f, .61f, 1 }, 1.4f, { .36f, .68f, 1 }, { .34f, .36f, .51f }, 1.83f, { 1, .77f, .52f }, 5.6f, 1.46f },
   /* the canyon: amber light, a cool lavender haze and blue shadows against the orange rock */
   { { 0.7f, 0.66f, 0.86f }, 0.0022f, { 0.55f, 0.65f, 1 }, 0.5f, { 0.7f, 0.68f, 0.95f }, { 0.6f, 0.36f, 0.2f }, 0.8f, { 1, 0.82f, 0.6f }, 3.4f, 1.08f },
   /* the marsh: teal and violet, a thicker cool mist */
@@ -3186,7 +3195,7 @@ static const look LOOK[RG_COUNT] = {
   /* the Underway: cool light wells and warm braziers */
   { { .11f, .28f, .42f }, .016f, { .5f, .72f, 1 }, 1.12f, { .4f, .69f, 1 }, { .56f, .35f, .26f }, 1.4f, { 1, .85f, .68f }, 2.1f, 1.51f },
   /* the spire's downs: wind, a high clear sky */
-  { { 0.44f, 0.62f, 0.81f }, 0.0036f, { 1, 0.95f, 0.88f }, 0.35f, { 0.55f, 0.72f, 1 }, { 0.4f, 0.4f, 0.25f }, 0.75f, { 1, 0.92f, 0.8f }, 3.25f, 1.16f },
+  { { 0.44f, 0.62f, 0.81f }, 0.0036f, { .55f, .71f, 1 }, 1.1f, { .49f, .70f, 1 }, { .31f, .29f, .29f }, 2.2f, { 1, .83f, .61f }, 5.6f, 1.78f },
   /* The wood: a blue skylight under the canopy against the amber gills. */
   { { .13f, .29f, .48f }, .0076f, { .59f, .78f, 1 }, 2.02f, { .45f, .70f, 1 }, { .43f, .35f, .47f }, 2.22f, { 1, .71f, .43f }, 2.9f, 1.63f },
 };
@@ -3194,7 +3203,7 @@ static look CUR;
 static float g_amb_k = 1.2f; /* the sky's fill strong enough that a shaded face keeps its detail (the occlusion pass, not black shade, grounds things) */
 static float g_expo_k = 1; /* (ADV_PROBE_AMBK / ADV_PROBE_EXPOK, development: the fill and the exposure scaled, read each frame for tuning) */
 static bool CUR_SET;
-void world_colour(float x, float z, float dt) {
+void world_colour(float x, float y, float z, float dt) {
   /* weights: each zone's pull at the point (the strongest zone of each region), softened */
   float w[RG_COUNT] = { 0 };
   for (int i = 0; i < NZONES; i++) {
@@ -3211,6 +3220,12 @@ void world_colour(float x, float z, float dt) {
     const float *lf = (const float *)&LOOK[r];
     for (int k = 0; k < (int)(sizeof(look) / sizeof(float)); k++) tf[k] += lf[k] * w[r] / sum;
   }
+  /* As the stair rises above the trees, let the eye adjust to the
+   * sunlit face and the wider expanse of sky beyond the rail. */
+  float high = smooth01(19,34,y)*w[RG_SPIRE]/sum;
+  t.expo *= 1-.39f*high;
+  t.sun_e *= 1-.33f*high;
+  t.hemi *= 1-.19f*high;
   float *cf = (float *)&CUR;
   float e = CUR_SET ? 1 - cw_exp(-dt * 1.5f) : 1;
   CUR_SET = true;
@@ -3231,6 +3246,12 @@ void world_colour(float x, float z, float dt) {
   cw_node_set(W_sun, "color", cw_val_color(CUR.sun[0], CUR.sun[1], CUR.sun[2], 1));
   cw_node_set(W_sun, "energy", cw_val_float(CUR.sun_e));
   cw_node_set(W_post, "exposure", cw_val_float(CUR.expo * g_expo_k));
+  /* Open country needs a firmer black point under the broad skylight.
+   * Follow the same feathered region weights as the light. */
+  static float grade;
+  float target = .67f+(.29f*w[RG_MEADOW]+.19f*w[RG_SPIRE])/sum;
+  grade += (target-grade)*e;
+  cw_node_set(W_post, "grade_intensity", cw_val_float(grade));
 }
 
 /* the grounding check: every prop's base against the walkable ground under it (terrain and buildings), every

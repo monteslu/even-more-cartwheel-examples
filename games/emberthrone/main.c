@@ -647,7 +647,7 @@ static void render(void *u, double alpha) {
       if (jx * jx + jy * jy + jz * jz > 0.05f * 0.05f) G.cam_jerks++;
     }
     G.cam_p[1] = G.cam_p[0], G.cam_p[0] = p, G.cam_n++;
-    world_colour(p.x, p.z, cw_frame_dt());
+    world_colour(p.x, p.y, p.z, cw_frame_dt());
     world_flora_lod(p.x, p.z);
     { /* ADV_TREE_DRAWN_CHECK=<n>: every n frames, the shown trees' feet against the land as drawn (the grounding check) */
       static int every = -1, frame;

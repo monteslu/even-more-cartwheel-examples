@@ -182,6 +182,10 @@ static void rim(t3_object *o, int kind) {
     for (int k = 0; k < m->material_count; k++) {
       t3_material *mat = m->materials[k];
       if (!mat || cw_rim_light_get(mat, NULL) || (mat->name && !strncmp(mat->name, "eye", 3))) continue;
+      /* Leave headroom in the sunlit skin texture across the brow and cheeks. */
+      if (kind == K_WAYFARER && mat->name && !strcmp(mat->name, "skin_skin")) {
+        mat->color.r *= .70f, mat->color.g *= .57f, mat->color.b *= .49f;
+      }
       /* Broad plate catches the entire sky. Keep separation between the
        * embossed border and the crown even at noon, once per shared material. */
       if (mat->name && !strcmp(mat->name, "metal_metal")) {
