@@ -1990,6 +1990,7 @@ static void tide_temple(void) {
   mbuf *b = &MB[R][MT_MARBLE], *base = &MB[R][MT_FLAG];
   moon_arc(276, 23.4f, 291.1f, 10.3f, 2.53f, 55, false);
   moon_arc(276, 23.4f, 292.6f, 12.65f, 2.97f, 67, true);
+  int piers = base->nv, trim = b->nv;
   /* Fan the plinth out below the arc. Its end piers rise against
    * the shoulders of the outer ring. */
   for (int i = -6; i <= 6; i++) {
@@ -2019,6 +2020,21 @@ static void tide_temple(void) {
         mb_box(b, px, 16.36f, z, .78f, .11f, .78f, 0, 3);
       }
     }
+  }
+  /* The flooded foundations stay dark below the pale architrave.
+   * Keep the moon, mosaic and stair treads out of this stain. */
+  for (int j = piers; j < base->nv; j++) {
+    float dry = smooth01(8, 15, base->p[3*j+1]);
+    float stone = .43f + .29f*dry;
+    base->c[3*j] *= .58f*stone;
+    base->c[3*j+1] *= .84f*stone;
+    base->c[3*j+2] *= stone;
+  }
+  for (int j = trim; j < b->nv; j++) {
+    float stone = .68f + .21f*smooth01(9, 19, b->p[3*j+1]);
+    b->c[3*j] *= stone;
+    b->c[3*j+1] *= stone;
+    b->c[3*j+2] *= stone;
   }
   /* Broad slabs follow the road grade up from the pool. */
   for (int step = 0; step < 14; step++) {
