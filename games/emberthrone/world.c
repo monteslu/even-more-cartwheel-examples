@@ -3415,6 +3415,10 @@ static void wb_setup(cw_tree *tree) {
     cw_node_set(W_haze, "volumetric_temporal", cw_val_float(0));
   W_env = cw_node_get(W_root, "World/Env"), W_sun = cw_node_get(W_root, "World/Sun"), W_sky = cw_node_get(W_root, "World/Sky");
   W_post = cw_node_get(W_root, "World/Post");
+  /* Reuse the sorted draw list on the default camera layer for depth. WebGPU saves
+   * a second traversal. GL is cheaper on the GPU with separate passes. */
+  if (cw_gpu_backend() == CW_GPU_WEBGPU)
+    cw_node_set(W_post, "depth_prepass_layers", cw_val_int(1));
   { CW_PROFILE_SCOPE("world.terrain_of"); W_terrain = cw_terrain_of(cw_node_get(W_root, "World/Terrain")); }
   { CW_PROFILE_SCOPE("world.physics"); W_phys = cw_physics3d_world(tree); }
   W_hash = 2166136261u;
