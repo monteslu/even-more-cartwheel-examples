@@ -133,6 +133,19 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   }
   /* the combo under way: its tricks, then points x multiplier */
   float cx = R.x + R.w * 0.5f, cy = R.y + R.h - pad;
+  /* Teach the first push and jump, then the tricks. Keep one line below
+   * the wheels, leaving the shoulders and feet clear in split screen. */
+  if (S->tick < TPS * 9 && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+    int split = TPS * 9 / 2;
+    bool basic = S->tick < split;
+    const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
+                               "{flip} flip   {grab} grab   {manual} manual   {reset} start point, hold: setup";
+    float a = clampf(fabsf((float)S->tick - split) / 12, 0, 1) * clampf((float)(TPS * 9 - S->tick) / 40, 0, 1);
+    float size = 26 * u;
+    float fit = (R.w - 2 * pad) / (cw_prompt_text_size(F,line,i,size).x + size*.6f);
+    cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
+    cy -= help.y + 6*u;
+  }
   if (s->cb.n > 0 && s->st != SK_BAIL) {
     int base = 0;
     for (int k = 0; k < s->cb.n; k++) base += s->cb.it[k].points;
@@ -165,14 +178,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     cw_color c = p->kind == 1 ? rgba(1, 0.4f, 0.35f, a) : p->kind == 2 ? rgba(0.6f, 1, 0.7f, a) : rgba(1, 0.92f, 0.45f, a);
     text(p->text, cx, py, p->kind == 0 ? big : body * 1.1f, c, CW_ALIGN_CENTER);
   }
-  /* the controls, for the first seconds of a run (not under the pause menu, whose rows they would cross) */
-  if (S->tick < TPS * 9 && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
-    float a = clampf((float)(TPS * 9 - S->tick) / 40.0f, 0, 1);
-    float hy = R.y + R.h * 0.62f;
-    cw_color fg = rgba(1, 1, 1, a), bg = rgba(BG.r, BG.g, BG.b, BG.a * a);
-    cw_vec2 s1 = pill("{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind", i, cx, hy, 0.5f, 0, 26 * u, fg, bg);
-    pill("{flip} flip   {grab} grab   {manual} manual   {reset} start point, hold: setup", i, cx, hy + s1.y + 6 * u, 0.5f, 0, 26 * u, fg, bg);
-  }
+
   (void)t;
 }
 
