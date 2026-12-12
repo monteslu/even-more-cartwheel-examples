@@ -14,7 +14,7 @@ import { call } from '../../../tests/lib/romdev.mjs';
 
 // route points (world.c build_route): the meadow's village road, the canyon floor, the marsh's pools, the keep's
 // courtyard, the spire's stair, the throne top (the last point: the Ember King's fight)
-const AREAS = { meadow: 1, canyon: 6, marsh: 20, wood: 28, heights: 39, underway: 55, keep: -3, spire: 61, throne: -1, ramp: -2 };
+const AREAS = { meadow: 1, canyon: 6, marsh: 20, wood: 28, heights: 39, underway: 58, keep: -3, spire: 61, throne: -1, ramp: -2 };
 const args = process.argv.slice(2);
 const pos = [];
 let gpus = ['gl', 'webgpu'], size = '1920x1080', only = null, frames = 240;

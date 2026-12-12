@@ -1501,9 +1501,17 @@ static void build_heights(void) {
 }
 static void build_under(void) {
   const int R = RG_UNDER;
+  /* Retain the steep sides of the cutting. Stop short of the diagonal
+   * entrances, where the paths cross the line of the walls. */
+  for (int sd = -1; sd <= 1; sd += 2) {
+    float x = 176 + sd * 7.05f, z = 360 - sd * 3;
+    box_add(R, MT_STONE, x, 9.5f, z, 0.65f, 4.1f, 25, 0, true);
+    for (int i = 0; i < 2; i++)
+      mb_box(&MB[R][MT_STONE], x, 6.36f + i*5.95f, z, 0.88f, 0.34f, 25.05f, 0, 3.1f);
+  }
   /* the roof over the cutting, on pillars along its sides, lanterns between */
   for (int k = 0; k < 10; k++) {
-    float z = 331 + (float)k * 6.0f, x = 168 + (z - 326) * (16.0f / 68), floor = 6;
+    float z = 331 + (float)k * 6.0f, x = cw_clampf(168 + (z - 326) * (16.0f / 68), 174, 178), floor = 6;
     box_add(R, MT_STONE, x, floor + 7.6f, z, 8.0f, 0.4f, 3.05f, 0, true);
     box_add(R, MT_STONE, x, floor + 7.1f, z, 5.55f, 0.24f, 0.52f, 0, true);
     for (int sd = -1; sd <= 1; sd += 2) {
