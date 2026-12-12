@@ -502,7 +502,7 @@ static int find_pairs_fast(const cset *s, const cell_e *E, int ne, const float *
   return np;
 }
 
-static int find_pairs(const cset *s, cpair **out) {
+static int find_pairs_limit(const cset *s, cpair **out, double limit) {
   *out = NULL;
   if (s->n < 2) return 0;
   float lo[3] = { 1e30f, 1e30f, 1e30f };
@@ -522,8 +522,10 @@ static int find_pairs(const cset *s, cpair **out) {
    * put each large face in millions of 1 cm cells, 16 bytes each, and a cart has one gigabyte in all (such a kit
    * trapped the cart in realloc, the native build having the memory). COPLANAR_CELL_CAP (development) sets the cap:
    * the map check's control runs a snow map with the old 6e7 and must trap. */
-  double limit = 1e6;
-  if (opt_source("COPLANAR_CELL_CAP") && atof(opt_source("COPLANAR_CELL_CAP")) > 0) limit = atof(opt_source("COPLANAR_CELL_CAP")); /* a cart reads its run options, not the environment (cop_set_options) */
+  /* Each triangle needs at least one entry, even with the entire world
+   * in a single cell. The loop requires strictly fewer entries than the
+   * limit. Leave room for boundary crossings on very large scenes. */
+  if (limit <= s->n) limit = 2.0 * s->n;
   for (;;) {
     double cells = 0;
     for (int i = 0; i < s->n && cells < limit; i++) {
@@ -571,6 +573,12 @@ static int find_pairs(const cset *s, cpair **out) {
   free(E);
   *out = P;
   return np;
+}
+
+static int find_pairs(const cset *s, cpair **out) {
+  const char *cap = opt_source("COPLANAR_CELL_CAP");
+  double limit = cap ? atof(cap) : 0;
+  return find_pairs_limit(s, out, limit > 0 ? limit : 1e6);
 }
 
 static void cset_free(cset *s) { free(s->t), free(s->m), free(s->rname); memset(s, 0, sizeof *s); }
@@ -1426,6 +1434,14 @@ static int selftest(char *why, size_t cap) {
       }
     cpair *P;
     int np = find_pairs(&s, &P);
+    /* Even when the grid budget is at or below the face count, the
+     * search must terminate and find the same overlapping faces. */
+    for (int limit = s.n - 1; limit <= s.n; limit++) {
+      cpair *small;
+      int found = find_pairs_limit(&s, &small, limit);
+      if (found != np) bad++, snprintf(why + strlen(why), cap - strlen(why), "%s: %d pairs with cap %d, expected %d", C[c].name, found, limit, np);
+      free(small);
+    }
     /* pairs between the two squares (each square's own two halves only touch along their cut) */
     int across = 0;
     for (int i = 0; i < np; i++) across += s.t[P[i].a].t != s.t[P[i].b].t;
