@@ -52,6 +52,7 @@ static struct {
   int cast[C_N];               /* the script's index of each */
   npc npc[MAXNPC];
   int nnpc, guide;             /* the guide's npc index */
+  t3_vec3 guide_eye;           /* the director tracks the animated head */
   bool guide_set; float guide_x, guide_z;
   cw_face *face_actor[MAXA];   /* faces on the rigs (made when a rig's model appears) */
   t3_object *face_inst[MAXA];
@@ -220,6 +221,8 @@ static void on_shot(const cw_story_shot *s, void *u) {
   (void)u;
   if (!T.dir) return;
   T.portrait = s->type == CW_SHOT_PUSH && s->nsubj == 1 ? s->subj[0] : -1;
+  if (s->type == CW_SHOT_PUSH && s->nsubj == 2 && s->subj[0] == C_WANDERER && s->subj[1] == C_GUIDE)
+    T.portrait = C_WANDERER;
   if (s->type == CW_SHOT_RELEASE) { back_to_play(); return; }
   /* In close quarters the low reverse angle on the wanderer can be
    * inside the king's cape. Cut to the wanderer's face from eye height. */
@@ -352,6 +355,16 @@ void tale_save(void) {
   if (n > sizeof S.sv.story) cw_error("tale: the story's save needs %zu bytes (save_data.story holds %zu)", n, sizeof S.sv.story);
 }
 
+bool tale_intro_guide(t3_vec3 *eye) {
+  if (!T.st || !cw_story_active(T.st) || T.guide < 0 || T.guide >= T.nnpc) return false;
+  const char *scene = cw_story_scene(T.st);
+  if (!scene || strcmp(scene, "intro")) return false;
+  const npc *n = &T.npc[T.guide];
+  if (!n->shown) return false;
+  *eye = T.guide_eye;
+  return true;
+}
+
 bool tale_king_portrait(void) { return T.court_portrait && T.portrait == C_KING; }
 bool tale_blocking(void) { return T.st && (cw_story_active(T.st) || T.finisher_t > 0 || PENDING[0]); }
 
@@ -440,6 +453,7 @@ static void subjects(void) {
       s = (cw_dir_subject){ .eye = { head.x + cw_sin(n->yaw) * 0.08f, head.y, head.z + cw_cos(n->yaw) * 0.08f }, .chest = { n->x, n->y + 1.3f, n->z },
                             .feet = { n->x, n->y, n->z }, .face = { cw_sin(n->yaw), 0, cw_cos(n->yaw) }, .radius = 0.25f, .head_radius = 0.14f, .visible = n->shown };
     } else { cw_director_set_subject(T.dir, c, NULL); continue; }
+    if (c == C_GUIDE) T.guide_eye = s.eye;
     cw_director_set_subject(T.dir, c, &s);
   }
   /* a second player and the nearest foes are in the way, never framed */
@@ -565,11 +579,13 @@ void tale_tick(float dt) {
     const char *scene = cw_story_scene(T.st);
     if (scene && !strcmp(scene, "intro") && cw_director_solved_type(T.dir) == CW_SHOT_PUSH) {
       float x = T.cam.pos.x - T.cam.look.x, z = T.cam.pos.z - T.cam.look.z;
-      float c = cw_cos(-.20f), s = cw_sin(-.20f);
+      float angle = T.portrait == C_WANDERER ? .37f : -.20f;
+      float c = cw_cos(angle), s = cw_sin(angle);
       T.cam.pos.x = T.cam.look.x + x*c + z*s;
       T.cam.pos.z = T.cam.look.z + z*c - x*s;
-      T.cam.look.x += .046f*z;
-      T.cam.look.z -= .046f*x;
+      float lead = T.portrait == C_WANDERER ? -.074f : .046f;
+      T.cam.look.x += lead*z;
+      T.cam.look.z -= lead*x;
     }
   }
   bool fill = false;

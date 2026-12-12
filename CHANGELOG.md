@@ -2,7 +2,7 @@
 
 ## 0.81.0
 
-- **Ember Throne**: The opening conversation frames the Guide from the side, with refined facial animation and softer highlights.
+- **Ember Throne**: The Wanderer relaxes her guard and follows the Guide with her eyes during the opening conversation. A new close-up shows her reaction before the player chooses a reply. The woodland keeps its rocky skyline with lighter distant meshes.
 - **Skate**: All four riders have new faces, proportions, clothing and stances. Their shoulders roll through turns and landings, and fingers curl on grabs.
 
 ## 0.80.0

@@ -195,7 +195,7 @@ static void rim(t3_object *o, int kind) {
       if (!mat || cw_rim_light_get(mat, NULL)) continue;
       if (mat->name && !strncmp(mat->name, "eye", 3)) {
         if (kind == K_WAYFARER) {
-          mat->color = (t3_color){ .79f, .57f, .53f };
+          mat->color = (t3_color){ .36f, .30f, .285f };
           mat->clearcoat = .36f;
         }
         continue;
@@ -1850,6 +1850,10 @@ void view_fixed(void) {
       int sh = i < MAXP || range2 < 24 * 24;
       if (r->inst && sh != r->shadow) cast_shadows(r->inst, sh), r->shadow = sh;
     }
+    /* The Guide is outside the combat roster. Listen while the rules
+     * are paused, then blend back into guard as control returns. */
+    t3_vec3 guide_eye;
+    bool listening = i == 0 && tale_intro_guide(&guide_eye);
     bool newst = a->state != r->last_state || a->st_t < r->last_st_t || (a->state == ST_ATTACK && a->atk != r->last_atk);
     if (a->state != ST_DEAD && (r->rd || r->still)) { /* back up (a rest, a respawn) */
       if (r->rd) cw_ragdoll_destroy(r->rd), r->rd = NULL, rag_live--;
@@ -1864,7 +1868,12 @@ void view_fixed(void) {
        * just made is placed now */
       /* the facing drawn turns at most half a radian a tick: the rules turn a body at once (a roll's way, a cut's foe), the
        * figure swings round over two or three ticks rather than in one */
-      float dy = wrapf(a->yaw - r->drawn_yaw);
+      float facing_yaw = a->yaw;
+      if (listening) {
+        float toward = cw_atan2(guide_eye.x - at.x, guide_eye.z - at.z);
+        facing_yaw += .45f * wrapf(toward - facing_yaw);
+      }
+      float dy = wrapf(facing_yaw - r->drawn_yaw);
       r->root_at = at, r->root_yaw = wrapf(r->drawn_yaw + cw_clampf(dy, -0.5f, 0.5f)), r->root_due = true;
       if (r->fresh) cw_node3d_set_position(r->root, at), cw_node3d_set_rotation(r->root, (t3_vec3){ 0, a->yaw, 0 }), r->drawn_at = at, r->drawn_yaw = a->yaw;
     }
@@ -1960,7 +1969,7 @@ void view_fixed(void) {
         cw_animtree_set_param(t, "free_rate", launch ? rate + 12.0f : rate);
         cw_animtree_set_param(t, "free_run", r->free_run);
       }
-      float armed = a->idx < MAXP || a->aggro ? 1.0f : 0.0f;
+      float armed = !listening && (a->idx < MAXP || a->aggro) ? 1.0f : 0.0f;
       r->armed = r->armed < 0 ? armed : r->armed + (armed - r->armed) * 0.08f;
       cw_animtree_set_param(t, "armed", r->armed);
       /* the guard over the walks while it fights (locked on, a foe on the hunt) or walks; running free swings the arms */
@@ -1970,7 +1979,7 @@ void view_fixed(void) {
       if (a->kind <= K_WARDEN) {
         static int no_carry = -1;
         if (no_carry < 0) no_carry = getenv("ADV_PROBE_NOCARRY") != NULL;
-        float hold = a->weapon == 1 ? .64f : .45f;
+        float hold = listening ? 0 : (a->weapon == 1 ? .64f : .45f);
         r->carry += (hold * (1 - gw) - r->carry) * .1f;
         cw_animtree_set_param(t, "carry", no_carry ? 0 : r->carry);
       }
@@ -2033,7 +2042,11 @@ void view_fixed(void) {
       float lead = turning ? cw_clampf(yr * .08f, -.85f, .85f) : 0;
       r->look_lead += (lead - r->look_lead) * .25f;
       float want = 0;
-      if (tg >= 0 && tg < MAXA && S.a[tg].used && S.a[tg].state != ST_DEAD) {
+      if (listening) {
+        want = 1;
+        r->look_at = guide_eye;
+        for (int k = 0; k < 3; k++) cw_node_set(r->look[k], "target_position", cw_val_vec3(guide_eye.x, guide_eye.y, guide_eye.z));
+      } else if (tg >= 0 && tg < MAXA && S.a[tg].used && S.a[tg].state != ST_DEAD) {
         want = a->state == ST_MOVE || a->state == ST_IDLE_HOME ? 1 : a->state == ST_ATTACK ? 0.5f : a->state == ST_HURT || a->state == ST_DRINK ? 0.7f : 0;
         if (threat) want *= 0.85f;
         const actor *o = &S.a[tg];
@@ -2078,8 +2091,8 @@ void view_fixed(void) {
       t3_object *sw = NULL, *mu = old ? t3_object_get_by_name(r->inst, "Maul") : r->b_maul, *fl = old ? t3_object_get_by_name(r->inst, "Flask") : r->b_flask;
       t3_object *hand = old ? t3_object_get_by_name(r->inst, "HandR") : r->b_hand_r;
       if (hand) for (int c = 0; c < hand->child_count; c++) if (hand->children[c] != mu) sw = hand->children[c];
-      if (sw) sw->visible = a->weapon == 0;
-      if (mu) mu->visible = a->weapon == 1;
+      if (sw) sw->visible = !listening && a->weapon == 0;
+      if (mu) mu->visible = !listening && a->weapon == 1;
       if (fl) fl->visible = a->state == ST_DRINK;
     }
     /* the feet: planted while standing and walking; free in the air, the roll, a fall */

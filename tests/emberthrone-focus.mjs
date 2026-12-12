@@ -33,6 +33,16 @@ for (const [quality, skip] of [[3, false], [3, true], [2, false]]) {
     const ticks = await h.read('tale.scene_ticks')
     await h.step(10)
     assert.equal(await h.read('tale.scene_ticks'), ticks + (skip ? 0 : 10))
+    if (!skip) {
+      // Hold on the listener during the third line, then show both
+      // speakers again while the player chooses a reply.
+      await h.step(500)
+      await check('listening', quality === 3)
+      await h.step(350)
+      await check('reply', false)
+      for (const field of ['dir.blocked_frames', 'dir.away_frames', 'dir.reversals', 'speech.missing'])
+        assert.equal(await h.read(field), 0, field)
+    }
     console.log(gpu, quality, skip ? 'skip' : 'cut', 'passed')
   } finally { await h.close() }
 }
