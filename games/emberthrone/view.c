@@ -59,7 +59,7 @@ typedef struct rig {
   int shadow;        /* casting the sun's shadow now (-1 unknown) */
   bool fresh;        /* made this tick: placed at once where its actor stands */
   int act;           /* the action playing over the locomotion (ACT index), -1 none */
-  float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
+  float lean_s, lean_f, last_speed, last_yaw, look_w, armed, guard, carry, bx, by, bs, feet_w; /* bx, by, bs: the blend space's place, eased */ /* smoothed leans, the last tick's speed and facing, the look's weight */
   t3_vec3 cape_at;   /* where the cape's top edge hangs (model frame, the figure at rest) */
   t3_vec3 last_pos;  /* the last tick's place (a jump re-hangs the cape) */
   t3_vec3 look_at;   /* the point the look turns to (glides between faces) */
@@ -1004,7 +1004,48 @@ static cw_anim lean_clip(const char *name, t3_vec3 axis, float deg) {
   }
   return a;
 }
+/* The unladen jog twists the chest through 84 degrees. Blend the
+ * torso and carrying arm toward their own mid-stride pose, leaving
+ * the hips, feet and free arm on the original tracks. Sample once
+ * on load, aligning quaternion signs before averaging a full cycle. */
+static void carry_clip(rig *r) {
+  static const char *const bones[] = { "Spine2", "Chest", "Neck", "Head", "ShoulderR", "UpperArmR", "LowerArmR", "HandR" };
+  cw_anim run = cw_anim_player_get(r->anim, "run_w");
+  float duration = cw_anim_length(run);
+  cw_anim pose = cw_anim_new("carry_pose", 1, CW_LOOP_LINEAR);
+  cw_anim_set_stored(pose, false);
+  for (int i = 0; i < CW_ARRAY_LEN(bones); i++) {
+    char path[64];
+    snprintf(path, sizeof path, "Model@%s:quaternion", bones[i]);
+    int track = cw_anim_track_find(run, path);
+    if (track < 0) continue;
+    cw_value mean = { CW_T_QUAT };
+    for (int j = 0; j < 16; j++) {
+      cw_value q;
+      if (!cw_anim_sample(run, track, duration * j / 16, &q)) continue;
+      float dot = 0;
+      for (int k = 0; k < 4; k++) dot += mean.v[k]*q.v[k];
+      for (int k = 0; k < 4; k++) mean.v[k] += dot < 0 ? -q.v[k] : q.v[k];
+    }
+    float n = 0;
+    for (int k = 0; k < 4; k++) n += mean.v[k]*mean.v[k];
+    if (n < 1e-6f) continue;
+    float scale = 1/sqrtf(n);
+    for (int k = 0; k < 4; k++) mean.v[k] *= scale;
+    /* Turn the wrist slightly out and down to keep the silhouette
+     * clear of the face when viewed over the shoulder. */
+    if (!strcmp(bones[i], "HandR")) {
+      t3_quat q = { mean.v[0], mean.v[1], mean.v[2], mean.v[3] };
+      q = t3_quat_multiply(q, t3_quat_from_axis_angle((t3_vec3){ .6f, -.8f, 0 }, .61f));
+      mean.v[0] = q.x, mean.v[1] = q.y, mean.v[2] = q.z, mean.v[3] = q.w;
+    }
+    cw_anim_add_key(pose, cw_anim_add_value_track(pose, path, CW_INTERP_LINEAR), 0, mean);
+  }
+  cw_anim_player_add(r->anim, "carry_pose", pose);
+  cw_anim_release(pose);
+}
 static void tree_make(rig *r, int kind) {
+  if (kind <= K_WARDEN) carry_clip(r);
   /* the leans, one clip a way (an additive's weight is 0 to 1): into a turn to the left (+x) or the right, forward or back */
   static const struct { const char *n; t3_vec3 ax; float deg; } LEANS[4] = { { "lean_l", { 0, 0, -1 }, 12 }, { "lean_r", { 0, 0, 1 }, 12 },
                                                                             { "lean_fw", { 1, 0, 0 }, 9 }, { "lean_bk", { -1, 0, 0 }, 7 } };
@@ -1052,6 +1093,8 @@ static void tree_make(rig *r, int kind) {
   {
     static const char *const ARMS[] = { "ShoulderR+", "ShoulderL+" };
     cw_animtree_set_filter(t, guard, ARMS, 2);
+    if (kind <= K_WARDEN)
+      guard = cw_animtree_layer(t, guard, cw_animtree_clip(t, "carry_pose"), "carry");
   }
   cw_blend_id base = cw_animtree_blend2(t, guard, cw_animtree_clip(t, "rest"), "resting");
   base = cw_animtree_blend2(t, base, cw_animtree_clip(t, "lying"), "lying");
@@ -1807,6 +1850,13 @@ void view_fixed(void) {
       float gw = r->armed * (facing ? 1 : cw_clampf((r->gv[1] - r->bs) / fmaxf(0.5f, r->gv[1] - r->gv[0]), 0, 1));
       r->guard += (gw - r->guard) * 0.1f;
       cw_animtree_set_param(t, "guard", r->guard);
+      if (a->kind <= K_WARDEN) {
+        static int no_carry = -1;
+        if (no_carry < 0) no_carry = getenv("ADV_PROBE_NOCARRY") != NULL;
+        float hold = a->weapon == 1 ? .64f : .45f;
+        r->carry += (hold * (1 - gw) - r->carry) * .1f;
+        cw_animtree_set_param(t, "carry", no_carry ? 0 : r->carry);
+      }
       if (a->kind == K_EMBER) {
         float target = tale_king_portrait() ? 1 : 0;
         r->court_pose += cw_clampf(target - r->court_pose, -.08f, .08f);
