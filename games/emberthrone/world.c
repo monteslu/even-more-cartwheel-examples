@@ -1378,6 +1378,24 @@ static void paint_land(void) {
       }
 #undef PATCH
       if (bl[i] > 0) over = ov[i], blend = bl[i]; /* a path's soft edge */
+      /* Ochre dust collects along the canyon road and between the two
+       * wheel tracks. Work on the control map after the ramps are laid
+       * down so the cuts through the sandstone get the same treatment. */
+      if (rgn[i]==RG_CANYON && z>110 && z<170 && x>136 && x<192 &&
+          (base==2 || base==3) && (over==2 || over==3)) {
+        float dust=fbm(x/4.f,z/6.f,1772,3);
+        float reach=smooth01(110,124,z)*(1-smooth01(150,170,z)) *
+                    smooth01(136,150,x)*(1-smooth01(179,192,x));
+        float verge=fabsf(x-160+1.7f*(vnoise(0,z/9.f,1773)-.5f));
+        float rut=1-smooth01(.16f,1.08f,fabsf(verge-1.24f));
+        float earth=base==2 ? 1.f : 0.f;
+        if (over!=base) earth+=((over==2 ? 1.f : 0.f)-earth)*blend/255.f;
+        float sand=smooth01(.21f,.66f,dust+.09f-.34f*rut);
+        earth*=1-reach*sand;
+        if (earth<.04f) base=over=3, blend=0;
+        else if (earth>.96f) base=over=2, blend=0;
+        else base=3, over=2, blend=(int)(255*earth);
+      }
       /* rock (in shadow) only on the steep, where the kit's rocks heap over it (place_cliffs, from 33 degrees); the gentler
        * flanks keep their region's ground; the hollow keeps its grass up to 45 degrees */
       bool hollow = slope > 0.55f && (rgn[i] >= 0 ? rgn[i] : world_region_at((float)x, (float)z)) == RG_MEADOW;

@@ -35,7 +35,7 @@ export const LAYERS = {
   grass: { ph: 'leafy_grass', mean: [66, 86, 36], sat: 1.0, contrast: 1.2, flat: 0.5, ao: 0.6, nrm: 1.3, ro: 0.9 },
   snow: { acg: 'Snow006', mean: [176, 186, 210], sat: 1.0, contrast: 1.5, flat: 0.5, ao: 0.4, nrm: 1.6, ro: 0.6 },
   dirt: { ph: 'forest_ground_04', mean: [104, 81, 57], sat: 0.95, contrast: 0.92, flat: 0.5, ao: 0.54, nrm: 0.85, ro: 0.9 },
-  sand: { ph: 'coast_sand_rocks_02', mean: [158, 116, 80], sat: 1.05, contrast: 1.15, flat: 0.6, ao: 0.6, nrm: 1.3, ro: 0.88 },
+  sand: { ph: 'coast_sand_rocks_02', mean: [152, 111, 69], sat: 0.68, contrast: 0.79, flat: 0.56, ao: 0.48, nrm: 0.84, ro: 0.88 },
   rock: { ph: 'rock_face', mean: [104, 94, 90], sat: 0.95, contrast: 1.3, flat: 0.4, ao: 0.7, nrm: 1.4, ro: 0.82 },
   mud: { ph: 'forest_floor', mean: [64, 66, 40], sat: 0.95, contrast: 1.15, flat: 0.5, ao: 0.6, nrm: 1.3, ro: 0.9 },
   cobble: { ph: 'mossy_cobblestone', mean: [112, 104, 90], sat: 1.0, contrast: 1.15, flat: 0.4, ao: 0.7, nrm: 1.3, ro: 0.78 },
