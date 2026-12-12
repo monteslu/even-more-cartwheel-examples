@@ -15,6 +15,7 @@ models/chest.glb
 models/chest_lid.glb
 models/cleaver.glb
 models/cliffs.glb
+models/cliffs.glb.cwimport
 models/crate.glb
 models/crystal.glb
 models/emberking.glb

@@ -535,6 +535,8 @@ seed = 12
 [node name="FieldGrass" parent="Terrain" type="TerrainScatter3D"]
 mesh = "models/verge_oats.glb"
 density = 2.6
+; Switch to the lighter mesh at the same distance as PathGrass.
+lod_distance = 11
 density_map = "world/foliage_field.png"
 layers = 41
 min_slope = 30
