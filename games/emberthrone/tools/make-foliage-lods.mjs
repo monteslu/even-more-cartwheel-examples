@@ -18,7 +18,7 @@
 // oak). Each flora file gets both here: the crown's cards seen most from outside (CROWN_LEVELS), the same vertices and material, each a
 // mesh and node of its own.
 //
-//   node games/emberthrone/tools/make-foliage-lods.mjs
+//   node games/emberthrone/tools/make-foliage-lods.mjs [flora_birch ...]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -156,7 +156,9 @@ function distantBark(index) {
   return index.constructor.from(out);
 }
 
-for (const name of FLORA) {
+const trees = process.argv.length > 2 ? process.argv.slice(2) : FLORA;
+for (const name of trees) if (!FLORA.includes(name)) throw new Error(`unknown tree ${name}`);
+for (const name of trees) {
   const file = join(MODELS, `${name}.glb`);
   const g = readGlb(file), json = g.json, ref = { bin: g.bin };
   // (appended last by this tool: their nodes, their meshes, their index lists)

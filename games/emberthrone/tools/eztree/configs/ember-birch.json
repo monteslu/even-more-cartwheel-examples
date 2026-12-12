@@ -17,7 +17,7 @@
  },
  "bark": {
   "texture": "../../../../../out/eztree-tex/Bark011/Bark011_1K-JPG_Color.jpg",
-  "tileMeters": 0.5,
+  "tileMeters": 1.35,
   "grade": {
    "sat": 0.4,
    "tint": [
@@ -25,7 +25,8 @@
     1,
     0.98
    ],
-   "gain": 1.25
+   "gain": 1.14,
+   "lenticels": 4202
   }
  },
  "leafNormalBlend": 0.65,

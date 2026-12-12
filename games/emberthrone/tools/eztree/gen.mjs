@@ -158,6 +158,29 @@ function writeGlb(outPath, name, prims, images) {
   fs.writeFileSync(outPath, Buffer.concat([header, ch(js.length, 0x4e4f534a), js, ch(binPad.length, 0x004e4942), binPad]));
 }
 
+// Paper birch has transverse lenticels and dark scars where the papery
+// surface has peeled. Wrap both axes so marks continue over the UV seam.
+function birchMarks(data, size, seed) {
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 192; i++) {
+    const scar = i < 17, x = Math.floor(rand()*size), y = Math.floor(rand()*size);
+    const w = size * (scar ? .04 + rand()*.095 : .006 + rand()**2*.052);
+    const h = size * (scar ? .005 + rand()*.015 : .0009 + rand()*.0024);
+    const lean = rand()*.18 - .09, depth = .35 + rand()*.52;
+    let drift = 0;
+    for (let u = -Math.floor(w); u <= w; u++) {
+      drift = drift*.92 + (rand()-.5)*h*.23;
+      const cy = y + Math.round(lean*u + drift + (scar ? h*.6*Math.cos(3*u/w) : 0));
+      const r = h * (1 - (u/w)**2) * (.74 + rand()*.48);
+      for (let v = -Math.ceil(r); v <= Math.ceil(r); v++) {
+        const a = depth * Math.min(1, r+1-Math.abs(v)) * (.82+.18*rand());
+        const p = 3 * (((cy+v+size)%size)*size + (x+u+size)%size);
+        for (let c=0; c<3; c++) data[p+c] *= 1-a;
+      }
+    }
+  }
+}
+
 async function gradeBark(srcPath, g, outPath, size) {
   const { data, info } = await sharp(srcPath).removeAlpha().resize(size, size).raw().toBuffer({ resolveWithObject: true });
   const t = g.tint ?? [1, 1, 1], sat = g.sat ?? 1, gain = g.gain ?? 1;
@@ -166,6 +189,7 @@ async function gradeBark(srcPath, g, outPath, size) {
     const c = [r, gg, b].map((v, k) => Math.min(1, Math.max(0, (lum + (v - lum) * sat) * t[k] * gain)));
     data[i] = c[0] * 255; data[i + 1] = c[1] * 255; data[i + 2] = c[2] * 255;
   }
+  if (g.lenticels) birchMarks(data, size, g.lenticels);
   await sharp(data, { raw: info }).jpeg({ quality: 88, mozjpeg: true }).toFile(outPath);
 }
 
