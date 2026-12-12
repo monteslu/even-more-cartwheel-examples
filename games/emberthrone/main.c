@@ -54,7 +54,7 @@ static struct {
   int players;
   cw_action move[4], cam[4], attack, heavy, dodge, use, lock, tonic, swap, guard, special;
   cw_node camera;
-  int32_t state, tick, region, kills, hits_taken, hits_landed, dodges, dodged, tells, keys, hearts, maul, route, boss_hp, deaths, rests, stuck;
+  int32_t state, tick, region, kills, hits_taken, hits_landed, dodges, dodged, tells, keys, hearts, charms, maul, route, boss_hp, deaths, rests, stuck;
   int32_t swings, crits, staggers, blocked, held, clears, stones, rumbles;
   int32_t hp[MAXP], stam[MAXP], px[MAXP], py[MAXP], pz[MAXP], pstate[MAXP], target, foes_live, rigs, feet, flags0, flags3, cam_clip_t, world_hash;
   uint32_t hash;
@@ -320,6 +320,7 @@ static void init(void *u) {
   cw_debug_i32("game.tells", &G.tells);
   cw_debug_i32("game.keys", &G.keys);
   cw_debug_i32("game.hearts", &G.hearts);
+  cw_debug_i32("game.charms", &G.charms);
   cw_debug_i32("game.maul", &G.maul);
   cw_debug_i32("game.route", &G.route);
   cw_debug_i32("game.boss_hp", &G.boss_hp);
@@ -441,7 +442,7 @@ static void fixed_update(void *u, double dt) {
   if (rested) save_journey();
   G.t_sim += (wall_s() - t0) * 1000;
   G.state = S.state, G.tick = (int32_t)S.tick, G.region = S.region, G.kills = S.kills, G.hits_taken = S.hits_taken, G.hits_landed = S.hits_landed;
-  G.dodges = S.dodges, G.dodged = S.dodged, G.tells = S.tells, G.keys = S.sv.keys, G.hearts = S.sv.hearts, G.maul = S.sv.maul, G.route = bot_route_index();
+  G.dodges = S.dodges, G.dodged = S.dodged, G.tells = S.tells, G.keys = S.sv.keys, G.hearts = S.sv.hearts, G.charms = S.sv.charms, G.maul = S.sv.maul, G.route = bot_route_index();
   G.boss_hp = S.boss >= 0 ? S.a[S.boss].hp : -1, G.deaths = S.deaths, G.rests = S.sv.rests, G.flags0 = (int32_t)S.sv.flags[0], G.flags3 = (int32_t)S.sv.flags[3];
   G.swings = S.swings, G.crits = S.crits, G.staggers = S.stagger, G.blocked = S.blocked, G.held = S.held_ticks, G.clears = S.clears, G.stones = S.stones_thrown, G.rumbles = g_rumble_n;
   G.target = S.a[0].target, G.hash = S.hash, G.world_hash = (int32_t)world_hash(), G.stuck = g_bot_stuck, G.cam_clip_t = S.cam_clip_t, G.cam_clip = S.cam_clip;

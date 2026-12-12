@@ -3,7 +3,7 @@
 // trees, crystals, the tonic flask, the cloud layer). Every pixel and vertex is made here by our own code. The brazier and
 // the pillar are generated meshes instead (tools/make-ai-props.sh); the rocks, the oaks and birches, the barrel, crate,
 // sacks and cart and the building materials come from the Quaternius kits (tools/make-stylized.mjs). Run:
-//   node games/emberthrone/tools/make-world-assets.mjs [textures] [props] [shrine]
+//   node games/emberthrone/tools/make-world-assets.mjs [textures] [props] [chest] [shrine]
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -41,6 +41,7 @@ const SETS = {
 
 // ── props ───────────────────────────────────────────────────────────────
 const DEFS = {
+  cedar: { set: 'cedar', metal: 0, rough: .81 },
   shrine_slate: { set: 'slate_vein', metal: 0 },
   electrum: { set: 'metal', tint: [.63,.32,.125], rough: .72, metal: .74, emissive: [.029,.013,.004] },
   shrine_glass: { set: null, tint: [.015,.14,.145], rough: .41, emissive: [.017,.23,.19] },
@@ -62,7 +63,7 @@ const DEFS = {
 };
 class Mats {
   constructor(glb) { this.glb = glb; this.idx = {}; }
-  get(n) { if (this.idx[n] === undefined) { const d = DEFS[n]; if (!d) throw new Error('no material ' + n); this.idx[n] = this.glb.pbr(n, n === 'shrine_slate' ? shrineMaps : TEX, d.set, d); } return this.idx[n]; }
+  get(n) { if (this.idx[n] === undefined) { const d = DEFS[n]; if (!d) throw new Error('no material ' + n); this.idx[n] = this.glb.pbr(n, n === 'shrine_slate' ? shrineMaps : n === 'cedar' ? chestMaps : TEX, d.set, d); } return this.idx[n]; }
 }
 function writeProp(name, fn) {
   const glb = new Glb(), M = new Mats(glb), m = new Mesher();
@@ -168,18 +169,80 @@ function tonic(m) { // the flask: a round glass belly, a cork, a strap
   lathe(m, 'glass', [[0, 0.0], [0.02, 0.09], [0.1, 0.12], [0.18, 0.1], [0.24, 0.04], [0.3, 0.035]], { n: 14 });
   m.cyl('wood', [0, 0.32, 0], 0.03, 0.05, { n: 10, uv: 0.2 });
 }
-function chest(m) { // the base: an iron-banded box, open at the top (the lid is chest_lid)
-  m.box('wood', [0, 0.3, 0], [1.0, 0.6, 0.62], { uv: 0.6 });
-  for (const x of [-0.42, 0.42]) m.box('iron', [x, 0.3, 0], [0.07, 0.62, 0.64], { uv: 0.4 });
-  m.box('gold', [0, 0.52, 0.32], [0.12, 0.12, 0.03], { uv: 0.2 });
+// Keep the footprint and the hinge at y=.6, z=-.31 in sync with chest_at.
+// Repeat the rosette on both faces so it reads from either approach.
+function chest(m) {
+  m.box('iron', [0,.058,0], [1.025,.116,.652], {uv:.47});
+  m.box('iron', [0,.127,0], [.94,.035,.56], {uv:.8});
+  for (const s of [-1,1]) {
+    for (let i=0; i<3; i++) {
+      const y=.19+i*.159;
+      m.box('cedar',[0,y,s*.275],[.996,.156,.062],{uv:.85,oy:i*.23});
+      m.box('cedar',[s*.467,y,0],[.064,.155,.49],{uv:.74,oy:i*.18});
+    }
+    for (const y of [.113,.561]) {
+      m.box('iron',[0,y,s*.29],[1.012,.068,.07],{uv:.47});
+      m.box('iron',[s*.485,y,0],[.05,.068,.575],{uv:.47});
+      m.box('gold',[0,y,s*.327],[1.024,.016,.009],{uv:.5});
+      m.box('gold',[s*.512,y,0],[.01,.016,.64],{uv:.5});
+    }
+    for (const x of [-.425,.425]) {
+      m.box('iron',[x,.334,s*.319],[.1,.523,.028],{uv:.48});
+      for (const y of [.153,.333,.513]) m.cyl('gold',[x,y,s*.335],.018,.014,{axis:'z',n:8});
+    }
+    // Octagonal side plates and lock rosettes.
+    m.cyl('iron',[s*.5,.346,0],.128,.031,{axis:'x',n:12});
+    m.cyl('gold',[s*.52,.346,0],.082,.018,{axis:'x',n:8});
+    m.cyl('iron',[0,.408,s*.314],.147,.044,{axis:'z',n:8});
+    m.cyl('gold',[0,.408,s*.34],.11,.02,{axis:'z',n:8});
+    m.cyl('iron',[0,.408,s*.354],.054,.015,{axis:'z',n:8});
+    m.cyl('gold',[0,.408,s*.364],.026,.014,{axis:'z',n:6});
+    for (const x of [-.245,.245]) m.cyl('gold',[x,.36,s*.308],.04,.015,{axis:'z',n:4});
+  }
 }
-function chestLid(m) { // hinged along its back edge at the origin
-  m.box('wood', [0, 0.1, 0.31], [1.0, 0.2, 0.62], { uv: 0.6 });
-  m.cyl('wood', [0, 0.2, 0.31], 0.31, 1.0, { axis: 'x', n: 12, uv: 0.6 });
-  for (const x of [-0.42, 0.42]) m.cyl('iron', [x, 0.2, 0.31], 0.325, 0.07, { axis: 'x', n: 12, uv: 0.4 });
+function chestLid(m) {
+  // Each strip is a half barrel. Close the inner surface and both ends
+  // so the open lid has a lining and the straps turn over the crown.
+  const steps=16;
+  const point=(x,a,r)=>[x,.06+r*Math.sin(a),.31+r*Math.cos(a)];
+  function band(mat, x, w, inner, outer) {
+    const l=x-w/2, h=x+w/2;
+    for(let i=0;i<steps;i++) {
+      const a=Math.PI*i/steps, b=Math.PI*(i+1)/steps;
+      for (const r of [inner,outer]) {
+        const sign=r===outer ? 1 : -1;
+        const normal=t=>[0,sign*Math.sin(t),sign*Math.cos(t)];
+        const u=a*.45, v=b*.45;
+        m.quad(mat,point(l,a,r),point(h,a,r),point(h,b,r),point(l,b,r),null,
+          [l,u],[h,u],[h,v],[l,v],[normal(a),normal(a),normal(b),normal(b)]);
+      }
+      for (const p of [l,h]) m.quad(mat,point(p,a,inner),point(p,b,inner),point(p,b,outer),point(p,a,outer),
+        [p===l?-1:1,0,0],[a,.1],[b,.1],[b,.15],[a,.15]);
+    }
+  }
+  band('cedar',0,.998,.27,.307);
+  for (const s of [-1,1]) {
+    band('iron',s*.425,.096,.306,.326);
+    band('gold',s*.425,.026,.325,.332);
+    band('gold',s*.112,.019,.306,.312);
+    m.box('iron',[0,.032,.31+s*.293],[1.026,.066,.071],{uv:.55});
+    m.box('gold',[0,.045,.31+s*.329],[1.028,.017,.01],{uv:.52});
+    m.box('iron',[s*.486,.032,.31],[.051,.066,.536],{uv:.55});
+    for(let i=0;i<steps;i++) {
+      const a=Math.PI*i/steps, b=Math.PI*(i+1)/steps;
+      for(const d of [-1,1]) {
+        const x=s*(.484+d*.015);
+        m.tri('iron',[x,.06,.31],point(x,a,.302),point(x,b,.302),[s*d,0,0],
+          [.5,.5],[.5+.45*Math.cos(a),.5+.45*Math.sin(a)],[.5+.45*Math.cos(b),.5+.45*Math.sin(b)]);
+      }
+    }
+    m.cyl('gold',[s*.501,.171,.31],.073,.018,{axis:'x',n:8});
+    m.cyl('iron',[s*.31,0,0],.038,.18,{axis:'x',n:10});
+  }
 }
 // The shrine's only stone texture is packed into the glb. Split mineral
 // seams run diagonally through the blue slate, with pale quartz in the cut.
+const chestMaps = join(ROOT, '../../../out/chest-maps');
 const shrineMaps = join(ROOT, '../../../out/shrine-maps');
 function slate(u, v, o) {
   const grain = fbm(u,v,85,3,509), cloud = fbm(u,v,6,5,514);
@@ -337,9 +400,14 @@ if (want('props') || want('shrine')) {
   writeProp('shrine', shrine);
   writeProp('crystal', crystal);
 }
+if (want('props') || want('chest')) {
+  writeSet(chestMaps, 'cedar', bake(256, planks({color: [.41,.195,.089], n: 4, seed: 519, wet: .24})), 1.35);
+  writeProp('chest', chest);
+  writeProp('chest_lid', chestLid);
+}
 if (want('props')) {
   for (const [n, f] of [['sword', sword], ['maul', maul], ['spear', spear], ['bigaxe', bigaxe], ['heart', heart], ['charm', charm], ['tonic', tonic],
-    ['chest', chest], ['chest_lid', chestLid], ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
+    ['tree', tree], ['tree_gold', treeGold], ['mangrove', mangrove], ['pine', pine],
     ['lever', lever], ['lever_arm', leverArm], ['banner', banner], ['lantern_post', lanternPost]]) writeProp(n, f);
   { const m0 = new Mesher(); }
   writeProp('key_sun', (m) => key(m, 'gold')());

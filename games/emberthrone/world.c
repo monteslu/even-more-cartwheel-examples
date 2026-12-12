@@ -379,6 +379,12 @@ static float land_ex(float x, float z, int *paint, int *region, int *over, int *
     if (w > 0.7f) pt = RAMPS[i].paint, ob = 0;
     else if (w > 0.45f && (w - 0.45f) / 0.25f > ob) ob = (w - 0.45f) / 0.25f, opt = RAMPS[i].paint; /* a soft edge into what is beside it (narrow: a blended texel reads two layers) */
   }
+  /* Packed soil shows through the broken rim of the treasury floor. */
+  if (rg==RG_CANYON && x>196 && x<218 && z>96 && z<113) {
+    float margin=fminf(x-196,113-z) + 2*fbm(x/4,z/3,1560,2);
+    if (margin>3) pt=2, ob=0;
+    else if (margin>1) opt=2, ob=.5f*(margin-1);
+  }
   /* A worn spur joins the shrine to the cart track. */
   if (x > 186 && x < 199 && z > 433 && z < 456) {
     float t = cw_clampf((z-436)/12,0,1);
@@ -1636,6 +1642,140 @@ static void thorn_court(void) {
   sun_dial(true);
 }
 
+/* Treasury above the east ramp. The fan is cut in the north face.
+ * Roll the blocks in the plane of the wall, including their normals. */
+static void treasury_stone(float x,float y,float z,float w,float h,float d,float angle,int finish) {
+  static const float tone[][3] = {
+    { .7f,.73f,.75f }, { .27f,.345f,.395f }, { 1.65f,.83f,.22f }, { .85f,.78f,.62f }
+  };
+  mbuf *b=&MB[RG_CANYON][finish ? MT_FLAG : MT_STONE_RED];
+  int start=b->nv;
+  mb_box(b,x,y,z,w/2,h/2,d/2,0,finish ? 5 : 4);
+  float s=cw_sin(angle), c=cw_cos(angle);
+  for (int i=start;i<b->nv;i++) {
+    float *p=b->p+3*i,*n=b->n+3*i;
+    float dx=p[0]-x,dy=p[1]-y,nx=n[0],ny=n[1];
+    p[0]=x+c*dx-s*dy; p[1]=y+s*dx+c*dy;
+    n[0]=c*nx-s*ny; n[1]=s*nx+c*ny;
+    for (int k=0;k<3;k++) b->c[3*i+k]*=tone[finish][k];
+  }
+}
+/* Broken pavement follows the heightfield. The chevrons on the
+ * central runner point up the last few metres to the coffer. */
+static void treasury_floor(void) {
+  static const float tones[][3]={
+    {.64f,.57f,.49f},{.35f,.45f,.54f},{.19f,.27f,.35f},
+    {1.09f,.71f,.32f},{.52f,.25f,.18f}
+  };
+  mbuf *b=&MB[RG_CANYON][MT_FLAG];
+  for (int i=-13;i<=7;i++) for (int j=-5;j<=10;j++) {
+    float wear=hash01(i,j,1937);
+    if (j>8.2f+2.3f*hash01(i,0,1940)) continue;
+    if (i < -9-3.8f*hash01(0,j,1941)) continue;
+    float x=210+i, z=101+j;
+    /* One colour per facet, so both sides of each inlaid point
+     * share an edge without an extra surface on top of the floor. */
+    for (int k=0;k<4;k++) {
+      static const int corner[][2]={{-1,-1},{-1,1},{1,1},{1,-1}};
+      int a=abs(i);
+      int tone=wear<.29f ? 1 : 0;
+      if (a==3 || j== -4) tone=2;
+      if (a<=2 && j>=-3) {
+        tone=1;
+        if (a==2) tone=(k==(i>0 ? 2 : 0)) ? 3 : 2;
+        if (a<2) {
+          int band=(j+8-a)%3;
+          bool upper=k==3 || (a && k==(i<0 ? 0 : 2));
+          tone=band==0 ? (upper ? 2 : 3) : band==1 ? (upper ? 3 : 4) : 2;
+        }
+      }
+      if (wear<.09f && j>=6) tone=0;
+      mb_reserve(b,3,3);
+      for (int v=0;v<3;v++) {
+        int n=b->nv++, idx=(k+v)%4;
+        float px=x+(v==2 ? 0 : .5f*corner[idx][0]);
+        float pz=z+(v==2 ? 0 : .5f*corner[idx][1]);
+        b->p[3*n]=px; b->p[3*n+1]=world_height(px,pz)+.03f; b->p[3*n+2]=pz;
+        b->n[3*n]=0; b->n[3*n+1]=1; b->n[3*n+2]=0;
+        b->uv[2*n]=(px-210)/5+wear; b->uv[2*n+1]=(pz-101)/5;
+        for (int t=0;t<3;t++) b->c[3*n+t]=tones[tone][t]*(.68f+.31f*wear);
+        b->ix[b->ni++]=n;
+      }
+    }
+  }
+}
+static void treasury(void) {
+  treasury_floor();
+  /* A terminal pier stands above the low end of the east wall. */
+  treasury_stone(218,29.2f,112.1f,1.95f,10.4f,2.08f,0,0);
+  col_box(RG_CANYON,218,29.2f,112.1f,.975f,5.2f,1.04f,0);
+  for (int i=0;i<3;i++) {
+    float y=i==0 ? 27.48f : i==1 ? 33.52f : 34.42f;
+    treasury_stone(218,y,112.1f,2.22f,.39f,2.31f,0,3);
+    treasury_stone(218,y+.23f,112.1f,2.09f,.1f,2.21f,0,2);
+  }
+  treasury_stone(216.97f,30.57f,112.1f,.2f,5.67f,.97f,0,1);
+  treasury_stone(216.82f,30.59f,112.1f,.14f,5.69f,.19f,0,2);
+  /* The existing parapets carry the returns. Leave the entire floor
+   * open for the skirmish, the chest approach and the moving camera. */
+  const int R=RG_CANYON;
+  wall(R,MT_STONE_RED,196,96,218,96,1.15f,.68f);
+  wall(R,MT_STONE_RED,218,96,218,112,1.15f,.68f);
+  treasury_stone(210,30,95.62f,10,11,1.06f,0,1);
+  col_box(R,210,30,95.88f,5,5.5f,.89f,0);
+  for (int i=-2;i<=2;i++) {
+    float top=38.5f-.7f*abs(i);
+    treasury_stone(210+i*1.93f,(top+34)/2,95.56f,1.96f,top-34,1.02f,0,0);
+    treasury_stone(210+i*1.93f,top,95.56f,2,.28f,1.39f,0,3);
+  }
+  for (int side=-1;side<=1;side+=2) {
+    float x=210+4.6f*side;
+    treasury_stone(x,31.7f,95.87f,1.26f,13.8f,1.75f,0,0);
+    treasury_stone(x,32.1f,96.76f,.63f,10.7f,.29f,0,1);
+    treasury_stone(x,32.6f,96.92f,.104f,9.7f,.09f,0,2);
+    for (int k=0;k<3;k++) {
+      float y=k==0 ? 27.5f : k==1 ? 37.6f : 38.47f;
+      treasury_stone(x,y,95.87f,1.57f,.31f,2.03f,0,3);
+      treasury_stone(x,y+.18f,95.87f,1.45f,.085f,1.88f,0,2);
+    }
+    treasury_stone(x,39.33f,95.87f,.65f,1.38f,.75f,0,1);
+    treasury_stone(x,40.06f,95.87f,.77f,.19f,.87f,0,2);
+  }
+  /* Gilded rays spread up from the sill behind the reward. */
+  for (int i=-12;i<=12;i++) {
+    float a=i*CW_PI/24, s=cw_sin(a), c=cw_cos(a);
+    float len=i%2 ? 1.74f : 2.65f;
+    treasury_stone(210+s*(1+len/2),30.4f+c*(1+len/2),96.28f,
+                   i%2 ? .073f : .157f,len,.26f,-a,2);
+    treasury_stone(210+s*4.02f,30.4f+c*4.02f,96.35f,.555f,.65f,.53f,-a,i%3 ? 3 : 2);
+    treasury_stone(210+s*4.48f,30.4f+c*4.48f,96.22f,.608f,.19f,.41f,-a,0);
+  }
+  for (int j=0;j<3;j++)
+    treasury_stone(210,30.4f,96.38f+j*.12f,1.86f-j*.5f,1.86f-j*.5f,.24f,CW_PI/4,j==1 ? 1 : 2);
+  for (int i=-3;i<=3;i++)
+    treasury_stone(210+i,28.26f,96.21f,.86f,2.59f,.26f,0,0);
+  treasury_stone(210,29.48f,96.35f,7.97f,.17f,.39f,0,2);
+  treasury_stone(216.34f,29.8f,95.96f,2.36f,11.5f,1.08f,0,0);
+  treasury_stone(216.34f,35.57f,95.96f,2.56f,.39f,1.46f,0,3);
+  col_box(R,216.34f,29.8f,95.96f,1.18f,5.75f,.54f,0);
+  /* Step the side walls down to the ends of the old stonework. */
+  for (int i=0;i<7;i++) {
+    bool east=i>=3;
+    int k=east ? i-3 : i;
+    float x=east ? 218 : 203-2.76f*k, z=east ? 97.8f+3.45f*k : 96;
+    float top=(east ? 36.4f : 33.7f)-k*2.13f;
+    float w=east ? 1.26f : 2.79f, d=east ? 3.48f : 1.26f;
+    treasury_stone(x,(top+24)/2,z,w,top-24,d,0,0);
+    col_box(R,x,(top+24)/2,z,w/2,(top-24)/2,d/2,0);
+    treasury_stone(x,top,z,w+.21f,.36f,d+.23f,0,3);
+    treasury_stone(x,top-.39f,z,w+.09f,.08f,d+.1f,0,2);
+    if (east) {
+      treasury_stone(x-.66f,(top+27)/2,z,.24f,top-27,2.37f,0,1);
+      treasury_stone(x-.81f,(top+27)/2,z,.19f,top-27,.26f,0,2);
+    }
+  }
+}
+
 static void build_canyon(void) {
   thorn_court();
   const int R = RG_CANYON;
@@ -1646,7 +1786,7 @@ static void build_canyon(void) {
   /* Low spreading crowns break the straight line where the rock meets
    * the grass. Keep the stair clear between the two largest trees. */
   static const float GOLD[][3] = {
-    {143,144,1.19f}, {176,168,1.04f}, {182,113,.93f}, {149,115,1.19f}, {205,98,.9f}
+    {143,144,1.19f}, {176,168,1.04f}, {182,113,.93f}, {149,115,1.19f}, {200,98,.94f}
   };
   for (int i = 0; i < (int)CW_ARRAY_LEN(GOLD); i++)
     flora_fixed(R, SP_OAK, GOLD[i][0], GOLD[i][1], GOLD[i][2]);
@@ -1666,9 +1806,8 @@ static void build_canyon(void) {
     prop_solid(R, "pillar", x, z, a, 1.0f, 0.55f, 0.05f, 0.45f, 4.6f);
   }
   /* the terrace: low walls and the maul's chest */
-  wall(R, MT_STONE, 196, 96, 218, 96, 1.0f, 0.6f);
-  wall(R, MT_STONE, 218, 96, 218, 112, 1.0f, 0.6f);
-  chest(R, 210, 101, CW_PI, IT_MAUL, 3);
+  treasury();
+  chest(R, 210, 101, 0, IT_MAUL, 3);
   pickup(R, 121, 108, IT_HEART, 4);
   /* the passage east, and the cracked wall across it */
   barrier(OB_CRACKED, R, MT_STONE, 214, 137.4f, CW_PI / 2 + 0.11f, 7.0f, 4.2f, 0.9f, 0, 5, 0);
@@ -2547,7 +2686,7 @@ static void build_heights(void) {
     frost_course(x,z,top+.21f,top+.27f,.96f,.001f,MT_MARBLE,1.7f);
     col_box(R,x,(base+top)/2,z,.96f,(top-base)/2+.12f,.96f,a);
   }
-  chest(R, 455, 100, CW_PI / 2, IT_HEART, 10);
+  chest(R, 455, 100, -CW_PI / 2, IT_HEART, 10);
   /* the bridge over the gorge on the cliff path: a timber deck on stone piers, rails both sides */
   {
     float x0 = 283, x1 = 257, y0 = 44.0f, y1 = 43.2f;
@@ -2894,7 +3033,7 @@ static void build_wood(void) {
   const int R = RG_WOOD;
   shrine(R, 448, 322, -CW_PI / 2);
   for (int k = 0; k < 9; k++) { float a = (float)k / 9 * CW_TAU, x = 492 + cw_cos(a) * 9, z = 348 + cw_sin(a) * 9; prop_solid(R, k % 2 ? "rock_moss_a" : "outcrop_a", x, z, a, k % 2 ? 0.8f : 0.48f, 1.45f, 0.21f, 0.78f, k % 2 ? 0.56f : 2.15f); }
-  chest(R, 510, 362, CW_PI, IT_CHARM, 11);
+  chest(R, 510, 362, 0, IT_CHARM, 11);
   /* Anchor each pool of warm light to the underside of a mature cap.
    * The little fruiting bodies at its foot share the same instanced tile. */
   static const float CLUMPS[][3] = {
@@ -3692,6 +3831,11 @@ void world_colour(float x, float y, float z, float dt) {
   float landing = w[RG_CANYON]/sum*smooth01(86,96,z)*(1-smooth01(108,123,z));
   t.expo *= 1+.065f*wood+.096f*landing;
   t.sun_e *= 1-.18f*wood*smooth01(120,136,z);
+  float terrace = w[RG_CANYON]/sum*smooth01(185,202,x)*(1-smooth01(112,126,z))*smooth01(81,99,z);
+  t.amb_e *= 1+.57f*terrace;
+  t.hemi *= 1+.46f*terrace;
+  t.expo *= 1-.052f*terrace;
+  t.sun_e *= 1-.34f*terrace;
   /* Give the guide and the trees behind her some headroom in the morning light. */
   float grove = smooth01(249,275,z)*w[RG_MEADOW]/sum;
   t.sun_e *= 1+.075f*w[RG_MEADOW]/sum-.355f*grove;
@@ -3864,7 +4008,8 @@ static void place_trees(void) {
     {139,141,.72f}, {141,151,1.07f}, {148,135,.68f},
     {144,120,.85f}, {150,110,.63f}, {151,121,.54f},
     {175,158,.96f}, {179,153,.69f}, {188,143,1.16f},
-    {186,140,.59f}, {200,127,1.12f}, {193,124,.86f}
+    {186,140,.59f}, {200,127,1.12f}, {193,124,.86f},
+    {212,115,1.24f}, {215,117,.69f}
   };
   for (int i=0; i<(int)CW_ARRAY_LEN(canyon); i++)
     add_tree(RG_CANYON,SP_OAK,canyon[i][0],canyon[i][1],canyon[i][2],
@@ -4559,7 +4704,8 @@ static bool place_cliffs_step(void) {
     /* Broken, lower shelves between the free-standing fins. */
     {139,154,6,6,.48f}, {142,139,5,5,-.31f}, {138,125,7,9,.7f},
     {183,149,7,7,-.37f}, {192,144,5,6,.25f}, {200,127,8,11,-.6f},
-    {180,109,6,6,.47f}, {174,111,4,4,-.32f}
+    {180,109,6,6,.47f}, {174,111,4,4,-.32f},
+    {225,103,7,24,.41f}, {229,113,10,19,-.3f}, {222,118,5,8,.64f}
   };
   for (int j = 0; j < (int)CW_ARRAY_LEN(fins); j++) {
     float x = fins[j][0], z = fins[j][1], w = fins[j][2], h = fins[j][3], yaw = fins[j][4];
@@ -4862,6 +5008,7 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
       int rg = -1;
       land(x, z, NULL, &rg);
       if (rg < 0 || !FOLIAGE_IN[rg]) continue;
+      if (rg == RG_CANYON && x>198 && x<218 && z>96 && z<111) continue;
       /* the nearest path or stair edge (negative inside it) */
       float dp = 1e9f;
       for (int k = 0; k < NRAMPS; k++) {
