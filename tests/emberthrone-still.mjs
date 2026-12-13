@@ -95,6 +95,25 @@ async function run(engine) {
       await h.shot(out.raw);
       out.rawStale = (await h.command('still')).stale;
     }
+    // Keep the edge views above, then face the doors from the path.
+    // The old view can show a pier instead of the shut leaf. Use the
+    // reverse face because the keep drops away on the far side.
+    for (const o of objs.filter(o => o.kind === 3)) {
+      await h.command('from ' + ROUTE_OF[o.region]);
+      await h.step(35);
+      const yaw = o.yaw + Math.PI;
+      await h.command(`groundcam ${o.x + Math.sin(yaw)*7} ${o.z + Math.cos(yaw)*7} 2.6 -8 ${yaw*180/Math.PI}`);
+      const face = [];
+      for (const done of [0, 1]) {
+        await h.command(`still obj ${o.obj} ${done}`);
+        await h.step(30);
+        const f = join(OUT, `${gpu}-${tag}-door${o.obj}-${done}.png`);
+        await h.shot(f);
+        face.push(f);
+      }
+      out.movers[o.obj].face = face;
+      await still('door ' + o.obj + ' from the path');
+    }
     return out;
   } finally { await h.close(); }
 }
@@ -118,6 +137,19 @@ for (const route of AREAS) {
 }
 for (const o of Object.values(kept.movers)) {
   const e = eng.movers[o.obj];
+  if (o.face) {
+    say(o.face.every((f, i) => differ(f, e.face[i]) === 0), `${gpu} door ${o.obj} from the path matches the full update in both states`);
+    // Count substantial changes in the middle of the doorway. Moving
+    // foliage around its edges or a little temporal noise cannot pass.
+    const [a, b] = o.face.map(f => readPng(f));
+    let changed = 0, total = 0;
+    for (let y = Math.floor(a.h*.42); y < a.h*.58; y++) for (let x = Math.floor(a.w*.46); x < a.w*.54; x++) {
+      const j = 3*(y*a.w+x);
+      if (Math.abs(a.rgb[j]-b.rgb[j]) + Math.abs(a.rgb[j+1]-b.rgb[j+1]) + Math.abs(a.rgb[j+2]-b.rgb[j+2]) > 60) changed++;
+      total++;
+    }
+    say(changed > total/2, `${gpu} door ${o.obj} clears the opening (${changed}/${total} centre pixels changed)`);
+  }
   const ds = differ(o.shut, e.shut), dop = differ(o.open, e.open), moved = differ(o.shut, o.open);
   say(ds === 0 && dop === 0, `${gpu} object ${o.obj} (${KIND[o.kind]}, region ${o.region}) shut and open against the engine's whole update: ${ds === 0 && dop === 0 ? 'the same to the bit' : `pixels that differ ${ds}, ${dop}`}`);
   say(moved > 0, `${gpu} object ${o.obj} (${KIND[o.kind]}) seen to change: ${moved} pixels between shut and open`);

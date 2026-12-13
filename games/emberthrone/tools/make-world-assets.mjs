@@ -523,6 +523,7 @@ if (want('luts')) {
   const toe = sig(0), span = sig(1)-toe;
   const film = x => .008+.976*(.135*x+.865*(sig(x)-toe)/span);
   const lines = ['TITLE "emberthrone dusk"', `LUT_3D_SIZE ${N}`];
+  const samples = [];
   for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
     const rgb = [r,g,b].map(c=>film(c/(N-1)));
     const l = .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
@@ -530,7 +531,20 @@ if (want('luts')) {
     const cool = (1-smooth(.09,.52,l))*smooth(0,.09,l);
     const warm = smooth(.38,.84,l);
     const split = [-.016*cool+.022*warm, .004*cool+.004*warm, .037*cool-.031*warm];
-    const c = rgb.map((x,k)=>Math.max(0,Math.min(1,l+(x-l)*sat+split[k]+.112*l*(1-l)*Math.tanh(6*(l-.42)))));
+    // Ease vivid leaves toward olive in sunlight and pine in shade.
+    // Work on the excess green after the curve to keep neutral ramps intact.
+    const leaf = Math.max(0, rgb[1]-Math.max(rgb[0],rgb[2]));
+    const sun = smooth(.09,.68,l);
+    const red = leaf*(.15+.32*sun), blue = leaf*(.32-.22*sun);
+    // Balance the red and blue shifts against green to retain luminance.
+    const tint = [red, -(.2126*red+.0722*blue)/.7152, blue];
+    const c = rgb.map((x,k)=>Math.max(0,Math.min(1,l+(x-l)*sat+split[k]+tint[k]+.112*l*(1-l)*Math.tanh(6*(l-.42)))));
+    // A narrow hue key can reverse a ramp even when whole-frame contrast passes.
+    for (const [k, offset] of [1,N,N*N].entries()) {
+      if ([r,g,b][k] && c[k] < samples[samples.length-offset][k])
+        throw new Error(`Reversed ${'RGB'[k]} ramp at ${r},${g},${b}`);
+    }
+    samples.push(c);
     lines.push(c.map(x=>x.toFixed(5)).join(' '));
   }
   writeFileSync(join(ROOT, 'grade', 'contrast.cube'), lines.join('\n') + '\n');

@@ -217,17 +217,21 @@ the tops of the shoulders (capsules the size of the figures' own skin), on the f
 ledge moves them with the body instead of flinging them. The lancers' coats swing too: five chains of three bones round
 the coat's sides and back, from a seam at the waist set clear of the thighs, linked across into one cloth (the engine's
 skirt mode) that a stride spreads, flares on a stop and settles, with capsules on the thighs, the shins and the feet
-keeping the legs inside it. The Tidecaller's robe is open down the front: a floor-length robe whose opening is about a sixth
-of its round at the hem and a third at the waist, so a stride steps out through it instead of through the
-cloth. Seven chains of four bones swing it the same way (skirt mode, OPEN), damped harder than the coat: five round its
-sides and back and one down the middle of each front panel (tools/chars/robe-front.mjs). The front panels were once
-skinned to the thighs from the hips to the hem, and a thigh raised on a stair or swung through a turn about at a run
-stood a whole panel out level with the hips as one stiff board; on their own chains a raised knee lifts the cloth, which
-falls from it and swings back (its hem rises at most about 0.6 of the way to the hips, on the back panels on a turn at
-a run, against 1.8 for the thigh-carried panels). Her leg capsules are 10 cm, between the shared 8.5 cm and the outfit's
-fuller legs, so the cloth keeps off them without resting on a knee raised on a stair. On the closed robe it replaced the
-outfit's legs came 18 to 44 cm out through the cloth over the hair test's run (a closed ring cannot let a stair-climbing
-knee through); on the open one at most about 2 cm, where a raised knee meets the cloth below the waist. Feet are planted on slopes, stairs and stones at every pace (FootPlacement3D on the physics ground, each kind's
+keeping the legs inside it. The Tidecaller's floor-length robe opens down the front. Five chains of four bones carry the
+sides and back, and two more carry the pleats at the front. The shorter coat needs more damping to settle on a stop.
+The robe uses a stronger spring and more clearance so the rear panels fall behind the knees after a reversal.
+
+The top edge stays on the hips. Below the belt, each pleat gradually transfers its weight to the front chain on
+that side. A little extra fabric over the thighs lets a knee lift on a stair without carrying the whole panel up
+with it. The inner face of the belt extends to the tunic so the join stays closed as the torso turns. The normal
+map keeps the weave shallow by reconstructing the third component after reducing the relief.
+
+Run `node tests/emberthrone-hair.mjs run build/cart-wgpu/carts out/cloth --only tidecaller,lancer` on the playable
+cart, then `node tests/emberthrone-hair.mjs measure out/cloth --only tidecaller,lancer`. Check the moving waist with
+`node tests/emberthrone-waist.mjs out/cloth/tidecaller-on`. It casts rays at belt height in hip space on each
+recorded pose. Recessing the lining should expose a gap.
+
+Feet are planted on slopes, stairs and stones at every pace (FootPlacement3D on the physics ground, each kind's
 ankle height); the dead fall as ragdolls. The figures' double-sided cloth (the robe, the coats: a thin shell) casts the
 sun's shadow from its back faces only, and the sun's shadow lookups sit 5 cm off each surface along its normal: drawn
 both ways round at the very depth of the cloth it shades, the robe's own shadow fell on it in fine dark streaks. Each
@@ -264,9 +268,9 @@ region's colours (the outfit's material tinted per kind and region).
   springs off, the hair carried by the head), the springs without collisions, slack undamped chains and the garments'
   chains left unlinked, each failing its check, and the robe's old rig failing the legs; the closed robe before it, run
   as an old build, fails the legs too. The robe's hem rises at most 0.75 of the way to the hips over the run (the same
-  poses through the 0.63.0 robe, its front panels on the thighs, the control: 1.8), and its lit cloth as drawn (the body's
-  native-scale crops of every moment) steps against its neighbours on at most 21% of its pixels (the 0.63.0 shading, the
-  cloth casting both faces with no normal bias, the control: about 30%, shadow acne). It writes native-scale strips of
+  poses through the 0.63.0 robe, its front panels on the thighs, exceed this limit). At most 21% of the lit cloth
+  pixels may show sharp steps against their neighbours. The control casts shadows from both faces with zero bias
+  and pushes the skirt weave back to coarse relief. The test writes native-scale strips of
   each turn and stop round the head and the body.
 - `tests/emberthrone-flash.mjs`: no strobing, on the engine's flash check (WCAG 2.3.1 and the Harding thresholds,
   every frame). Two runs: eight seconds of the bot's journey, and three and a half seconds of the Tidecaller's fight from

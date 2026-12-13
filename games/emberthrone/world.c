@@ -1257,6 +1257,54 @@ static int pickup(int rg, float x, float z, int item, int flag) {
   OBJ_PART[i] = l;
   return i;
 }
+static t3_material *world_material_vc(int mt);
+
+/* A single moving leaf, including the raised trim on both faces. The
+ * vertices are local to the hinge assembly, so set their colour here
+ * rather than sampling the terrain at the origin. */
+static void door_trim(mbuf *m, float x, float y, float z, float w, float h, float depth,
+                      float roll, t3_color tint) {
+  int first = m->nv;
+  mb_box(m, x,y,z, w*.5f,h*.5f,depth*.5f, 0, 2.2f);
+  float c = cw_cos(roll), s = cw_sin(roll);
+  for (int i = first; i < m->nv; i++) {
+    float *p = m->p + 3*i, *n = m->n + 3*i, *col = m->c + 3*i;
+    float dx = p[0]-x, dy = p[1]-y, nx = n[0], ny = n[1];
+    p[0] = x + c*dx - s*dy; p[1] = y + s*dx + c*dy;
+    n[0] = c*nx - s*ny; n[1] = s*nx + c*ny;
+    float dry = .52f + .48f*cw_clampf(p[1]/1.35f, 0, 1);
+    col[0] = tint.r*dry; col[1] = tint.g*dry; col[2] = tint.b*dry;
+  }
+}
+
+static void shortcut_door(mbuf *m, float w, float h, float thick) {
+  const t3_color oak = {.48f,.32f,.27f}, dark = {.072f,.095f,.14f}, gold = {1.24f,.94f,.42f};
+  door_trim(m, 0,h*.5f,0, w,h,thick, 0, oak);
+  for (int side = -1; side <= 1; side += 2) {
+    float face = side*thick*.5f;
+    for (int end = -1; end <= 1; end += 2) {
+      float x = end*(w*.5f-.125f);
+      door_trim(m, x,h*.5f,face, .21f,h-.04f,.064f, 0, dark);
+      float y = end > 0 ? h-.33f : .78f;
+      door_trim(m, 0,y,face, w-.07f,.19f,.09f, 0, dark);
+      door_trim(m, 0,y,face+side*.05f, w-.15f,.032f,.016f, 0, gold);
+      for (int j = -2; j <= 2; j++)
+        door_trim(m, j*(w-.34f)*.25f,y,face+side*.061f, .092f,.092f,.028f, CW_PI*.25f, gold);
+    }
+    /* A lozenge surrounds the pull, with light catching the inner edge. */
+    float cy = (h+.45f)*.5f;
+    for (int i = 0; i < 4; i++) {
+      float a = (2*i+1)*CW_PI*.25f;
+      float dx = cw_sin(a), dy = cw_cos(a);
+      door_trim(m, .55f*dx,cy+.55f*dy,face, 1.1f,.12f,.068f, -a, dark);
+      door_trim(m, .505f*dx,cy+.505f*dy,face+side*.037f, 1.01f,.025f,.015f, -a, gold);
+    }
+    door_trim(m, 0,cy,face, .35f,.35f,.08f, CW_PI*.25f, dark);
+    door_trim(m, 0,cy,face+side*.052f, .18f,.18f,.036f, CW_PI*.25f, gold);
+    door_trim(m, 0,cy-.115f,face+side*.09f, .064f,.30f,.08f, 0, gold);
+  }
+}
+
 /* a panel that blocks a way (a gate's bars, a door, a cracked wall): its own node and body */
 static int barrier(int kind, int rg, int mt, float x, float z, float yaw, float w, float h, float thick, int item, int flag, int side) {
   float y = ground_min(x, z, w / 2, thick / 2, yaw) - 0.3f;
@@ -1269,8 +1317,25 @@ static int barrier(int kind, int rg, int mt, float x, float z, float yaw, float 
     for (int b = 0; b < bars; b++) mb_box(&m, ((float)b + 0.5f) / (float)bars * w - w / 2, (top - y) / 2, 0, 0.05f, (top - y) / 2, 0.05f, 0, 2);
     for (int r = 0; r < 3; r++) mb_box(&m, 0, 0.6f + (float)r * (top - y - 1) / 2, 0, w / 2, 0.08f, 0.07f, 0, 2);
   } else if (kind == OB_DOOR) {
-    mb_box(&m, 0, (top - y) / 2, 0, w / 2, (top - y) / 2, thick / 2, 0, 2.2f);
-    for (int r = 0; r < 2; r++) mb_box(&m, 0, 1.0f + (float)r * (top - y - 2) , thick / 2 + 0.02f, w / 2 - 0.1f, 0.1f, 0.03f, 0, 2);
+    shortcut_door(&m, w,top-y,thick);
+    /* The jambs remain part of the walls when the leaf swings away.
+     * Sink them into the existing piers and parapet outside the opening. */
+    bool keep = rg == RG_KEEP;
+    int stone = keep ? MT_STONE_RED : MT_STONE;
+    float offset = w*.5f + .36f;
+    for (int end = -1; end <= 1; end += 2) {
+      float px = keep ? x + end*offset*cw_cos(yaw) : x;
+      float pz = keep ? z - end*offset*cw_sin(yaw) : z - end*3;
+      float r = keep ? .34f : .66f;
+      float cap = keep ? top+.48f : ground_min(px,pz,.7f,.7f,0)+5.7f;
+      if (keep) {
+        float foot = ground_min(px,pz,r,r,yaw)-.32f;
+        mb_box(&MB[rg][stone],px,(cap+foot)*.5f,pz,r,(cap-foot)*.5f,r,yaw,2.2f);
+      }
+      mb_box(&MB[rg][MT_SLATE],px,cap,pz,r+.12f,.12f,r+.12f,yaw,2.2f);
+      mb_box(&MB[rg][stone],px,cap+.18f,pz,r+.04f,.075f,r+.04f,yaw,2.2f);
+      mb_box(&MB[rg][MT_SLATE],px,cap-.29f,pz,r+.075f,.07f,r+.075f,yaw,2.2f);
+    }
   } else { /* the cracked wall: rough blocks */
     int cols = (int)(w / 0.9f), rows = (int)((top - y) / 0.6f);
     for (int r = 0; r < rows; r++)
@@ -1285,9 +1350,10 @@ static int barrier(int kind, int rg, int mt, float x, float z, float yaw, float 
   t3_geometry_set_attribute(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, m.n, m.nv, 3));
   t3_geometry_set_attribute(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, m.uv, m.nv, 2));
   t3_geometry_set_index(g, t3_attribute_new(T3_UINT32, m.ix, m.ni, 1));
+  if (kind == OB_DOOR) t3_geometry_set_attribute(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, m.c, m.nv, 3));
   free(m.p), free(m.n), free(m.uv), free(m.c), free(m.ix);
   extern t3_material *world_material(int mt, float tint);
-  t3_mesh *mesh = t3_mesh_new(g, world_material(kind == OB_GATE ? MT_IRON : mt, kind == OB_CRACKED ? 0.85f : 1));
+  t3_mesh *mesh = t3_mesh_new(g, kind == OB_DOOR ? world_material_vc(mt) : world_material(kind == OB_GATE ? MT_IRON : mt, kind == OB_CRACKED ? 0.85f : 1));
   mesh->base.cast_shadow = true, mesh->base.receive_shadow = true;
   char nm[24];
   snprintf(nm, sizeof nm, "Barrier%d", i);
@@ -1625,6 +1691,15 @@ static void paint_land(void) {
         }
         float turf = reach*smooth01(2.7f,4.6f,width)*(1-smooth01(6,9,width));
         if (turf>.12f && slope<.7f) base=7, over=0, blend=(int)(255*turf);
+      }
+      /* Water gathers in the joints outside the lotus. Keep a dry
+       * border around the inlay and break up the long runs of cobbles. */
+      if (rgn[i] == RG_MARSH && base == 6 && !bl[i]) {
+        float r = sqrtf(dist2(x,z,276,276));
+        float damp = fbm(x/4.f,z/5.f,1853,3);
+        float edge = smooth01(11,17,r+3*(damp-.5f));
+        over = 5;
+        blend = (int)(255*(.18f+.24f*damp+.52f*edge*smooth01(.23f,.69f,damp)));
       }
       /* Weather the joints around the brass dial. Keep the swept
        * paving at its rim and let damp soil spread in from the verge. */
@@ -2238,8 +2313,8 @@ static void lotus_court(void) {
   mbuf *b = &MB[RG_MARSH][MT_FLAG];
   enum { SECTORS = 96 };
   static const float palette[][3] = {
-    { .15f,.31f,.37f }, { 1.68f,.97f,.34f }, { .38f,.73f,.68f },
-    { .94f,1.18f,1.14f }, { .25f,.26f,.42f }, { .42f,.51f,.6f }
+    { .10f,.21f,.24f }, { 1.23f,.64f,.22f }, { .22f,.59f,.54f },
+    { .57f,.86f,.76f }, { .14f,.19f,.24f }, { .28f,.44f,.44f }
   };
   static const int stone[] = { 1,0,1,2,1,3,1,4,1,0,1,5,0,1,4 };
   /* Top faces share their positions at every course. The outer lip
@@ -2264,9 +2339,31 @@ static void lotus_court(void) {
         int p = b->nv++;
         b->p[p*3] = 276+dx, b->p[p*3+1] = radial == (int)CW_ARRAY_LEN(stone) ? 10.95f : 11.027f, b->p[p*3+2] = 276+dz;
         b->n[p*3] = 0, b->n[p*3+1] = 1, b->n[p*3+2] = 0;
-        b->uv[2*p] = dx/6+k*.15f, b->uv[2*p+1] = dz/6+(i/6)*.27f;
+        /* Cut each inlay from the face of a single flag. Leave
+         * the rough joints in the dark bed between the petals. */
         float tint = value;
-        if (k == 3 || k == 5) tint *= (.55f+.43f*(j/2))*(i%12 < 6 ? 1 : .76f);
+        if (colour == 4) {
+          b->uv[2*p] = dx/3.8f;
+          b->uv[2*p+1] = dz/3.8f;
+        } else {
+          float offset = .019f*(hash01(i,k,941)-.5f);
+          /* Preserve texel scale through the narrow end of a petal.
+           * Project the centre disk in one piece to avoid a pinwheel. */
+          if (k < 3) {
+            b->uv[2*p] = .45f+.027f*dx;
+            b->uv[2*p+1] = .29f+.027f*dz;
+          } else {
+            float size = .031f / fmaxf(1, (r[k+1]-r[k])*.31f);
+            b->uv[2*p] = .45f+offset+(side-.5f)*size*r[radial]*CW_TAU/SECTORS;
+            b->uv[2*p+1] = .29f+offset+size*(r[radial]-.5f*(r[k]+r[k+1]));
+          }
+          tint *= .84f+.18f*hash01(i,k,942);
+          if (colour == 1) tint *= j/2 ? 1.3f : .61f;
+          if (k == 3 || k == 5) {
+            float fold = k == 3 ? v : 1-v;
+            tint *= (.55f+.45f*(j/2))*(.72f+.48f*fold)*(i%12 < 6 ? 1 : .73f);
+          }
+        }
         for (int n = 0; n < 3; n++) b->c[3*p+n] = palette[colour][n]*tint;
       }
       uint32_t ix[] = {first,first+1,first+2,first+2,first+1,first+3};
@@ -2316,7 +2413,7 @@ static void tide_temple(void) {
    * Keep the moon, mosaic and stair treads out of this stain. */
   for (int j = piers; j < base->nv; j++) {
     float dry = smooth01(8, 15, base->p[3*j+1]);
-    float stone = .43f + .29f*dry;
+    float stone = .24f + .39f*dry;
     base->c[3*j] *= .58f*stone;
     base->c[3*j+1] *= .84f*stone;
     base->c[3*j+2] *= stone;
@@ -2389,7 +2486,7 @@ static void build_marsh(void) {
   /* Water-darkened stone along the quay. Keep the upper moon
    * pale against the bronze ribs and leave the lilies untouched. */
   for (int j = masonry; j < quay->nv; j++) {
-    float patina = .23f + .35f*smooth01(9, 21, quay->p[3*j+1]);
+    float patina = .105f + .48f*smooth01(10, 22, quay->p[3*j+1]);
     quay->c[3*j] *= .66f*patina;
     quay->c[3*j+1] *= .91f*patina;
     quay->c[3*j+2] *= patina;
@@ -3636,7 +3733,9 @@ static void build_wood(void) {
         flora_fixed(R,SP_GLOWCAP,px,pz,.13f+.055f*k+.13f*hash01(i,k,881));
     }
     GILLS[i] = (t3_vec3){ x, world_height(x,z)+s*2.48f, z };
-    lantern(R,x,GILLS[i].y,z,1,.51f,.21f,18*s);
+    /* A taller cap puts its gills farther above the plants. Scale
+     * intensity with height squared to hold the pool at its roots. */
+    lantern(R,x,GILLS[i].y,z,1,.42f,.15f,26*s*s);
   }
   foe(K_RAIDER, R, 24, 470, 330, 1.0f);
   foe_r(K_RAIDER, R, 24, 482, 346, 2.0f, R_SHIELD);
@@ -4528,7 +4627,8 @@ void world_colour(float x, float y, float z, float dt) {
   /* Preserve the directional sky fill at the expense of uniform ambient.
    * Keep shaded vertical surfaces cool and give their undersides bounce. */
   float canopy = w[RG_WOOD]/sum;
-  t.hemi *= 1+.09f*canopy;
+  t.amb_e *= 1-.205f*canopy;
+  t.hemi *= 1-.035f*canopy;
   t.gnd[0] *= 1+.24f*canopy;
   t.gnd[1] *= 1+.15f*canopy;
   float day = 1-w[RG_UNDER]/sum;

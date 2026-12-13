@@ -392,10 +392,10 @@ void tale_events(void) {
       bark(p);
       if (T.dir && !cw_story_active(T.st)) {
         int c = a->kind == K_THORN ? C_THORN : a->kind == K_TIDE ? C_TIDE : C_KING;
-        /* The Tidecaller rises from a deep crouch. Leave room for
-         * the crown and raised arms throughout the roar. */
+        /* The raised view backs the crown with stone instead of sky.
+         * Leave room below the subtitle as she rises from the crouch. */
         if (c == C_TIDE)
-          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_HERO, .subj = { c }, .nsubj = 1, .dist = 3.7f, .height = 1.4f, .fov = 38 });
+          cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_HERO, .subj = { c }, .nsubj = 1, .dist = 3.7f, .height = 2.1f, .fov = 38 });
         else
           cw_director_cut(T.dir, &(cw_shot){ .type = CW_SHOT_REACT, .subj = { c, C_WANDERER }, .nsubj = 2 });
         T.react_t = 52, T.dbg_reacts++;
