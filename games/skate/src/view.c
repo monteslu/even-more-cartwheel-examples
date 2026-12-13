@@ -844,7 +844,7 @@ static void apply_mood(const scenery_mood *md) {
   cw_node_set(VW.env, "sky_color", cw_val_color(md->zenith[0] * 0.6f + 0.3f, md->zenith[1] * 0.6f + 0.3f, md->zenith[2] * 0.6f + 0.35f, 1));
   cw_node_set(VW.fog, "color", cw_val_color(md->fog[0], md->fog[1], md->fog[2], 1));
   cw_node_set(VW.fog, "density", cw_val_float(md->fog_density));
-  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : .06f));
+  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : md == scenery_mood_of(PARK_MEGA) ? .023f : .06f));
   cw_node_set(VW.fog, "start_distance", cw_val_float(md == scenery_mood_of(PARK_PLAZA) ? 60 : 90));
   sky_dome(VW.root, md);
 }

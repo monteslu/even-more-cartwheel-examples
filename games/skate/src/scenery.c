@@ -601,11 +601,13 @@ static float ground_h(float x, float z) {
   float mtn = GF.mtn * sstep(0.35f, 0.85f, m);
   h += hills * sstep(GF.flat, GF.flat + 180, d) + mtn * sstep(GF.mtn_r, GF.mtn_r + 400, d);
   if (G_PARK == PARK_SUNNY && x > G_HI.x - 30) h *= sstep(G_HI.x + 8, G_HI.x - 30, x); /* no hills on the beach side */
-  if (G_PARK == PARK_MEGA && d > 58) {
+  if (G_PARK == PARK_MEGA) {
+    /* Keep the distant ground below the broken rim of the basin. */
+    h *= .22f;
     /* A low apron of scree and a second range visible through the gaps. */
     float ridge = 1-fabsf(2*sfbm(x/120,z/105,4,345)-1);
     float rock = sfbm(x/38,z/41,3,359);
-    h += sstep(58,108,d)*(1-sstep(111,184,d))*rock*rock*15;
+    h += sstep(58,108,d)*(1-sstep(111,184,d))*rock*rock*23;
     h += sstep(132,246,d)*(1-sstep(251,385,d))*(2+ridge*ridge*10+rock*8);
   }
   if (G_PARK == PARK_BARN) {
@@ -628,6 +630,13 @@ static int ground_zone(float x, float z, float h, float col[3]) {
   for (int i = 0; i < 3; i++) col[i] = m->ground_near[i] + (m->ground_far[i] - m->ground_near[i]) * far;
   for (int i = 0; i < 3; i++) col[i] *= 0.85f + 0.3f * n;
   if (h > 60) for (int i = 0; i < 3; i++) col[i] += (m->rock[i] - col[i]) * sstep(60, 220, h);
+  if (G_PARK == PARK_MEGA) {
+    /* Dark dry washes wind between brighter fans of scree. */
+    float wash = sstep(.08f,.34f,fabsf(2*sfbm(x/79,z/95,3,123)-1));
+    float t = sstep(22,68,d);
+    float v = .59f+.33f*wash+.18f*sstep(0,11,h);
+    for (int i=0;i<3;i++) col[i] *= 1+t*(v-1);
+  }
   if (G_PARK == PARK_BARN && h > 100) {
     float snow = sstep(192,245,h+54*(n-.5f));
     for (int i=0; i<3; i++) col[i] += (.98f-col[i])*snow;
@@ -685,7 +694,9 @@ static void build_ground(cw_node parent, t3_material *mats[3]) {
     rad[i] = i == 1 ? r0 * 0.5f : r0 * 0.5f + (RMAX - r0 * 0.5f) * t * t;
   }
   mesh_build mb[3] = { { 0 }, { 0 }, { 0 } };
-  for (int i = 0; i < NR; i++)
+  /* The closed outer scarp hides the plain beyond it. Stop once
+   * the whole rim is over ground, retaining the near placement grid. */
+  for (int i = 0; i < NR && (G_PARK != PARK_MEGA || rad[i] < 300); i++)
     for (int j = 0; j < NA; j++) {
       float a0 = 2 * PI_F * (float)j / NA, a1 = 2 * PI_F * (float)(j + 1) / NA, s0, c0, s1, c1;
       cw_sincos(a0, &s0, &c0), cw_sincos(a1, &s1, &c1);
@@ -1651,6 +1662,10 @@ static void set_sunny(cw_node parent) {
 static void shrub(float x, float y, float z, float r) {
   t3_color l = lin(0.55f, 0.8f, 0.42f);
   float turn = r;
+  if (G_PARK == PARK_MEGA) {
+    float dry = sh01((int)x,(int)z,113);
+    l = lin(.32f+.39f*dry,.43f+.16f*dry,.29f);
+  }
   if (G_PARK == PARK_SUNNY) {
     turn += 3*sh01((int)x,(int)(z*10),379);
     l = lin(.57f,.73f,.47f);
@@ -1767,7 +1782,84 @@ static void mesa(mesh_build *b, float x, float z, float height, float rx, float 
   for (int i=0;i<N;i++) mb_tri(b,top,first+i+1,first+i);
 }
 
+/* Two fault scarps beyond the freestanding buttes. The same fracture
+ * offsets carry through every course. Vary the erosion along the rim
+ * so the cap disappears into saddles between the plateaus. */
+static void escarpment(mesh_build *b, int far) {
+  enum { N = 512 };
+  static const float rise[] = { -.18f, .43f, .58f, .62f, .91f, .96f, 1 };
+  static const float reach[] = { .69f, .84f, .91f, .94f, .96f, .95f, 1 };
+  static const float tone[] = { .24f,.81f,.51f,.96f,.62f,1,.87f };
+  int seed = 525 + far*80;
+  /* Stay inside the 380 m sky dome even at the ends of the run. */
+  float range = far ? 267 : 209;
+  t3_color stone = far ? lin(.41f,.48f,.75f) : lin(.68f,.41f,.46f);
+  for (int i=0;i<=N;i++) {
+    float s,c;
+    cw_sincos(2*PI_F*(i%N)/N,&s,&c);
+    float fracture = sh01(i%N,0,seed);
+    float cut = sfbm(9*c,9*s,4,seed);
+    float shelf = sstep(.38f,.58f,cut);
+    float r = range*(.87f+.115f*snoise(c*4,s*4,seed)+.031f*fracture);
+    float peak = range*(.025f+.067f*cut+.046f*shelf+.021f*fracture+far*.049f);
+    /* Leave the gap behind the festival sun open. */
+    if (s>0) peak *= .39f+.61f*sstep(.07f,.44f,fabsf(c));
+    /* The far ridge only needs the broad changes in slope. */
+    int stride = far ? 4 : 7;
+    for (int j=0;j<7;j+=far ? 2 : 1) {
+      float d = r*reach[j];
+      float h = peak*rise[j];
+      float tilt = j<3 ? .95f : .27f;
+      v3 normal = vnorm(V(-c,tilt,-s));
+      int k = mb_vert(b,V(d*c,h,d*s),normal,i*.22f,h/32);
+      float light = tone[j]*(.45f+.44f*fracture+.16f*cut);
+      mb_color(b,k,stone.r*light,stone.g*light,stone.b*light);
+      if (i && j) mb_quad(b,k-stride-1,k-1,k,k-stride);
+    }
+  }
+}
+
+/* Clusters of fallen sandstone at the foot of the cliffs. Bury the
+ * widest course, shade the base and leave a broken sunlit top. */
+static void talus(mesh_build *b) {
+  for (int i=0;i<95;i++) {
+    float s,c;
+    cw_sincos(2*PI_F*sh01(i,0,924),&s,&c);
+    float radius = 94+74*sh01(i,1,924);
+    for (int j=0;j<9;j++) {
+      int seed = 963+i;
+      float x = c*radius+38*(sh01(j,0,seed)-.5f);
+      float z = s*radius+38*(sh01(j,1,seed)-.5f);
+      if (rect_dist(x,z)<36) continue;
+      float y = forest_floor(x,z);
+      float size = (.46f+sh01(j,2,seed))*(j ? 1.7f : 5.1f);
+      float h = size*(.21f+.48f*sh01(j,3,seed));
+      float hue = .18f+.43f*sh01(j,4,seed);
+      int start = b->nv;
+      for (int k=0;k<5;k++) {
+        float u,v;
+        cw_sincos(2*PI_F*k/5+i+j,&u,&v);
+        float r = size*(.62f+.48f*sh01(j,k+5,seed));
+        for (int t=0;t<2;t++) {
+          float w = r*(t ? .22f+.41f*sh01(j,15,seed) : 1);
+          float dy = t ? h*(.58f+.52f*sh01(j,k+10,seed)) : -size*.61f;
+          v3 p = V(x+v*w,y+dy,z+u*w*.81f);
+          int a = mb_vert(b,p,vnorm(V(v,t ? .94f : .08f,u)),p.x/9,p.y/9);
+          float light = hue*(t ? .89f : .11f);
+          mb_color(b,a,light,.37f*light,.21f*light);
+        }
+      }
+      for (int k=0;k<5;k++) {
+        int a=start+2*k, next=start+2*((k+1)%5);
+        mb_quad(b,a,a+1,next+1,next);
+        if (k>0 && k<4) mb_tri(b,start+1,next+1,a+1);
+      }
+    }
+  }
+}
+
 static void canyon_rim(mesh_build *ground) {
+  talus(ground);
   /* The gap in the skyline frames the landing from the tower. */
   static const float bluffs[][5] = {
     {-75, 154, 49, 57, 38}, {-53, 149, 64, 15, 20}, {-35, 152, 32, 11, 9},
@@ -1788,6 +1880,9 @@ static void canyon_rim(mesh_build *ground) {
            6+10*sh01(i,2,511),p[3]*.45f,p[4]*.39f,819u+i);
     }
   }
+  /* Submit the long walls last so the buttes occlude them early. */
+  escarpment(ground,0);
+  escarpment(ground,1);
 }
 
 /* Portable lighting rigs beyond the fence. Build into the same two
@@ -2122,6 +2217,19 @@ static void set_mega(void) {
     float z = G_LO.z + 10 + (float)i * 14, x = G_LO.x - 3;
     cyl(SB_METAL, V(x, 0, z), V(x, 7, z), 0.06f, 5, WHITE, false);
     wbox(SB_PAINT, V(x, 5.6f, z + 0.7f), 0, V(0.02f, 1.2f, 0.6f), NEON[i % 6], 0, false, false);
+  }
+  /* Islands of sage around the washes, clear of the event parking. */
+  for (int i=0;i<152;i++) {
+    float s,c;
+    cw_sincos(i*2.4f,&s,&c);
+    float radius = 73+57*sh01(i,0,721);
+    for (int k=0;k<6;k++) {
+      float x = c*radius+17*(sh01(i,k,722)-.5f);
+      float z = s*radius+13*(sh01(i,k,723)-.5f);
+      if (rect_dist(x,z)<(x>0 ? 35 : 19)) continue;
+      float r = .51f+1.08f*sh01(i,k,724);
+      shrub(x,forest_floor(x,z)-.19f*r,z,r);
+    }
   }
   /* Saguaros and their offshoots break up the foot of the cliffs.
    * Root them on the rendered terrain so they follow its coarser slope. */
@@ -2654,7 +2762,7 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .shadow_soft = 1.0f, .glow = 1.2f },
   /* Big Sky: a late afternoon in red rock country */
   { .time = 17.55f, .north = 278, .sun_energy = 7.4f, .sky_energy = 1.9f, .mie = 0.48f, .rayleigh = 1.4f, .exposure = 0.02f, .hemi = 0.27f, .lm_gain = 0.64f,
-    .zenith = { 0.045f, 0.28f, 0.65f }, .horizon = { 1.0f, 0.58f, 0.32f }, .cloud = { 1.0f, 0.65f, 0.46f }, .fog = { 0.95f, 0.52f, 0.28f }, .fog_density = 0.0027f,
+    .zenith = { 0.045f, 0.28f, 0.65f }, .horizon = { 1.0f, 0.58f, 0.32f }, .cloud = { 1.0f, 0.65f, 0.46f }, .fog = { 0.84f, 0.54f, 0.53f }, .fog_density = 0.0026f,
     .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
