@@ -506,6 +506,19 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
        and forward, not thrown out straight */
     w.knee = 1.3f, w.pitch = 0.55f, w.head_pitch = 0.6f, w.arm_out = 0.35f, w.arm_fwd = -1.1f, w.arm_back = -1.0f, w.elbow = -1.2f;
   }
+  /* Foot brake on gentle grades. Keep both feet aboard on transitions,
+   * when winding up, and when the tail is leading. */
+  bool brake = k->st == SK_ROLL && k->brake > 0 && !k->manual && !k->crouch_t &&
+               !k->fakie && normal.y > .92f && transfer < .05f;
+  if (brake) {
+    float pressure = k->brake * sstep(.2f,5,sp);
+    w.front_x = .19f, w.front_yaw = 1.36f, w.support = 1;
+    w.open = 1.03f, w.chest = .14f-.19f*pressure;
+    w.hx = .12f-.035f*pressure, w.hz = .025f+.08f*s->lean;
+    w.knee = 1.14f+.24f*pressure, w.pitch = .25f+.09f*pressure;
+    w.head_pitch = -.08f, w.arm_out = .44f+.18f*pressure;
+    w.arm_fwd = -.52f, w.arm_back = .35f, w.elbow = -.52f;
+  }
   if (w.push_w > 0) s->push_phase = clampf(k->push_t/.55f,0,1);
   float ph = s->push_phase;
   if (w.push_w > 0) {
@@ -535,7 +548,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     { .18f, -.08f, .08f, .045f, .055f },
     { -.09f, .08f, -.06f, .06f, .12f },
   };
-  float relaxed = (1 - w.push_w)*(1 - w.air_w)*(1 - fabsf(w.manual));
+  float relaxed = brake ? 0 : (1 - w.push_w)*(1 - w.air_w)*(1 - fabsf(w.manual));
   if (k->st != SK_BAIL) {
     w.knee += style[r->style].crouch*relaxed;
     w.pitch += style[r->style].pitch*relaxed;
@@ -557,7 +570,12 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   s->back_x = ease(s->back_x, w.back_x, fr, dt), s->back_z = ease(s->back_z, w.back_z, fr, dt), s->back_yaw = ease(s->back_yaw, w.back_yaw, fr, dt);
   s->arm_out = ease(s->arm_out, w.arm_out, 9, dt), s->arm_fwd = ease(s->arm_fwd, w.arm_fwd, 9, dt), s->arm_back = ease(s->arm_back, w.arm_back, 9, dt), s->elbow = ease(s->elbow, w.elbow, 9, dt);
   if (!w.push_w) r->planted = false;
-  s->push_w = clampf(s->push_w + dt*(w.push_w ? 10 : k->st == SK_ROLL ? -6 : -15),0,1);
+  /* Transfer directly between a push and a foot drag without a frame
+   * back on the tail. A pop needs both soles home before takeoff. */
+  float return_rate = k->st == SK_ROLL && !k->crouch_t && !k->manual ? 6 : 15;
+  float stride_rate = TPS/8.f; /* the first plant is eight ticks into the stroke */
+  s->brake_w = clampf(s->brake_w + dt*(brake ? 6 : w.push_w ? -stride_rate : -return_rate),0,1);
+  s->push_w = clampf(s->push_w + dt*(w.push_w ? stride_rate : k->st == SK_ROLL ? -6 : -15),0,1-s->brake_w);
   s->grind_w = ease(s->grind_w, w.grind_w, 12, dt);
   s->tuck = ease(s->tuck, w.tuck, 18, dt);
   s->air_w = ease(s->air_w, w.air_w, 20, dt);
@@ -672,19 +690,24 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
                  s->back_yaw - .31f*scoop, (lift-.012f)*rear, r->foot_rot_r, &ar, &qr);
     r->free_l = front, r->free_r = rear;
   }
-  if (s->push_w > 0.01f) {
+  float off_board = s->push_w + s->brake_w;
+  if (off_board > .01f) {
     /* Pivot about the ball of the foot. The shoe clears the deck edge
      * on both the way out and the return, even on a cancelled push. */
-    float w = sstep(0,1,s->push_w);
+    float w = sstep(0,1,off_board);
+    float drag = s->brake_w/off_board;
+    float toe = r->toe*(1-drag);
     float sn, cs;
-    cw_sincos(r->toe,&sn,&cs);
+    cw_sincos(toe,&sn,&cs);
     const float pivot = FOOT_C + .106f;
-    v3 push = r->step;
+    /* Set the whole sole down beside the deck. As speed bleeds off the
+     * trailing leg comes back under the hip. */
+    v3 push = vlerp(r->step,V(-.085f-.13f*sstep(.2f,6,sp),0,.242f),drag);
     push.x += pivot*(1-cs) + r->ankle_h*sn - FOOT_C;
     push.y += -DECK_Y + pivot*sn + r->ankle_h*cs;
     ar = vlerp(ar,push,w);
     ar.y += .135f*cw_sin(w*PI_F);
-    t3_quat qp = qm(qm(qax(V(0,1,0),PI_F*.5f), qax(V(1,0,0),r->toe)),r->foot_rot_r);
+    t3_quat qp = qm(qm(qax(V(0,1,0),PI_F*.5f), qax(V(1,0,0),toe)),r->foot_rot_r);
     qr = t3_quat_slerp(qr,qp,w);
   }
   if (getenv("SKATE_FEET_CONTROL")) { /* the foot placement check's control: the feet together in the deck's middle */
@@ -804,12 +827,21 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     }
   }
   if (r->goofy) rig_mirror(r);
+#ifdef SKATE_AUTOPILOT
+  if (getenv("SKATE_BRAKELOG")) {
+    int foot = r->goofy ? r->f_l : r->f_r;
+    t3_quat rel = qm(cw_pose_model_rotation(p,foot),qconj(r->goofy ? r->foot_rot_l : r->foot_rot_r));
+    v3 sole = vadd(cw_pose_model_position(p,foot),qv(rel,V(0,-r->ankle_h,FOOT_C)));
+    fprintf(stderr,"brake-pose %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+            t,k->brake,s->brake_w,sole.x,sole.y+DECK_Y,sole.z,s->hx,r->foot_err);
+  }
+#endif
 }
 
 /* where the feet stand, measured on the posed skeleton against the board as drawn: each sole's middle (the ankle plus
    the foot's own turn) in the board's frame, and how far it is outside where a skater's feet go (the front foot over
    the front truck's bolts to the nose's kick, the back foot over the back bolts to the tail, across the deck's
-   middle, on its top). The feet off the deck on purpose (a flip's flick, the push's foot on the ground) are left out.
+   middle, on its top). The feet off the deck on purpose (a flip's flick, a push or foot brake) are left out.
    *which: 1 the front foot, 2 the back. */
 float rig_foot_place(const rig *r, int *which) {
   *which = 0;
@@ -818,7 +850,7 @@ float rig_foot_place(const rig *r, int *which) {
   float worst = 0;
   for (int f = 0; f < 2; f++) {
     if (f == 0 && r->free_l > 0.02f) continue;
-    if (f == 1 && (r->free_r > 0.02f || r->s.push_w > 0.02f)) continue;
+    if (f == 1 && (r->free_r > 0.02f || r->s.push_w + r->s.brake_w > 0.02f)) continue;
     bool left = (f == 0) != r->goofy; /* the front foot is the left one (goofy: the right) */
     int b = left ? r->f_l : r->f_r;
     t3_quat rest = left ? r->foot_rot_l : r->foot_rot_r, mr = cw_pose_model_rotation(p, b);

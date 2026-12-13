@@ -614,7 +614,10 @@ static bool roll_sub(skater *s, const park *k, const input *in, float dt) {
   /* push (on the flat-ish), brake */
   bool flat = n.y > 0.85f;
   if (!s->manual && !s->crouch_t && in->sy > 0.3f && flat && sp < PUSH_MAX) acc = vmad(acc, s->fakie ? vmul(fw, -1) : fw, PUSH_ACC * in->sy);
-  if (in->sy < -0.4f && !s->manual && sp > 0.2f) acc = vmad(acc, vmul(s->v, 1.0f / sp), -BRAKE * (-in->sy));
+  if (in->sy < -0.4f && !s->manual && sp > 0.2f) {
+    s->brake = -in->sy;
+    acc = vmad(acc, vmul(s->v, 1.0f / sp), -BRAKE * s->brake);
+  }
   if (!g_phys.no_friction && sp > 0.05f) {
     acc = vmad(acc, vmul(s->v, 1.0f / sp), -(ROLL_FRIC + DRAG * sp * sp));
   }
@@ -698,6 +701,7 @@ static void tokens(skater *s, const park *k) {
 
 void sk_step(skater *s, const park *k, const input *in) {
   s->ev = 0;
+  s->brake = 0;
   if (s->last_banked_t > 0) s->last_banked_t--;
   bool ollie_rel = s->prev_ollie && !in->ollie;
   bool flip_p = in->flip && !s->prev_flip, grab_p = in->grab && !s->prev_grab, grind_p = in->grind && !s->prev_grind;

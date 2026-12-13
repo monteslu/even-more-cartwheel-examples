@@ -263,6 +263,7 @@ typedef struct skater {
   int crouch_t;
   int ground_t, air_t;
   float push_t;       /* the push animation's phase */
+  float brake;        /* pressure applied this tick, for the trailing shoe */
   int push_k;         /* pushes made */
   /* the air */
   bool vert;
