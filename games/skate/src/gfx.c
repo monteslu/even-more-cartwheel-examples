@@ -512,12 +512,56 @@ static void g_cloud(float u, float v, texel *t) {
 }
 
 typedef void (*gen_fn)(float u, float v, texel *t);
+/* Screen print on riveted panels. The same atlas carries the painted
+ * course lines so the baked park still uses a single paint draw. */
+static void g_mural(float u, float v, texel *t) {
+  if (v < .125f) { g_paint(u, v * 8, t); return; }
+  float y = (v - .15f) / .83f, x = (u - .5f) * 2.4f;
+  float grain = h01((int)(512*u), (int)(512*v), 201);
+  float n = fbm(u, v, 9, 4, 202);
+  float edge = fabsf(fractf(u*6) - .5f);
+  float h = y + .004f*(grain - .5f);
+  rgb(t, .10f, .23f + .15f*h, .30f + .13f*h);
+  float band = h - .19f * clamp01((fabsf(x) - .56f)*3);
+  if (band > .33f && band < .57f) {
+    if (band > .53f) rgb(t,.98f,.90f,.71f);
+    else if (band > .46f) rgb(t,.99f,.62f,.19f);
+    else if (band > .37f) rgb(t,.89f,.27f,.15f);
+  }
+  float r2 = x*x + (h-.55f)*(h-.55f);
+  if (r2 < .113f) {
+    rgb(t,.09f,.22f,.27f);
+    if (r2 < .098f && (h > .55f || fractf(h*19) > .23f))
+      rgb(t,1,.42f+.51f*h,.17f+.44f*h);
+  }
+  float ridge = CW_MAX(.69f - 1.15f*fabsf(x+.25f), .58f - .92f*fabsf(x-.33f));
+  ridge = CW_MAX(ridge,.43f - .7f*fabsf(fabsf(x)-.66f));
+  if (h < ridge && h < .79f) {
+    rgb(t,.12f,.50f,.51f);
+    if (h > .50f && h > ridge-.09f) rgb(t,.91f,.87f,.69f);
+    if (x+.25f > (.69f-h)*.28f && x < 0) rgb(t,.07f,.25f,.31f);
+  }
+  if (h < .23f + .20f*clamp01(1-2.6f*fabsf(x-.16f))) rgb(t,.07f,.16f,.23f);
+  float lip = CW_MIN(y,1-y);
+  if (lip < .065f) rgb(t,.13f,.17f,.20f);
+  if (lip > .059f && lip < .074f) rgb(t,.75f,.72f,.61f);
+  float dx = (edge-.06f)*.4f, dy = lip-.114f;
+  bool stud = dx*dx+dy*dy < .00015f;
+  if (stud) rgb(t,.69f,.68f,.61f);
+  float wear = clamp01((n + .25f*grain - .80f + .11f*clamp01(1-4*y))*5);
+  float light = (.8f+.28f*n+.12f*grain) * (edge < .013f ? .32f : 1);
+  rgb(t, light*mixf(t->r,.62f,wear), light*mixf(t->g,.54f,wear), light*mixf(t->b,.44f,wear));
+  t->ao = .74f + .26f*clamp01(5*y);
+  t->rough = stud ? .31f : .49f+.16f*n+.17f*wear;
+  t->h = .5f+.032f*grain-.09f*wear+(stud ? .23f : 0)-(edge < .02f ? .26f : 0);
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
-                                        g_foliage, g_pinecard, g_cloud };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0 };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1 };
+                                        g_foliage, g_pinecard, g_cloud, g_mural };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;

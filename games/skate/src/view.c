@@ -92,7 +92,7 @@ static t3_material *park_material(int kind) {
     m->side = T3_DOUBLE_SIDE;
     m->alpha_test = .46f;
     t3_material_set_texture(m, T3_MAP, tex_get(kind)->map);
-  } else tex_apply(m, kind, ns, ao);
+  } else tex_apply(m, kind == MAT_PAINT ? TEX_MURAL : kind, ns, ao);
   return m;
 }
 
@@ -906,16 +906,29 @@ static void view_park_begin(const park *k) {
         continue;
       }
       t3_color c = lin(t->col[0], t->col[1], t->col[2]);
+      if (m == MAT_PAINT && t->surf == SURF_WALL)
+        c = (t3_color){ .69f + .31f*c.r, .69f + .31f*c.g, .69f + .31f*c.b };
       const v3 *P[3] = { &t->a, &t->b, &t->c }, *N[3] = { &t->na, &t->nb, &t->nc };
-      int v[3];
+      int indices[3];
       for (int j = 0; j < 3; j++) {
         /* walls and sides keep the face's own normal: only ride surfaces are smooth (their curves) */
         v3 n = t->surf == SURF_RIDE ? *N[j] : t->n;
         if (t->surf == SURF_NONE) n = *N[j];
-        v[j] = mb_vert(&b, *P[j], n, t->uvs[j * 2] * inv, t->uvs[j * 2 + 1] * inv);
-        mb_color(&b, v[j], c.r, c.g, c.b);
+        float u = t->uvs[j * 2] * inv, v = t->uvs[j * 2 + 1] * inv;
+        if (m == MAT_PAINT) {
+          if (t->surf == SURF_WALL) {
+            u = t->uvs[2*j];
+            v = .15f + .83f * t->uvs[2*j+1];
+          } else {
+            /* Reserve the bottom eighth for neutral floor paint. */
+            u += .43f * v;
+            v = .0625f + .0004f * P[j]->z;
+          }
+        }
+        indices[j] = mb_vert(&b, *P[j], n, u, v);
+        mb_color(&b, indices[j], c.r, c.g, c.b);
       }
-      mb_tri(&b, v[0], v[1], v[2]);
+      mb_tri(&b, indices[0], indices[1], indices[2]);
     }
     if (!b.nv) { mb_free(&b); continue; }
     t3_geometry *g = mb_finish(&b);

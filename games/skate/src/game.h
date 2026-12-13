@@ -77,7 +77,7 @@ typedef struct ptri {
   v3 na, nb, nc;   /* smooth normals at the corners (a ramp's curve is exact between them) */
   v3 n;            /* the face normal */
   float col[3];    /* tint (sRGB 0..1) */
-  float uvs[6];    /* texture coordinates in metres */
+  float uvs[6];    /* metres, except normalized print coordinates on painted walls */
   uint8_t surf, mat;
   uint16_t piece;  /* the kit piece that made it */
 } ptri;
