@@ -140,12 +140,12 @@ static void cyl(int sb, v3 a, v3 c, float r, int sides, const float col[3], bool
   }
 }
 /* a cone (tent and umbrella tops, roofs of huts): apex over the centre of a ring of radius r at y */
-static void cone(int sb, v3 base, float r, float hgt, int sides, const float col_a[3], const float col_b[3]) {
+static void cone_rotated(float phase, int sb, v3 base, float r, float hgt, int sides, const float col_a[3], const float col_b[3]) {
   mesh_build *b = &SB[sb];
   for (int i = 0; i < sides; i++) {
     const float *col = (i & 1) ? col_b : col_a;
     t3_color l = lin(col[0], col[1], col[2]);
-    float a0 = 2 * PI_F * (float)i / (float)sides, a1 = 2 * PI_F * (float)(i + 1) / (float)sides, s0, c0, s1, c1;
+    float a0 = phase + 2*PI_F*i/sides, a1 = phase + 2*PI_F*(i+1)/sides, s0, c0, s1, c1;
     cw_sincos(a0, &s0, &c0), cw_sincos(a1, &s1, &c1);
     v3 p0 = V(base.x + c0 * r, base.y, base.z + s0 * r), p1 = V(base.x + c1 * r, base.y, base.z + s1 * r), ap = V(base.x, base.y + hgt, base.z);
     v3 n = vnorm(vcross(vsub(p1, ap), vsub(p0, ap)));
@@ -157,6 +157,9 @@ static void cone(int sb, v3 base, float r, float hgt, int sides, const float col
     mb_color(b, w0, l.r * 0.5f, l.g * 0.5f, l.b * 0.5f), mb_color(b, w1, l.r * 0.5f, l.g * 0.5f, l.b * 0.5f), mb_color(b, w2, l.r * 0.5f, l.g * 0.5f, l.b * 0.5f);
     mb_tri(b, w0, w1, w2);
   }
+}
+static void cone(int sb, v3 base, float r, float hgt, int sides, const float col_a[3], const float col_b[3]) {
+  cone_rotated(0,sb,base,r,hgt,sides,col_a,col_b);
 }
 
 /* ── colours (sRGB) ───────────────────────────────────────────────────── */
@@ -480,6 +483,13 @@ static float ground_h(float x, float z) {
   float mtn = GF.mtn * sstep(0.35f, 0.85f, m);
   h += hills * sstep(GF.flat, GF.flat + 180, d) + mtn * sstep(GF.mtn_r, GF.mtn_r + 400, d);
   if (G_PARK == PARK_SUNNY && x > G_HI.x - 30) h *= sstep(G_HI.x + 8, G_HI.x - 30, x); /* no hills on the beach side */
+  if (G_PARK == PARK_MEGA && d > 58) {
+    /* A low apron of scree and a second range visible through the gaps. */
+    float ridge = 1-fabsf(2*sfbm(x/120,z/105,4,345)-1);
+    float rock = sfbm(x/38,z/41,3,359);
+    h += sstep(58,108,d)*(1-sstep(111,184,d))*rock*rock*15;
+    h += sstep(132,246,d)*(1-sstep(251,385,d))*(2+ridge*ridge*10+rock*8);
+  }
   if (G_PARK == PARK_BARN) {
     /* Bring the forested ridge inside the marine haze, with a dip
      * behind the sawmill that catches the morning light. */
@@ -591,7 +601,7 @@ static void build_ground(cw_node parent, t3_material *mats[3]) {
       if (i == 0) mb_tri(b, v[0], v[2], v[3]);
       else mb_quad(b, v[0], v[1], v[2], v[3]);
     }
-  if (G_PARK == PARK_MEGA) canyon_rim(&mb[0]);
+  if (G_PARK == PARK_MEGA) canyon_rim(&mb[1]);
   for (int z = 0; z < 3; z++) {
     if (!mb[z].nv) { mb_free(&mb[z]); continue; }
     t3_geometry *g = mb_finish(&mb[z]);
@@ -1421,7 +1431,8 @@ static void mesa(mesh_build *b, float x, float z, float height, float rx, float 
   static const float level[] = { -0.18f, .09f, .21f, .39f, .43f, .44f, .57f, .61f, .86f, .88f, .90f, .98f, 1 };
   static const float width[] = { 1.33f, 1.06f, .81f, .75f, .71f, .59f, .57f, .52f, .47f, .44f, .46f, .42f, .37f };
   static const float value[] = { .56f, .98f, .86f, .67f, .92f, .73f, .92f, .67f, .74f, .44f, .92f, .84f, 1 };
-  enum { N = 24, L = sizeof level / sizeof *level };
+  int tiles = 2 + (int)((rx+rz)*.1f);
+  enum { N = 36, L = sizeof level / sizeof *level };
   v3 rim[L][N];
   float shade[N], ledge[L];
   /* Vary the caprock depth and the foot of the cliff by formation. */
@@ -1432,24 +1443,25 @@ static void mesa(mesh_build *b, float x, float z, float height, float rx, float 
     float s, c;
     cw_sincos(2*PI_F*i/N, &s, &c);
     float cut = sh01(i, 1, seed);
-    float radius = .62f + .36f*cut + .27f*snoise(c*2, s*2, seed);
+    float flute = snoise(c*5,s*5,seed+33);
+    float radius = .48f + .23f*cut + .31f*snoise(c*2,s*2,seed) + .27f*flute;
     float tilt = (sh01(i, 2, seed)-.5f)*.087f + c*.03f;
-    shade[i] = .58f + .45f*cut;
+    shade[i] = .32f + .39f*cut + .42f*flute;
     for (int j = 0; j < L; j++) {
       float r = radius * width[j] * (.96f + .08f*sh01(i,j+3,seed));
-      rim[j][i] = V(x + rx*c*r, height*(ledge[j]+tilt), z + rz*s*r);
+      rim[j][i] = V(x + rx*c*r, height*(ledge[j]+tilt*(.45f+ledge[j])), z + rz*s*r);
     }
   }
   for (int j=0; j<L; j++) {
-    t3_color rock = j == 4 || j == 10 ? lin(.96f,.59f,.38f) :
-                    j < 3 ? lin(.96f,.54f,.31f) : lin(.86f,.43f,.27f);
+    t3_color rock = j == 4 || j == 10 ? lin(.94f,.63f,.48f) :
+                    j < 3 ? lin(.94f,.64f,.49f) : lin(.88f,.49f,.39f);
     for (int i=0; i<=N; i++) {
       int k = i%N;
       v3 p = rim[j][k];
       v3 dy = vsub(rim[CW_MIN(j+1,L-1)][k],rim[CW_MAX(j-1,0)][k]);
       v3 da = vsub(rim[j][(k+1)%N],rim[j][(k+N-1)%N]);
       v3 n = vnorm(vcross(dy,da));
-      int a = mb_vert(b,p,n,(float)i*7/N,p.y*.33f);
+      int a = mb_vert(b,p,n,(float)i*tiles/N,p.y/23);
       float light = value[j]*shade[k];
       mb_color(b,a,rock.r*light,rock.g*light,rock.b*light);
       if (j && i) mb_quad(b,a-N-2,a-1,a,a-N-1);
@@ -1475,6 +1487,12 @@ static void canyon_rim(mesh_build *ground) {
   for (int i=0; i<(int)(sizeof bluffs / sizeof *bluffs); i++) {
     const float *p = bluffs[i];
     mesa(ground,p[0]*1.11f,p[1]*1.12f,p[2]*(.58f+.39f*sh01(i,0,401)),p[3],p[4],665u+i);
+    /* Broken spurs step down toward the basin, leaving the landing clear. */
+    if (p[3] > 20) {
+      float side = sh01(i,1,511)-.5f;
+      mesa(ground,p[0]*.83f-side*p[1]*.29f,p[1]*.85f+side*p[0]*.29f,
+           6+10*sh01(i,2,511),p[3]*.45f,p[4]*.39f,819u+i);
+    }
   }
 }
 
@@ -1627,13 +1645,21 @@ static void set_mega(void) {
   for (int row = 0; row < 3; row++)
     for (float z = -60; z < 60; z += 3.0f)
       if (rnd() < 0.7f) car(px + (float)row * 9 + (row & 1) * 2, z, (row & 1) ? PI_F * 0.5f : -PI_F * 0.5f, CARS[(int)(rnd() * 10) % 10], rnd() < 0.3f);
-  /* tents along the west fence: pyramid tops in bright colours on white walls */
+  /* Trackside stalls with fitted valances, backdrops and service counters. */
+  static const float canvas[][3] = {{.06f,.42f,.48f},{.86f,.27f,.10f},{.19f,.23f,.35f}};
+  static const float trim[] = {.11f,.14f,.18f};
   for (int i = 0; i < 7; i++) {
     float x = G_LO.x - 10, z = -70 + (float)i * 18;
-    const float *c = PASTEL[(i * 3) & 7];
-    for (int l = 0; l < 4; l++) cyl(SB_METAL, V(x + ((l & 1) ? 3 : -3), 0, z + ((l & 2) ? 3 : -3)), V(x + ((l & 1) ? 3 : -3), 2.5f, z + ((l & 2) ? 3 : -3)), 0.05f, 4, WHITE, false);
-    cone(SB_PAINT, V(x, 2.5f, z), 4.4f, 2.0f, 4, c, WHITE);
-    wbox(SB_PAINT, V(x, 0.45f, z), 0, V(2.2f, 0.45f, 0.6f), WHITE, 0, true, false);
+    const float *c = canvas[i%3];
+    for (int l = 0; l < 4; l++) {
+      v3 leg = V(x + ((l&1)?3:-3), -.16f, z + ((l&2)?3:-3));
+      cyl(SB_METAL,leg,vadd(leg,V(0,2.7f,0)),.07f,5,STEEL,false);
+    }
+    cone_rotated(PI_F*.25f,SB_PAINT,V(x,2.6f,z),4.4f,1.46f,4,c,c);
+    wbox(SB_PAINT,V(x,2.43f,z),0,V(3.1f,.18f,3.1f),c,0,true,false);
+    wbox(SB_PAINT,V(x-2.94f,1.09f,z),0,V(.04f,1.2f,2.91f),trim,0,true,false);
+    wbox(SB_PAINT,V(x+2,.4f,z),0,V(.55f,.52f,2.48f),c,0,true,false);
+    wbox(SB_WOOD,V(x+2,.96f,z),0,V(.65f,.05f,2.55f),WHITE,0,true,false);
   }
   /* bleachers along the landing: steps of planks on steel */
   for (int s = 0; s < 6; s++) {
@@ -2124,7 +2150,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   memset(SB, 0, sizeof SB);
   t3_material *gm[3];
   gm[0] = tex_mat(TEX_GROUND, 1, 0, 1.0f, true);
-  gm[1] = tex_mat(TEX_SAND, 1, 0, 0.8f, true);
+  gm[1] = tex_mat(G_PARK == PARK_MEGA ? TEX_SANDSTONE : TEX_SAND, 1, 0, 0.8f, true);
   gm[2] = tex_mat(MAT_ASPHALT, 1, 0, 1.0f, true);
   build_ground(parent, gm);
   for (int i = 0; i < 3; i++) t3_release(gm[i]);

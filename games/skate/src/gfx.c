@@ -262,6 +262,24 @@ static void g_glass(float u, float v, texel *t) {
 /* ── the scenery's surfaces (scenery.c) ─────────────────────────────────── */
 
 /* beach sand (a 4 m tile): wind ripples, darker damp grains, a few shells */
+/* Periodic beds, rain streaks and vertical joints in the Big Sky cliffs.
+ * Warp the two axes independently so seams can end against a shelf. */
+static void g_sandstone(float u, float v, texel *t) {
+  float grain = fbm(u,v,42,3,902);
+  float y = v + .036f*fbm(u,v,3,4,903) + .009f*grain;
+  float x = u + .018f*fbm(u,v,7,3,904) + .008f*grain;
+  float bed = fbm(u,y*6,5,3,905);
+  float lamina = fbm(u,y*13,13,2,906);
+  float stain = fbm(x*7,v,5,3,907);
+  float joint = clamp01((.08f-fabsf(vnoise(x*12,v*3,3,908)-.5f))*14);
+  float chalk = smooth(clamp01((bed-.56f)*6));
+  float c = .76f + .28f*(grain-.5f) + .22f*(lamina-.5f) + .38f*(stain-.5f)
+            + .078f*chalk - .24f*joint*(1-chalk);
+  rgb(t,c,c*(.91f+.09f*chalk),c*(.96f+.10f*chalk));
+  t->rough = .98f;
+  t->ao = 1;
+}
+
 static void g_sand(float u, float v, texel *t) {
   float w = fbm(u, v, 4, 3, 141);
   float rip = 0.5f + 0.5f * cw_sin((v * 22 + w * 3.0f + 0.3f * fbm(u, v, 12, 2, 142)) * 2 * PI_F);
@@ -558,10 +576,10 @@ static void g_mural(float u, float v, texel *t) {
 
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
-                                        g_foliage, g_pinecard, g_cloud, g_mural };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1 };
+                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0 };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;
