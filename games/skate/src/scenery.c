@@ -57,11 +57,11 @@ static float rnd(void) {
 static float rr(float a, float b) { return a + (b - a) * rnd(); }
 
 /* ── the merged meshes ─────────────────────────────────────────────────── */
-enum { SB_FACADE, SB_BRICK, SB_CURTAIN, SB_ROOF, SB_CONC, SB_TILE, SB_ASPH, SB_PAINT, SB_METAL, SB_WOOD, SB_CORR, SB_LUMBER, SB_CAR, SB_GLOW, SB_LEAF,
+enum { SB_FACADE, SB_BRICK, SB_CURTAIN, SB_ROOF, SB_CONC, SB_TILE, SB_ASPH, SB_PAINT, SB_METAL, SB_WOOD, SB_CORR, SB_LUMBER, SB_CAR, SB_UNDERCAR, SB_GLOW, SB_LEAF,
        SB_SHOP, SB_FOLIAGE, SB_COUNT };
 static mesh_build SB[SB_COUNT];
-static float TU[SB_COUNT] = { 32, 6, 12, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
-static float TV[SB_COUNT] = { 28, 6, 14, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 2, 14, 1 }; /* and up */
+static float TU[SB_COUNT] = { 32, 6, 12, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
+static float TV[SB_COUNT] = { 28, 6, 14, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
 
 static const scenery_mood *MOOD;
 
@@ -337,36 +337,154 @@ static void extrude(int sb, float x, float z, float yaw, const float (*P)[2], in
   }
 #undef PT
 }
-/* a car: a body with a sloped bonnet and boot, a glasshouse with raked windscreens and side windows, wheels in dark
- * arches, lamps; a van is taller and square at the back. Along the yaw. */
+/* Share the car paint batch across the whole street. Side windows are
+ * inset in a continuous painted frame with a centre pillar. */
+static void car_window(v3 origin, v3 f, v3 out, float sill, float roof, float a, float b, float c, float d) {
+  mesh_build *m = &SB[SB_CAR];
+  t3_color low = lin(.065f,.095f,.14f), high = lin(.24f,.32f,.39f);
+  float along[] = {a,b,c,d};
+  int v[4];
+  for (int i=0;i<4;i++) {
+    v3 p = vmad(origin,f,along[i]);
+    p.y = i<2 ? sill : roof;
+    v[i] = mb_vert(m,p,out,0,0);
+    t3_color tint = i<2 ? low : high;
+    mb_color(m,v[i],tint.r,tint.g,tint.b);
+  }
+  if (vdot(vcross(f,V(0,1,0)),out)>0) mb_quad(m,v[0],v[1],v[2],v[3]);
+  else mb_quad(m,v[0],v[3],v[2],v[1]);
+}
+
+/* One radial strip from tread to alloy lip and a recessed centre.
+ * Share the ring vertices across sectors, including the tyre sidewall. */
+static void car_wheel(v3 centre, v3 out) {
+  mesh_build *m = &SB[SB_CAR];
+  const float radius[] = {.325f,.325f,.294f,.202f,.174f,.08f};
+  const float offset[] = {-.19f,-.018f,.013f,.015f,.008f,-.006f};
+  const float shade[] = {.045f,.06f,.12f,.105f,.79f,.32f};
+  v3 up=V(0,1,0), along=vcross(out,up);
+  enum { N=12 };
+  int prev[N];
+  for (int j=0;j<6;j++) {
+    int ring[N];
+    t3_color tint=lin(shade[j],shade[j],shade[j]*1.04f);
+    for (int i=0;i<N;i++) {
+      float s,c;
+      cw_sincos(2*PI_F*i/N,&s,&c);
+      v3 radial=vadd(vmul(up,c),vmul(along,s));
+      v3 p=vmad(vmad(centre,radial,radius[j]),out,offset[j]);
+      v3 n=j<2 ? radial : j==2 ? vnorm(vadd(radial,out)) : out;
+      ring[i]=mb_vert(m,p,n,0,0);
+      mb_color(m,ring[i],tint.r,tint.g,tint.b);
+    }
+    if (j) for (int i=0;i<N;i++) {
+      int k=(i+1)%N;
+      mb_quad(m,prev[i],prev[k],ring[k],ring[i]);
+    }
+    for (int i=0;i<N;i++) prev[i]=ring[i];
+  }
+  for (int i=2;i<N;i++) mb_tri(m,prev[0],prev[i-1],prev[i]);
+}
+
+static float forest_floor(float x, float z);
+
+/* One transparent batch for every parked vehicle. The soft perimeter
+ * fades out before the next bay. Wheel centres are .76 m in from the ends. */
+static t3_material *under_car_material(void) {
+  enum { W=64, H=32 };
+  uint8_t px[W*H*4];
+  for (int j=0;j<H;j++) for (int i=0;i<W;i++) {
+    float u=fabsf((i+.5f)*2/W-1), v=fabsf((j+.5f)*2/H-1);
+    float x=(u-.55f)*18, z=(v-.65f)*11;
+    float shade=.59f*(1-sstep(.59f,.99f,u))*(1-sstep(.48f,.98f,v))
+                 +.4f*expf(-x*x-z*z);
+    int k=(j*W+i)*4;
+    px[k]=px[k+1]=px[k+2]=255;
+    px[k+3]=(uint8_t)(255*shade);
+  }
+  t3_texture *map=t3_texture_new(W,H,px);
+  map->wrap_s=map->wrap_t=T3_REPEAT;
+  map->color_space=T3_NO_COLOR_SPACE;
+  t3_material *m=t3_mesh_basic_material_new(0x080e18);
+  m->vertex_colors=m->transparent=true;
+  m->depth_write=false;
+  t3_material_set_texture(m,T3_MAP,map);
+  t3_release(map);
+  return m;
+}
+
 static void car(float x, float z, float yaw, const float col[3], bool van) {
   float s, c;
   cw_sincos(yaw, &s, &c);
-  v3 F = V(s, 0, c), R = V(c, 0, -s);
-  static const float glass[3] = { 0.07f, 0.09f, 0.12f }, tyre[3] = { 0.05f, 0.05f, 0.05f }, hub[3] = { 0.7f, 0.72f, 0.75f }, light[3] = { 1.0f, 0.95f, 0.8f },
-                     tail[3] = { 0.7f, 0.05f, 0.05f }, trim[3] = { 0.12f, 0.12f, 0.13f };
-  const float L = van ? 2.45f : 2.25f, W = 0.88f;
-  /* the body: a lower profile, front at +L */
-  const float body[6][2] = { { -L, 0.32f }, { L - 0.05f, 0.32f }, { L, 0.62f }, { L - 0.75f, 0.86f }, { -L + 0.45f, 0.9f }, { -L, 0.7f } };
-  const float *bc[6] = { trim, trim, col, col, col, col };
-  extrude(SB_CAR, x, z, yaw, body, 6, W, bc, col);
-  if (van) {
-    const float top[4][2] = { { -L + 0.05f, 0.88f }, { L - 0.8f, 0.88f }, { L - 1.3f, 1.95f }, { -L + 0.05f, 1.95f } };
-    const float *tc[4] = { col, glass, col, col };
-    extrude(SB_CAR, x, z, yaw, top, 4, W - 0.02f, tc, col);
-    wbox(SB_CAR, vadd(V(x, 1.5f, z), vmul(F, 0.2f)), yaw, V(W - 0.01f, 0.28f, 1.0f), glass, 0, false, false); /* side windows */
-  } else {
-    const float cab[4][2] = { { -L + 0.55f, 0.86f }, { L - 0.95f, 0.86f }, { L - 1.6f, 1.38f }, { -L + 1.05f, 1.38f } };
-    const float *cc[4] = { col, glass, col, glass };
-    extrude(SB_CAR, x, z, yaw, cab, 4, W - 0.1f, cc, glass);
+  v3 F = V(s, 0, c), R = V(c, 0, -s), O = V(x,0,z);
+  static const float glass[] = {.08f,.13f,.18f}, trim[] = {.095f,.10f,.115f},
+                     light[] = {1,.95f,.8f}, tail[] = {.74f,.06f,.04f};
+  const float L = van ? 2.45f : 2.25f, W = .88f;
+  int paint=SB[SB_CAR].nv, lenses=SB[SB_GLOW].nv;
+  const float body[][2] = {{-L+.09f,.24f},{L-.12f,.24f},{L,.42f},{L-.03f,.70f},
+                            {L-.36f,.80f},{.96f,.92f},{-1.49f,.96f},{-L,.81f},{-L,.42f}};
+  const float *bc[] = {trim,trim,col,col,col,col,col,col,trim};
+  extrude(SB_CAR,x,z,yaw,body,9,W,bc,col);
+  /* Turn the reflection under the rocker panel and up at the belt
+   * line. Only the two side faces share these smooth normals. */
+  for (int i=paint;i<SB[SB_CAR].nv;i++) {
+    float *n=SB[SB_CAR].nor+3*i;
+    if (fabsf(n[0]*R.x+n[2]*R.z)<.99f) continue;
+    float t=sstep(.23f,.95f,SB[SB_CAR].pos[3*i+1]);
+    v3 normal=vnorm(V(n[0],-.34f+.51f*t,n[2]));
+    n[0]=normal.x;
+    n[1]=normal.y;
+    n[2]=normal.z;
+    for (int k=0;k<3;k++) SB[SB_CAR].col[3*i+k]*=.18f+.58f*t;
   }
-  for (int i = -1; i <= 1; i += 2)
-    for (int j = -1; j <= 1; j += 2) {
-      v3 p = vadd(V(x, 0.31f, z), vadd(vmul(R, (float)i * (W - 0.1f)), vmul(F, (float)j * (L - 0.62f))));
-      cyl(SB_CAR, vadd(p, vmul(R, -0.11f)), vadd(p, vmul(R, 0.11f)), 0.31f, 8, tyre, false);
-      cyl(SB_CAR, vadd(p, vmul(R, (float)i * 0.1f)), vadd(p, vmul(R, (float)i * 0.115f)), 0.17f, 8, hub, true);
-      wbox(SB_GLOW, vadd(V(x, 0.62f, z), vadd(vmul(R, (float)i * 0.6f), vmul(F, (float)j * (L + 0.005f)))), yaw, V(0.17f, 0.06f, 0.02f), j > 0 ? light : tail, 0, false, false);
+  if (van) {
+    const float top[][2] = {{-2.38f,.79f},{1.62f,.79f},{1.07f,1.85f},{.92f,1.99f},{-2.28f,1.99f},{-2.38f,1.88f}};
+    const float *tc[] = {col,glass,col,col,col,col};
+    extrude(SB_CAR,x,z,yaw,top,6,.84f,tc,col);
+  } else {
+    const float cab[][2] = {{-1.78f,.87f},{1.33f,.87f},{.54f,1.44f},{.30f,1.49f},{-.73f,1.49f},{-1.01f,1.39f}};
+    const float *cc[] = {col,glass,col,col,col,glass};
+    extrude(SB_CAR,x,z,yaw,cab,6,.785f,cc,col);
+  }
+  for (int side=-1;side<=1;side+=2) {
+    v3 out=vmul(R,(float)side), sidewall=vmad(O,out,van ? .849f : .794f);
+    if (van) {
+      car_window(sidewall,F,out,1.09f,1.82f,-.04f,1.38f,.99f,-.04f);
+      car_window(sidewall,F,out,1.09f,1.82f,-2.16f,-.16f,-.16f,-2.16f);
+    } else {
+      car_window(sidewall,F,out,.98f,1.405f,-.12f,1.05f,.48f,-.17f);
+      car_window(sidewall,F,out,.99f,1.405f,-1.45f,-.23f,-.28f,-.84f);
     }
+    v3 mirror=vmad(vmad(O,out,.934f),F,van ? 1.22f : .92f);
+    mirror.y=van ? 1.18f : .99f;
+    wbox(SB_CAR,mirror,yaw,V(.155f,van ? .125f : .065f,.073f),trim,0,true,true);
+    for (int end=-1;end<=1;end+=2) {
+      v3 wheel=vmad(vmad(O,out,.912f),F,end*(L-.76f));
+      wheel.y=.325f;
+      car_wheel(wheel,out);
+      v3 lamp=vmad(vmad(O,out,.59f),F,end*(L-.014f));
+      lamp.y=end>0 ? .64f : .699f;
+      wbox(SB_GLOW,lamp,yaw,V(.205f,.056f,.046f),end>0 ? light : tail,0,true,true);
+    }
+    v3 bumper=vmad(O,F,side*L);
+    bumper.y=.41f;
+    wbox(SB_CAR,bumper,yaw,V(.848f,.08f,.058f),trim,0,true,true);
+  }
+  /* The verges are below park level. Sample the same triangles as the
+   * forest, including at the far ends of the coastal street. */
+  float y=forest_floor(x,z);
+  for (int i=paint;i<SB[SB_CAR].nv;i++) SB[SB_CAR].pos[3*i+1]+=y;
+  for (int i=lenses;i<SB[SB_GLOW].nv;i++) SB[SB_GLOW].pos[3*i+1]+=y;
+  mesh_build *b=&SB[SB_UNDERCAR];
+  int first=b->nv;
+  for (int k=0;k<4;k++) {
+    float u=k>=2, v=k==1 || k==2;
+    v3 p=vmad(vmad(O,F,(2*u-1)*(L+.44f)),R,(2*v-1)*1.32f);
+    p.y=forest_floor(p.x,p.z)+.018f;
+    int a=mb_vert(b,p,V(0,1,0),u,v);
+    mb_color(b,a,1,1,1);
+  }
+  mb_quad(b,first,first+3,first+2,first+1);
 }
 /* a street lamp: a pole, an arm, a head with a glowing lens */
 static void street_lamp(float x, float z, float yaw) {
@@ -664,6 +782,7 @@ static t3_material *sb_material(int sb) {
     m->vertex_colors = true, m->roughness = 0.85f, m->side = T3_DOUBLE_SIDE, m->alpha_test = 0.5f;
     t3_material_set_texture(m, T3_MAP, tex_get(TEX_FOLIAGE)->map);
     return m;
+  case SB_UNDERCAR: return under_car_material();
   case SB_CAR:
     m = t3_mesh_standard_material_new(0xffffff);
     m->vertex_colors = true, m->roughness = 0.28f, m->metalness = 0.35f; /* car paint: the one glossy thing out here */
