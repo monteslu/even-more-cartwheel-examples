@@ -2146,9 +2146,9 @@ static void set_mega(void) {
 
 /* Elevated rail on the far side of the fence. Put all four abutments
  * clear of the street traffic, and leave the roof-to-roof gaps alone. */
-static void skytrain(float x, float z, float yaw, int spans, float h, int train) {
+static void skytrain(float x, float z, float yaw, int spans, float h) {
   static const float steel[] = {.19f,.26f,.32f}, rust[] = {.48f,.21f,.12f};
-  static const float glass[] = {.08f,.14f,.20f}, lamp[] = {1,.66f,.35f}, trim[] = {.07f,.43f,.53f};
+  static const float lamp[] = {1,.66f,.35f};
   float sn,cs;
   cw_sincos(yaw,&sn,&cs);
   v3 right=V(cs,0,-sn),front=V(sn,0,cs);
@@ -2174,25 +2174,108 @@ static void skytrain(float x, float z, float yaw, int spans, float h, int train)
       wbox(SB_GLOW,vmad(q,right,7),yaw,V(1.35f,.08f,.13f),lamp,0,true,true);
     }
   }
-  /* Stagger the lit carriage windows. */
-  for (int i=train;i<train+3;i++) {
-    v3 p=vmad(V(x,h+2.17f,z),right,14*i+7-r);
-    wbox(SB_METAL,vadd(p,V(0,-1.71f,0)),yaw,V(6.6f,.22f,1.34f),steel,0,true,true);
-    wbox(SB_METAL,p,yaw,V(6.85f,1.58f,1.68f),STEEL,0,true,true);
-    wbox(SB_METAL,vadd(p,V(0,1.66f,0)),yaw,V(6.6f,.14f,1.47f),POLE,0,true,true);
-    for (int j=-1;j<=1;j+=2) {
-      v3 q=vmad(p,front,j*1.705f);
-      wbox(SB_PAINT,vadd(q,V(0,-.64f,0)),yaw,V(6.84f,.27f,.05f),trim,0,true,true);
-      wbox(SB_PAINT,vadd(q,V(0,.47f,0)),yaw,V(6.82f,.70f,.04f),glass,0,true,true);
-      for (int k=-4;k<=4;k++) {
-        v3 a=vmad(vmad(vadd(q,V(0,.47f,0)),front,j*.056f),right,k*1.46f);
-        bool lit=sh01(i,k,722)>.28f;
-        wbox(lit?SB_GLOW:SB_CURTAIN,a,yaw,V(.58f,.49f,.022f),lit?lamp:STEEL,0,true,true);
-        if (lit)
-          wbox(SB_PAINT,vmad(a,front,j*.035f),yaw,V(.029f,.51f,.018f),glass,0,true,true);
+  for (int s=-1;s<=1;s+=2) {
+    v3 rail=vmad(V(x,h+.405f,z),front,s*.77f);
+    wbox(SB_METAL,rail,yaw,V(r,.065f,.074f),POLE,0,true,false);
+    for(int end=-1;end<=1;end+=2)
+      wbox(SB_PAINT,vmad(vadd(rail,V(0,.36f,0)),right,end*(r-.55f)),yaw,V(.32f,.36f,.19f),rust,0,true,true);
+  }
+}
+
+static cw_node shuttle[2][2];
+
+/* Local X along the line. The axles are .38 m above the railhead.
+ * Each line batches its cars into one body and one light mesh. */
+static void metro_car(int line, int i, int count) {
+  static const float shell[]={.83f,.86f,.84f}, belt[][3]={{.04f,.40f,.47f},{.64f,.125f,.065f}}, gold[]={1,.53f,.085f};
+  static const float rubber[]={.065f,.085f,.11f}, pane[]={.12f,.22f,.29f}, silver[]={.51f,.58f,.62f};
+  static const float lamp[]={1,.71f,.42f}, tail[]={1,.07f,.024f};
+  const float *trim=belt[line];
+  float x=14*i-7*(count-1);
+  wbox(SB_PAINT,V(x,2.44f,0),0,V(6.79f,1.36f,1.5f),shell,0,true,true);
+  wbox(SB_PAINT,V(x,3.83f,0),0,V(6.68f,.11f,1.36f),silver,0,true,false);
+  wbox(SB_PAINT,V(x,3.98f,0),0,V(6.37f,.06f,1.09f),shell,0,true,false);
+  wbox(SB_PAINT,V(x,1.07f,0),0,V(6.81f,.14f,1.43f),rubber,0,true,true);
+  if(i+1<count) wbox(SB_PAINT,V(x+7,2.29f,0),0,V(.23f,1.13f,1.16f),rubber,0,true,true);
+  for (int s=-1;s<=1;s+=2) {
+    float bogie=x+s*4.62f;
+    wbox(SB_PAINT,V(bogie,.91f,0),0,V(1.44f,.22f,1.19f),rubber,0,true,true);
+    for(int j=-1;j<=1;j+=2) {
+      v3 axle=V(bogie+j*.85f,.85f,0);
+      cyl(SB_PAINT,vadd(axle,V(0,0,-.91f)),vadd(axle,V(0,0,.91f)),.38f,8,rubber,true);
+    }
+    wbox(SB_PAINT,V(x+s*3.65f,4.13f,0),0,V(1.21f,.11f,.87f),silver,0,true,false);
+    wbox(SB_PAINT,V(x+s*3.65f,4.245f,0),0,V(.98f,.024f,.67f),rubber,0,true,false);
+    // Inset pairs of doors interrupt the enamel belt and the glazing.
+    for(int k=-1;k<=1;k++) {
+      float mid=x+k*5.12f, half=k?1.65f:2.16f;
+      wbox(SB_PAINT,V(mid,1.71f,s*1.51f),0,V(half,.245f,.024f),trim,0,true,true);
+      wbox(SB_PAINT,V(mid,2.04f,s*1.51f),0,V(half,.046f,.022f),gold,0,true,true);
+      wbox(SB_PAINT,V(mid,2.81f,s*1.515f),0,V(half,.64f,.025f),rubber,0,true,true);
+      int panes=k?3:4;
+      for(int j=0;j<panes;j++) {
+        float u=mid+half*((2*j+1.f)/panes-1);
+        bool lit=sh01(i*11+k,j,722+line)>.31f;
+        card(&SB[lit?SB_GLOW:SB_PAINT],V(u,2.83f,s*1.59f),V(s*(half/panes-.085f),0,0),
+             V(0,.475f,0),V(0,0,s),lit?lin(.76f,.59f,.41f):lin(.22f,.36f,.42f),lit?.37f:.53f);
+      }
+    }
+    for(int j=-1;j<=1;j+=2) {
+      float door=x+j*2.82f;
+      wbox(SB_PAINT,V(door,2.32f,s*1.518f),0,V(.64f,1.15f,.04f),pane,0,true,true);
+      for(int d=-1;d<=1;d+=2) {
+        float u=door+d*.30f;
+        wbox(SB_PAINT,V(u,2.30f,s*1.57f),0,V(.268f,1.075f,.022f),silver,0,true,true);
+        card(&SB[SB_PAINT],V(u,2.8f,s*1.635f),V(s*.205f,0,0),V(0,.43f,0),V(0,0,s),lin(.19f,.32f,.4f),.44f);
+      }
+    }
+    if(i==(s<0?0:count-1)) {
+      float end=x+s*6.8f;
+      wbox(SB_PAINT,V(end,2.79f,0),0,V(.072f,.88f,1.43f),rubber,0,true,true);
+      wbox(SB_PAINT,V(end,1.63f,0),0,V(.13f,.29f,1.46f),trim,0,true,true);
+      wbox(SB_GLOW,V(end+s*.1f,3.48f,0),0,V(.04f,.09f,.49f),gold,0,true,true);
+      for(int j=-1;j<=1;j+=2) {
+        wbox(SB_PAINT,V(end+s*.08f,2.69f,j*.658f),0,V(.035f,.55f,.61f),pane,0,true,true);
+        wbox(SB_GLOW,V(end+s*.14f,1.65f,j*1.08f),0,V(.047f,.108f,.19f),s>0?lamp:tail,0,true,true);
       }
     }
   }
+}
+
+void scenery_train_pose(float seconds) {
+  if(!cw_node_valid(shuttle[0][0])) return;
+  for(int line=0;line<2;line++) {
+    // Ease to rest at either buffer and wait before the return trip.
+    float travel=line?9:18, leg=travel+5;
+    float t=fmodf(seconds+(line?10:3),2*leg);
+    float u=fminf(1,(t>leg?t-leg:t)/travel);
+    u=u*u*(3-2*u);
+    float offset=(t>leg?1-2*u:2*u-1)*(line?19:47);
+    v3 p=line?V(90,8.6f,-offset):V(9+offset,10.8f,-39);
+    for(int k=0;k<2;k++) cw_node3d_set_position(shuttle[line][k],p);
+  }
+}
+
+void scenery_train_build(cw_node parent) {
+  for(int line=0;line<2;line++) {
+    int count=line?2:3;
+    for(int i=0;i<count;i++) metro_car(line,i,count);
+    for(int k=0;k<2;k++) {
+      int batch=k?SB_GLOW:SB_PAINT;
+      t3_geometry *geo=mb_finish(&SB[batch]);
+      t3_material *mat=sb_material(batch);
+      t3_mesh *mesh=t3_mesh_new(geo,mat);
+      mesh->base.cast_shadow=mesh->base.receive_shadow=false;
+      cw_node n=shuttle[line][k]=cw_node_new("Node3D",k?"MetroLights":"Metro");
+      cw_node_add_child(parent,n);
+      cw_node3d_set_object(n,&mesh->base);
+      if(line) cw_node3d_set_rotation(n,V(0,PI_F*.5f,0));
+      t3_release(mesh);
+      t3_release(geo);
+      t3_release(mat);
+    }
+  }
+  scenery_train_pose(0);
 }
 
 /* Lattice mast, cantilever, hoist and warning beacons. */
@@ -2254,8 +2337,8 @@ static void condenser(float x,float z,float yaw,int fans) {
 }
 
 static void set_roofs(cw_node parent) {
-  skytrain(9,-39,0,10,10.8f,2);
-  skytrain(90,0,PI_F*.5f,5,8.6f,0);
+  skytrain(9,-39,0,10,10.8f);
+  skytrain(90,0,PI_F*.5f,5,8.6f);
   tower_crane(85,39,41,PI_F-.42f);
   tower_crane(-69,-29,34,-.17f);
   tower_crane(66,-42.9f,38,-.26f);

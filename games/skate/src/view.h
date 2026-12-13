@@ -80,6 +80,8 @@ typedef struct scenery_mood {
 const scenery_mood *scenery_mood_of(int park);
 void scenery_palm_crown(mesh_build *b, t3_vec3 crown);
 void scenery_build(cw_node parent, const park *k, int park_index);
+void scenery_train_build(cw_node parent);
+void scenery_train_pose(float seconds);
 void scenery_pier_build(cw_node parent);
 void scenery_pier_pose(float seconds);
 void scenery_fans_pose(float seconds, const sim *run);

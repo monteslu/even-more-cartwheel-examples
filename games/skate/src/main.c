@@ -490,10 +490,11 @@ static void render(void *u, double alpha) {
     double t0 = wall();
     for (int i = 0; i < MAXP; i++) g_view_goofy[i] = G.ui.goofy[i];
     bool view = !g_park_pending; /* (a park put in play this frame: its view builds from the next, under the loading screen) */
-    if (view && (G.S.k.theme == PARK_SUNNY || G.S.k.theme == PARK_MEGA)) {
+    if (view && (G.S.k.theme == PARK_SUNNY || G.S.k.theme == PARK_MEGA || G.S.k.theme == PARK_ROOFS)) {
       bool run = G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS);
       float clock = run ? G.S.tick*TICK_DT : G.t;
       if (G.S.k.theme == PARK_SUNNY) scenery_pier_pose(clock);
+      else if (G.S.k.theme == PARK_ROOFS) scenery_train_pose(clock);
       else scenery_fans_pose(clock, run ? &G.S : NULL);
     }
     if (G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS)) {
