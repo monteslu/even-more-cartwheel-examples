@@ -437,7 +437,12 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
       w.tuck = (k->vert ? 0.16f : 0.1f) * sstep(0.0f, 0.25f, at) * ext;
       w.drop_air = 0.12f;
     }
-    if (k->grab >= 0) w.tuck = 0.32f, w.pitch = 0.45f, w.head_pitch = 0.5f, w.drop_air = 0.14f;
+    if (k->grab >= 0) {
+      w.tuck = .40f, w.pitch = .79f, w.head_pitch = .42f, w.drop_air = .215f;
+      /* Leave room for the hand beyond the shoe on end grabs. */
+      if (k->grab == 0 || k->grab == 1) w.front_x = .165f;
+      if (k->grab == 2 || k->grab == 8) w.back_x = -.165f;
+    }
     if (flipping) {
       w.tuck = fmaxf(w.tuck, 0.14f), w.pitch = 0.24f, w.head_pitch = 0.55f;
       w.arm_out = 0.9f, w.elbow = -0.7f;
@@ -529,29 +534,42 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     bpitch = 0.45f * sstep(0.0f, 0.06f, at) * (1 - sstep(0.07f, 0.22f, at));
     tail = -fminf(k->p.y - k->takeoff_y, 0.2f) * (1 - sstep(0.03f, 0.09f, at)); /* the tail on the ground a few frames */
   }
+  /* Nose and tail holds move the deck and shoulders in opposite directions. */
+  float hold = sstep(0,1,s->grab_w);
+  float end = (s->grab == 0 || s->grab == 1) ? hold :
+              (s->grab == 2 || s->grab == 8) ? -hold : 0;
   s->board_pitch = bpitch, s->tail_drop = tail;
 
   /* ── the board under the feet ── */
   t3_quat bq, dq;
   v3 bpos, dpos;
   board_frame(r, k, &bq, &bpos, &dq, &dpos);
+  if (end != 0 && k->st == SK_AIR) {
+    /* Rotate about the deck centre as the initial ollie levels out. */
+    t3_quat tip = qax(V(0,0,1), .32f*end*sstep(.10f,.23f,r->air_time));
+    bq = qm(bq,tip);
+    dq = qm(dq,tip);
+  }
   r->board_q = dq, r->board_p = dpos;
   r->deck_q = bq, r->deck_p = bpos;
 
   /* ── rest, then the body ── */
   for (int i = 0; i < p->count; i++) p->pos[i] = p->rest_pos[i], p->rot[i] = p->rest_rot[i];
   float bal = s->bal;
+  /* Lower the grabbing shoulder toward the end of the board. Leave
+   * the pelvis level so the feet keep their independent IK targets. */
+  float dip = -.65f*end;
   /* the pelvis: open toward the nose, pitched forward with the crouch, rolled with a grind's balance */
   rot(r, r->hips, s->pitch * 0.5f, s->open, 0.1f * bal * s->grind_w);
   v3 hp = p->rest_pos[r->hips];
   p->pos[r->hips] = V(hp.x + s->hx, hp.y, hp.z + s->hz);
   /* the spine and chest: the rest of the forward lean, a little more turn, the balance's sway */
-  rot(r, r->spine, s->pitch * 0.35f - 0.1f * s->manual * (s->manual > 0 ? 1.0f : 0.0f), 0.08f + 0.5f * s->chest, 0.18f * bal);
-  rot(r, r->chest, s->pitch * 0.25f, 0.08f + 0.5f * s->chest - 0.1f * s->push_w, 0.1f * bal - .15f*s->lean - .064f*s->push_w);
+  rot(r, r->spine, s->pitch * 0.35f - 0.1f * s->manual * (s->manual > 0 ? 1.0f : 0.0f), 0.08f + 0.5f * s->chest, 0.18f * bal + .58f*dip);
+  rot(r, r->chest, s->pitch * 0.25f, 0.08f + 0.5f * s->chest - 0.1f * s->push_w, 0.1f * bal - .15f*s->lean - .064f*s->push_w + .42f*dip);
   /* the head: turned on round to look down the run (the body's turn so far taken off), eyes a few metres ahead */
   float body_turn = s->open + 0.16f + s->chest, head = s->look * 1.25f - body_turn * (s->look > 0 ? 1.0f : 0.6f);
   head = clampf(head, -1.6f, 1.3f);
-  rot(r, r->neck, -0.3f * s->pitch + 0.4f * s->head_pitch, 0.4f * head, -0.05f * bal);
+  rot(r, r->neck, -0.3f * s->pitch + 0.4f * s->head_pitch, 0.4f * head, -0.05f * bal - .48f*dip);
   rot(r, r->head, -0.3f * s->pitch + 0.6f * s->head_pitch, 0.6f * head, .09f*s->lean);
   /* Hip motion reaches the shoulder girdle before the wrists. A landing
    * drives the shoulders forward, then the arms swing past on rebound. */
@@ -569,21 +587,21 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   for (int i=0; i<2; i++) {
     float side = i ? -1 : 1;
     float roll = seesaw + .15f*s->lean + .065f*drive;
-    rot(r,r->clavicle[i],0,side*(-.08f-.12f*load)+.25f*sweep,side*lift+.24f*roll);
+    /* The free arm unfolds from the current flight pose. Delay elbow
+     * extension until the shoulder has started lifting. */
+    float high = (s->grab == (i ? 1 : 6)) ? hold : 0;
+    rot(r,r->clavicle[i],0,side*(-.08f-.12f*load)+.25f*sweep,side*(lift+.24f*high)+.24f*roll);
     float swing = i ? s->arm_back-sweep+.23f*load : s->arm_fwd+sweep-.12f*reach;
     float out = s->arm_out + (i ? .085f : .16f) + .12f*reach;
+    swing += (-.48f-swing)*high;
+    out += (2.09f-out)*high;
     rot(r,i ? r->ua_r : r->ua_l,swing,side*.17f,side*out+roll);
-    rot(r,i ? r->la_r : r->la_l,s->elbow+side*.46f*lag-.17f*side*drive-(i ? -.06f : .10f)-.14f*load,0,0);
+    rot(r,i ? r->la_r : r->la_l,(s->elbow+side*.46f*lag-.17f*side*drive-(i ? -.06f : .10f)-.14f*load)*(1-.72f*high*high),0,0);
     rot(r,i ? r->h_r : r->h_l,side*(.14f*sweep+.72f*lag),side*(.24f+.28f*reach),-side*(.16f+.12f*lift));
     float curl = .31f+.13f*load+.06f*side*drive-.15f*reach-.1f*s->grind_w;
     rot(r,r->knuckle[i],0,0,-side*curl);
     rot(r,r->tip[i],0,0,-side*curl*1.33f);
     rot(r,r->thumb[i],-.12f,side*.24f,-side*.23f);
-  }
-  if (s->grab_w > 0.02f && (s->grab == 1 || s->grab == 6)) { /* the free arm up high */
-    int ua = s->grab == 1 ? r->ua_r : r->ua_l;
-    float sd = s->grab == 1 ? -1.0f : 1.0f;
-    rot(r, ua, -1.0f * s->grab_w - 0.2f, 0, sd * (1.0f + 1.0f * s->grab_w));
   }
   cw_pose_update_model(p);
 
@@ -683,15 +701,15 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   /* ── a grab's hands: on the board where the grab is, the board pulled up to them ── */
   if (s->grab_w > 0.02f && s->grab >= 0 && r->ua_l >= 0 && r->ua_r >= 0) {
     static const struct { float x, z; int hand; } G[] = {
-      { 0.34f, 0.0f, 0 },   /* nose: the front hand */
-      { 0.33f, 0.04f, 0 },  /* nose, the other arm up */
-      { -0.34f, 0.0f, 1 },  /* tail: the back hand behind */
+      { 0.385f, 0.0f, 0 },   /* nose: the front hand */
+      { 0.385f, 0.04f, 0 },  /* nose, the other arm up */
+      { -0.385f, 0.0f, 1 },  /* tail: the back hand behind */
       { 0.03f, -0.11f, 0 }, /* the heel edge between the feet: the front hand */
       { -0.03f, 0.11f, 1 }, /* the toe edge between the feet: the back hand */
       { 0.05f, 0.11f, 0 },  /* the front hand across to the toe edge */
       { 0.0f, -0.11f, 1 },  /* the heel edge, the back hand round the back leg; the front arm up */
       { 0.06f, 0.11f, 2 },  /* both hands, the toe edge */
-      { -0.33f, 0.03f, 1 }, /* the tail, kicked out */
+      { -0.385f, 0.03f, 1 }, /* the tail, kicked out */
     };
     int g = s->grab < 9 ? s->grab : 8;
     cw_ik2_opts a = CW_IK2_OPTS_DEFAULT;
