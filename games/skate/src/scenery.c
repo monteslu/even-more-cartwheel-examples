@@ -822,10 +822,53 @@ static void card(mesh_build *b, v3 c, v3 ax, v3 ay, v3 n, t3_color l, float shad
   }
   mb_quad(b, v[0], v[1], v[2], v[3]);
 }
+/* Street maples. Each scaffold limb ends in its own spray of leaves.
+ * Keep the lower trunk centred over the planter's collision post. */
+static tree_geo maple_geo(void) {
+  mesh_build w = { 0 }, f = { 0 };
+  t3_color bark = lin(.38f,.29f,.23f);
+  v3 fork = V(.045f,2.26f,-.04f), leader = V(-.13f,3.92f,.23f);
+  tex_cyl(&w,V(0,0,0),fork,.265f,.174f,8,bark);
+  tex_cyl(&w,fork,leader,.18f,.095f,6,bark);
+  for (int i=0;i<8;i++) {
+    float sa,ca;
+    cw_sincos(2.40f*i,&sa,&ca);
+    v3 out = V(ca,0,sa), side = V(-sa,0,ca);
+    float span = i == 7 ? .27f : 2.36f-.16f*i+.45f*sh01(i,1,84);
+    v3 root = vmad(fork,vsub(leader,fork),i*.139f);
+    v3 elbow = vmad(root,out,span*.52f);
+    elbow.y += .81f+.52f*sh01(i,2,84);
+    v3 tip = vmad(elbow,out,.48f*span);
+    tip.y += .49f+.74f*sh01(i,3,84)+(i==7 ? .68f : 0);
+    elbow = vmad(elbow,side,.48f*(sh01(i,4,84)-.5f));
+    tex_cyl(&w,root,elbow,.104f-.006f*i,.062f,5,bark);
+    tex_cyl(&w,elbow,tip,.066f,.022f,4,bark);
+    v3 twig = vmad(tip,side,.81f);
+    twig.y -= .33f;
+    tex_cyl(&w,elbow,twig,.044f,.012f,3,bark);
+    /* Layer tilted sprays around the limb. Shade from the centre of
+     * the spray and lift the exposed upper leaves toward gold. */
+    for (int j=0;j<5;j++) {
+      float sn,cs;
+      cw_sincos(1.57f*j+.39f*i+.42f*sh01(i,j,32),&sn,&cs);
+      v3 axis = V(cs,0,sn), across = V(-sn,0,cs);
+      v3 c = vmad(tip,axis,j==4 ? .06f : .77f);
+      c.y += j==4 ? .69f : .64f*sh01(i,j,78)-.23f;
+      float s = .87f+.44f*sh01(i,j,91);
+      float sun = clampf(.18f*(c.y-3)+.24f*sh01(i,j,19),0,1);
+      t3_color leaf = lin(.92f+.22f*sun,.42f+.34f*sun+.09f*sh01(i,j,13),.14f+.12f*sun);
+      v3 n = vnorm(vadd(vsub(c,tip),vadd(vmul(out,.38f),V(0,.48f,0))));
+      card(&f,c,vmul(across,s),V(-cs*.39f,s*.77f,-sn*.39f),n,leaf,.56f);
+      if (j!=4 || i%2 != 0)
+        card(&f,c,vmul(axis,s),V(-sn*.44f,s*.68f,cs*.44f),n,leaf,.6f);
+    }
+  }
+  return (tree_geo){ mb_finish(&w), mb_finish(&f), TEX_FOLIAGE };
+}
 static tree_geo broadleaf_geo(void) {
+  if (G_PARK == PARK_PLAZA) return maple_geo();
   mesh_build w = { 0 }, f = { 0 };
   t3_color bark = lin(0.42f, 0.32f, 0.24f), leaf = lin(0.62f, 0.85f, 0.45f);
-  bool autumn = G_PARK == PARK_PLAZA;
   tex_cyl(&w, V(0, 0, 0), V(0, 3.4f, 0), 0.24f, 0.15f, 6, bark);
   for (int i = 0; i < 3; i++) {
     float a = (float)i * 2.1f, sa, ca;
@@ -835,7 +878,7 @@ static tree_geo broadleaf_geo(void) {
   /* the crown: cards on an ellipsoid round (0, 4.7, 0), each crossed by a second at right angles */
   v3 cc = V(0, 4.7f, 0);
   uint32_t h = 71;
-  for (int i = 0; i < (autumn ? 38 : 16); i++) {
+  for (int i = 0; i < 16; i++) {
     h = h * 1664525u + 1013904223u;
     float az = (float)(h >> 8) / 16777216.0f * 2 * PI_F;
     h = h * 1664525u + 1013904223u;
@@ -849,12 +892,6 @@ static tree_geo broadleaf_geo(void) {
     if (vlen(vcross(n, V(0, 1, 0))) < 0.2f) t1 = V(1, 0, 0);
     v3 t2 = vnorm(vcross(t1, n));
     float s = 1.3f + 0.5f * (float)((h >> 4) & 255) / 255.0f;
-    if (autumn) {
-      float spread = 1.35f + 1.35f*sh01(i,9,22);
-      c = vadd(cc,V(dir.x*spread,dir.y*2.3f+.55f*cw_sin(az*3),dir.z*spread));
-      s *= .73f;
-      leaf = lin(.88f+.12f*sh01(i,2,31),.37f+.38f*sh01(i,1,31),.16f);
-    }
     float shade = 0.55f + 0.35f * (dir.y * 0.5f + 0.5f);
     card(&f, c, vmul(t1, s), vmul(V(0, 1, 0), s * 0.85f), n, (t3_color){ leaf.r * shade, leaf.g * shade, leaf.b * shade }, 0.7f);
     card(&f, c, vmul(t2, s), vmul(V(0, 1, 0), s * 0.85f), n, (t3_color){ leaf.r * shade, leaf.g * shade, leaf.b * shade }, 0.7f);
@@ -898,10 +935,16 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
       s *= .53f + .88f*sstep(.28f,.77f,sfbm(x/39,z/39,3,81));
     t3_mat4 mm;
     t3_quat q = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
-    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(s, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
+    float width = G_PARK == PARK_PLAZA ? s*(.82f+.27f*sh01(i,8,seed)) : s;
+    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(width, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
     t3_instanced_mesh_set_matrix_at(im, i, &mm);
     float k = 0.85f + 0.3f * sh01(i, 4, seed);
-    t3_instanced_mesh_set_color_at(im, i, (t3_color){ k * (0.95f + 0.1f * sh01(i, 5, seed)), k, k * (0.9f + 0.15f * sh01(i, 6, seed)) });
+    t3_color tint = { k * (0.95f + 0.1f * sh01(i, 5, seed)), k, k * (0.9f + 0.15f * sh01(i, 6, seed)) };
+    if (G_PARK == PARK_PLAZA && m->alpha_test > 0) {
+      float gold = sh01(i,7,seed);
+      tint = (t3_color){ k*1.32f, k*(.47f+.62f*gold), k*.84f };
+    }
+    t3_instanced_mesh_set_color_at(im, i, tint);
   }
   t3_sphere sph = { { (G_LO.x + G_HI.x) * 0.5f, 0, (G_LO.z + G_HI.z) * 0.5f }, 2000 };
   t3_instanced_mesh_set_bounding_sphere(im, &sph);
