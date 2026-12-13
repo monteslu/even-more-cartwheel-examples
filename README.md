@@ -59,7 +59,7 @@ skates every line.
 
 ### Lanternfall
 
-![Lanternfall: the hooded lamplighter in the Lantern Gate, lantern posts glowing under a great hanging rock](docs/screenshots/lanternfall.jpg)
+![Lanternfall: the lamplighter on a suspended ledge above the Lantern Gate](docs/screenshots/lanternfall.jpg)
 
 A 2D exploration platformer for one player, with a drop-in second: the
 lanterns of the old city have gone out, and the hooded lamplighter wakes its

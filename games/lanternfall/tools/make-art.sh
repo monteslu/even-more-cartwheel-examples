@@ -19,13 +19,13 @@ shot() { # <app> <frames> <out> <size> [--cmd "<request>"] [ENV=v ...]
 }
 if [ "${1:-}" != --compose-only ]; then
   shot lanternfall_auto 900 "$OUT/play-0.png" 2880x1620
-  shot lanternfall_auto 70 "$OUT/play-1.png" 2880x1620 --cmd "room 288" LANTERNFALL_IDLE=1
-  shot lanternfall_auto 70 "$OUT/play-2.png" 2880x1620 --cmd "room 171" LANTERNFALL_IDLE=1
+  shot lanternfall_auto 190 "$OUT/play-1.png" 2880x1620 --warmup 120 --cmd "room 288" LANTERNFALL_IDLE=1
+  shot lanternfall_auto 190 "$OUT/play-2.png" 2880x1620 --warmup 120 --cmd "room 171" LANTERNFALL_IDLE=1
   shot lanternfall_bench 300 "$OUT/play-3.png" 2880x1620
-  shot lanternfall_auto 70 "$OUT/key-0.png" 2880x1620 --cmd "room 335" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1
-  shot lanternfall_auto 70 "$OUT/key-1.png" 2880x1620 --cmd "room 137" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1
+  shot lanternfall_auto 190 "$OUT/key-0.png" 2880x1620 --warmup 120 --cmd "room 335" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1
+  shot lanternfall_auto 190 "$OUT/key-1.png" 2880x1620 --warmup 120 --cmd "room 137" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1
   # the cover's frame: the Lantern Gate by a lit lamp post, the lamplighter large, the towers of the old city behind
-  shot lanternfall_auto 90 "$OUT/key-2.png" 3840x2160 --cmd "room ${LANTERNFALL_ART_ROOM:-146}" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1 \
+  shot lanternfall_auto 210 "$OUT/key-2.png" 3840x2160 --warmup 120 --cmd "room ${LANTERNFALL_ART_ROOM:-146}" LANTERNFALL_IDLE=1 LANTERNFALL_NO_HUD=1 \
     LANTERNFALL_ART_ZOOM="${LANTERNFALL_ART_ZOOM:-3.6}" LANTERNFALL_ART_UP="${LANTERNFALL_ART_UP:-1.0}"
 fi
 F="$(fc-match -f '%{file}' 'DejaVu Sans:bold')"

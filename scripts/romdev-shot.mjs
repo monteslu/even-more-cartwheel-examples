@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // romdev-shot.mjs: one frame of a cart through romdev, for the launcher art (no native game runs; the cart is what ships).
 //
-//   node scripts/romdev-shot.mjs <cart.wasc> <frames> <out.png> [--size WxH] [--gl] [--cmd "<request>"]... [KEY=VALUE ...]
+//   node scripts/romdev-shot.mjs <cart.wasc> <frames> <out.png> [--size WxH] [--gl] [--warmup N] [--cmd "<request>"]... [KEY=VALUE ...]
 //
 // Loads the cart as a player's host would (no deterministic seed, so the host's preferred size sets the cart's render
 // scale: --size 3840x2160 draws 4K frames, --size 2880x1620 a 1.5x frame; default 1920x1080), sends the environment
@@ -17,18 +17,19 @@ import { basename, dirname, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const pos = [], cmds = [], env = {};
-let size = '1920x1080', gl = false;
+let size = '1920x1080', gl = false, warmup = 0;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--size') size = args[++i];
   else if (a === '--gl') gl = true;
+  else if (a === '--warmup') warmup = Number(args[++i]);
   else if (a === '--cmd') cmds.push(args[++i]);
   else if (/^[A-Z_][A-Z0-9_]*=/.test(a)) { const k = a.indexOf('='); env[a.slice(0, k)] = a.slice(k + 1); }
   else pos.push(a);
 }
 const [cart, framesArg, out] = pos;
 const frames = +framesArg;
-if (!cart || !(frames >= 1) || !out) { console.error('usage: romdev-shot.mjs <cart.wasc> <frames> <out.png> [--size WxH] [--gl] [--cmd "<request>"]... [KEY=VALUE ...]'); process.exit(2); }
+if (!Number.isSafeInteger(warmup) || warmup < 0 || warmup >= frames || !cart || !(frames >= 1) || !out) { console.error('usage: romdev-shot.mjs <cart.wasc> <frames> <out.png> [--size WxH] [--gl] [--warmup N] [--cmd "<request>"]... [KEY=VALUE ...]'); process.exit(2); }
 const m = /^(\d+)x(\d+)$/.exec(size);
 if (!m) { console.error(`--size ${size}: WxH`); process.exit(2); }
 // the server: ROMDEV_URL (the pool sets it per lane), or ROMDEV_PORT, else 127.0.0.1:7331
@@ -80,6 +81,12 @@ try {
   loaded = true;
   let at = 1; // the load runs frame 1
   for (const text of requests) { // each answered at the start of the next frame
+    // Deliver env immediately, then let games that load over multiple frames
+    // initialize the scene before the first scene-specific command.
+    if (text !== envReq && at < warmup) {
+      await call('frame', { op: 'step', frames: warmup - at });
+      at = warmup;
+    }
     const reply = await call('wasm', { op: 'command', text });
     at++;
     const answer = reply && typeof reply === 'object' && 'reply' in reply ? reply.reply : reply;
