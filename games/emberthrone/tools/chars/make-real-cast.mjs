@@ -15,6 +15,8 @@ import { fbm, smooth, writeSet } from './texlib.mjs';
 import { Glb } from './gltf-writer.mjs';
 import { raiderShawl } from './raider-shawl.mjs';
 import { wayfarerVest } from './wayfarer-vest.mjs';
+import { tidecallerWeave } from './tidecaller-weave.mjs';
+import { fitTidecaller } from './tidecaller-fit.mjs';
 import { addRobeFront } from './robe-front.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -311,6 +313,7 @@ function emit(name) {
   }
   if (name === 'raider') raiderShawl(d, TEX);
   if (name === 'wayfarer') wayfarerVest(d, TEX);
+  if (name === 'tidecaller') tidecallerWeave(d, TEX);
   if (name === 'guide' || name === 'emberking') {
     // The beard shell crosses the animated cheeks and chin. Keep
     // brows and lashes, which share the face atlas with the shell.
@@ -390,6 +393,7 @@ function emit(name) {
     '# its images as KTX2 (Basis Universal UASTC: about a byte a texel, compressed on the GPU as BC7 or ASTC)\ntexture.format = ktx2\ntexture.mode = uastc\n');
   // a robe open down the front: its front panels on chains of their own (tools/chars/robe-front.mjs)
   { const r = addRobeFront(readFileSync(path)); if (r) writeFileSync(path, r.glb); }
+  if (name === 'tidecaller') writeFileSync(path, fitTidecaller(readFileSync(path)));
   console.log(name, 'tris', d.tris, 'bones', names.length, 'ankle', d.ankle.toFixed(4));
 }
 

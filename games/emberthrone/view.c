@@ -146,6 +146,23 @@ static int cloth_shadow_side(t3_object *o, int v) {
   for (int i = 0; i < o->child_count; i++) n += cloth_shadow_side(o->children[i], v);
   return n;
 }
+/* Debug replay of the skirt with pronounced relief. Only the named
+ * material changes, even on a mesh shared with the rest of the outfit. */
+static int robe_relief(t3_object *o, float scale) {
+  int n = 0;
+  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) {
+    t3_mesh *m = (t3_mesh *)o;
+    for (int k = 0; k < m->material_count; k++) {
+      t3_material *mat = m->materials[k];
+      if (!mat || !mat->name || strcmp(mat->name, "robe_robe")) continue;
+      mat->normal_scale = (t3_vec2){ scale, scale };
+      mat->version++;
+      n++;
+    }
+  }
+  for (int i = 0; i < o->child_count; i++) n += robe_relief(o->children[i], scale);
+  return n;
+}
 static void cast_shadows(t3_object *o, bool on) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH) o->cast_shadow = on && !(o->name && !strncmp(o->name, "Hair", 4));
   for (int i = 0; i < o->child_count; i++) cast_shadows(o->children[i], on);
@@ -212,7 +229,10 @@ static void rim(t3_object *o, int kind) {
         /* The cool court lighting pushes the violet atlas toward blue.
          * Keep the weave in the dark sleeves and the folds below the belt. */
         if (!strcmp(mat->name, "robe_robe")) mat->color = (t3_color){ 1.36f, 1.74f, .29f };
-        if (!strcmp(mat->name, "outfit_outfit")) mat->color = (t3_color){ 1.8f, 2.15f, .49f };
+        if (!strcmp(mat->name, "outfit_outfit")) {
+          mat->color = (t3_color){ 1.8f, 2.15f, .49f };
+          mat->normal_scale = (t3_vec2){ .28f, .28f };
+        }
       }
       /* Broad plate catches the entire sky. Keep separation between the
        * embossed border and the crown even at noon, once per shared material. */
@@ -358,7 +378,7 @@ static t3_vec3 cape_point(int i, const cw_pose *p, int chest, bool *ok) {
  * are garments: five chains of three bones round the coat's sides and back, from a seam at the waist clear of the
  * thighs, linked across into one cloth (cartwheel's skirt mode, OPEN) that a stride spreads (it stretches up to twice
  * its length across) and the legs and feet stay inside. The Tidecaller's robe is one too, to the floor and open down the
- * front: seven chains of four bones (OPEN), damped harder than the coat (20, not 6), five round its sides and back and
+ * front: seven chains of four bones (OPEN), five round its sides and back and
  * one down each front panel (tools/chars/robe-front.mjs: the panels once rode the thighs as stiff boards); a stride
  * steps out through the opening and a raised knee lifts the front panel, which falls from it (DESIGN.md). */
 enum { HS_SKULL, HS_JAW, HS_NECK, HS_SHOULDERS, HS_THIGH_L, HS_THIGH_R, HS_SHIN_L, HS_SHIN_R, HS_FOOT_L, HS_FOOT_R, HS_N };
@@ -368,13 +388,16 @@ enum { HS_SKULL, HS_JAW, HS_NECK, HS_SHOULDERS, HS_THIGH_L, HS_THIGH_R, HS_SHIN_
 typedef struct { const char *node; int n, bones; const char *chain[8]; float stiffness, damping, gravity, radius; unsigned shapes; const char *skirt; } swing_def; /* skirt: RING (a robe), OPEN (a coat), NULL (chains) */
 #define HAIR_SHAPES (HSB(HS_SKULL) | HSB(HS_JAW) | HSB(HS_NECK) | HSB(HS_SHOULDERS))
 #define LEG_SHAPES (HSB(HS_THIGH_L) | HSB(HS_THIGH_R) | HSB(HS_SHIN_L) | HSB(HS_SHIN_R) | HSB(HS_FOOT_L) | HSB(HS_FOOT_R))
-#define LONG_HAIR { "Hair", 5, 3, { "HairBack", "HairBackL", "HairBackR", "HairSideL", "HairSideR" }, 700, 20, 2.0f, 0.012f, HAIR_SHAPES }
+#define LONG_HAIR { "Hair", 5, 3, { "HairBack", "HairBackL", "HairBackR", "HairSideL", "HairSideR" }, 1500, 25, 2.0f, 0.012f, HAIR_SHAPES }
 #define BEARD { "Beard", 1, 2, { "Beard" }, 1800, 25, 1.0f, 0.006f, HSB(HS_NECK) }
 static const swing_def SWING[K_KINDS][SWING_MAXG] = {
   [K_WAYFARER] = { { "Hair", 2, 2, { "HairLockL", "HairLockR" }, 1500, 25, 1.0f, 0.008f, HAIR_SHAPES } },
   [K_WARDEN] = { BEARD },
-  [K_LANCER] = { LONG_HAIR, { "Coat", 5, 3, { "CoatL", "CoatBL", "CoatB", "CoatBR", "CoatR" }, 240, 6, 2.0f, 0.025f, LEG_SHAPES, "OPEN" } },
-  [K_TIDE] = { LONG_HAIR, { "Robe", 7, 4, { "RobeFL", "RobeL", "RobeBL", "RobeB", "RobeBR", "RobeR", "RobeFR" }, 240, 20, 2.0f, 0.025f, LEG_SHAPES, "OPEN" } },
+  /* The shorter coat needs drag to stop it wrapping around a knee on
+   * reversal. The full skirt needs more clearance and a stronger return
+   * to bring the long rear panels down when a raised foot lands. */
+  [K_LANCER] = { LONG_HAIR, { "Coat", 5, 3, { "CoatL", "CoatBL", "CoatB", "CoatBR", "CoatR" }, 330, 27, 3.0f, 0.04f, LEG_SHAPES, "OPEN" } },
+  [K_TIDE] = { LONG_HAIR, { "Robe", 7, 4, { "RobeFL", "RobeL", "RobeBL", "RobeB", "RobeBR", "RobeR", "RobeFR" }, 1050, 15, 12.0f, 0.075f, LEG_SHAPES, "OPEN" } },
   [K_EMBER] = { BEARD },
 };
 /* the body the parts stay out of, in the figure's own metres before its kind's scale: a capsule from a to b round the
@@ -1631,6 +1654,13 @@ static void cmd_hair(int argc, const char **argv, cw_reply *rp) {
   if (argc >= 3 && !strcmp(argv[1], "collide")) { HAIR_COLLIDE = atoi(argv[2]) != 0; hair_apply(); cw_reply_printf(rp, "{\"collide\":%d}", HAIR_COLLIDE); return; }
   if (argc >= 3 && !strcmp(argv[1], "skirt")) { HAIR_SKIRT = atoi(argv[2]) != 0; hair_apply(); cw_reply_printf(rp, "{\"skirt\":%d}", HAIR_SKIRT); return; }
   if (argc >= 3 && !strcmp(argv[1], "soft")) { HAIR_SOFT = atoi(argv[2]) != 0; hair_apply(); cw_reply_printf(rp, "{\"soft\":%d}", HAIR_SOFT); return; }
+  if (argc >= 3 && !strcmp(argv[1], "relief")) {
+    float scale = (float)atof(argv[2]);
+    int n = 0;
+    for (int i = 0; i < MAXA; i++) if (RIG[i].made && RIG[i].inst) n += robe_relief(RIG[i].inst, scale);
+    cw_reply_printf(rp, "{\"relief\":%g,\"materials\":%d}", scale, n);
+    return;
+  }
   if (argc >= 3 && !strcmp(argv[1], "clothshadow")) { /* every figure's double-sided material's shadow side (-1 its own: both, 0 front, 1 back, 2 both; shadow2: -1) */
     int v = atoi(argv[2]), n = 0;
     for (int i = 0; i < MAXA; i++) if (RIG[i].made && RIG[i].inst) n += cloth_shadow_side(RIG[i].inst, v);
@@ -1793,7 +1823,7 @@ void view_fixed(void) {
   static bool mrec_cmd;
   if (!mrec_cmd) {
     cw_debug_command("motion", "motion rec <ticks> [actor] | info | get <from> <n>: the motion recorder (tests/emberthrone-motion.mjs)", cmd_motion);
-    cw_debug_command("hair", "hair rec <ticks> [actor] | info | get <from> <n> | wear <kind> | springs 0|1 | collide 0|1 | damping <1/s> | soft 0|1 | skirt 0|1 | clothshadow <side> | sunbias <bias> <normal>: the hair's springs, the cloth's shadow (tests/emberthrone-hair.mjs)", cmd_hair);
+    cw_debug_command("hair", "hair rec <ticks> [actor] | info | get <from> <n> | wear <kind> | springs 0|1 | collide 0|1 | damping <1/s> | soft 0|1 | skirt 0|1 | relief <scale> | clothshadow <side> | sunbias <bias> <normal>: the hair's springs, the cloth's shadow (tests/emberthrone-hair.mjs)", cmd_hair);
     mrec_cmd = true;
   }
   static bool frm_cmd;

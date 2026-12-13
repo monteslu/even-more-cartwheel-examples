@@ -26,7 +26,7 @@
 //           rigidly by the thighs, a raised thigh standing a panel out level with the hips) must fail it
 //   shade   (a robe) its lit cloth as drawn, from the body's native-scale crops: the share of pixels that step against
 //           their neighbours (shadow acne streaks the cloth), SHADE_BAR at most; control "shadow2" (the cloth casting both
-//           faces, the sun with no normal bias, as 0.63.0 drew them) must fail it
+//           faces, zero sun bias and exaggerated weave relief) must fail it
 // Bars (PASS needs all, for every group): each turn swings the tips 10 mm or more (short chains, the locks and the
 // beards, 6); each stop swings them 5 mm or more (short 3) and they settle within 60 ticks; at rest jitter at most
 // 0.1 mm root mean square, or the figure's own idle jitter at its head joint where that is more (the hair adds no shake
@@ -39,7 +39,7 @@
 // CONTROLS, each of which must fail its check: "springs 0" (the old rig: every part carried by its bone; turn and
 // settle), "collide 0" (the springs go through the body; clip; a beard never reaches the neck even so, reported),
 // "soft 1" (every chain slack and undamped; settle and rest), "skirt 0" (a garment's chains on their own; clip), "shadow2" (a robe's
-// shading as 0.63.0 drew it; shade); for a robe the
+// two-sided shadows, zero bias and coarse weave; shade); for a robe the
 // old rig must also fail legs. An old build (--models <its models dir>, its glb) is measured the same way.
 //
 //   node tests/emberthrone-hair.mjs run <cart dir> <out dir> [--video] [--gpu gl|webgpu] [--only wayfarer,warden,...] [--variants on,springs0,collide0,soft,skirt0] [--models <dir>]
@@ -52,7 +52,7 @@ import { spawnSync } from 'node:child_process';
 const ROOT_DIR = resolve(new URL('..', import.meta.url).pathname);
 
 export const FIGURES = { wayfarer: -1, warden: 1, lancer: 4, tidecaller: 6, emberking: 7 }; // game.h K_WARDEN, K_LANCER, K_TIDE, K_EMBER (-1: her own)
-export const VARIANTS = { on: [], springs0: ['hair springs 0'], collide0: ['hair collide 0'], soft: ['hair soft 1'], skirt0: ['hair skirt 0'], shadow2: ['hair clothshadow -1', 'hair sunbias 0 0'] };
+export const VARIANTS = { on: [], springs0: ['hair springs 0'], collide0: ['hair collide 0'], soft: ['hair soft 1'], skirt0: ['hair skirt 0'], shadow2: ['hair clothshadow -1', 'hair sunbias 0 0', 'hair relief 40'] };
 const GARMENT = { lancer: 'Coat', tidecaller: 'Robe' }; // the figures whose garment swings (skirt0 runs only on them)
 // the figures in a robe to the floor: their whole skeleton is kept every second tick (the run and the old rig) and their
 // visible legs are measured against the cloth (lib/robe-legs.mjs) from their glb, copied into the run's directory
@@ -196,14 +196,14 @@ function legs(m, dir) {
 }
 // the robe's shading as drawn (the body's native-scale crops of every moment): on the lit cloth (luma 80 or more of 255,
 // at least 3 px inside the robe's violet all round) the share of pixels whose luma steps against its four neighbours
-// (|4 L - their sum|) by 12 or more. The sun's shadow map drew both faces of the double-sided cloth at the very depth of
-// the cloth it shades, and its own shadow fell on it in fine dark streaks (shadow acne), a third of the lit cloth
-// stippled; the cloth's weave and folds alone step on about a sixth. Control: "hair clothshadow -1" and "hair sunbias 0 0"
-// (the cloth casting both faces, the sun with no normal bias, as 0.63.0 drew them) must fail it.
+// (|4 L - their sum|) by 12 or more. This catches both shadow acne and an overstrong normal map.
+// In the shaded part of the current route, casting both sides with zero bias alone barely changes
+// this share. Keep those settings and also amplify the skirt slopes by roughly the inverse of
+// the source normal's original Z length (0.28) times the new XY attenuation (0.085).
 export const SHADE_BAR = 21;
 function robeShade(dir) {
   const fr = join(dir, 'frames');
-  if (!existsSync(fr)) return null;
+  if (!existsSync(fr)) throw Error('Missing robe crops in ' + dir);
   let n = 0, hi = 0, crops = 0;
   for (const f of readdirSync(fr).filter((x) => x.startsWith('body-')).sort()) {
     const { w, h, rgb } = readPng(join(fr, f)), L = new Float32Array(w * h), M = new Uint8Array(w * h);
@@ -224,7 +224,9 @@ function robeShade(dir) {
       }
     crops++;
   }
-  return { crops, robe_px: n, streak_share: +((100 * hi) / Math.max(1, n)).toFixed(2) };
+  const expected = Object.values(MOMENTS).reduce((sum, [a,b]) => sum + Math.ceil((b-a)/2), 0);
+  if (crops !== expected || !n) throw Error('Incomplete robe crops or no lit cloth in ' + dir);
+  return { crops, robe_px: n, streak_share: +((100 * hi) / n).toFixed(2) };
 }
 // the hem rises at most this share of the way from the floor to the hips (cloth swung out on a turn at a run lifts it
 // part of the way, the back panels about 0.6; SAIL_REV's thigh-carried front panels 1.8, past the hips)
