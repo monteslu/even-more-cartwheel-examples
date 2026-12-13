@@ -349,7 +349,10 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     w.arm_fwd += 0.4f * c, w.arm_back += 0.35f * c, w.arm_out -= 0.1f * c;
     /* a carve: lean into it, the knees over the toes or the hips back over the heels; the chest and head lead */
     float ln = s->lean;
-    w.hz += 0.55f * cw_sin(ln) + (ln < 0 ? 0.06f * ln : 0), w.knee += 0.35f * fabsf(ln), w.chest -= .52f * ln, w.look -= .46f * ln;
+    w.hz += 0.55f * cw_sin(ln) + (ln < 0 ? 0.06f * ln : 0), w.knee += 0.35f * fabsf(ln), w.chest -= .33f * ln + .19f * lean;
+    /* Spot the exit first. The shoulders start to unwind while the
+     * pelvis and knees are still carrying the last turn. */
+    w.look -= .42f*lean + .11f*ln;
     w.arm_out += .39f * fabsf(ln);
     /* a transition's load */
     w.knee += 0.35f * clampf(pump, 0, 1);
@@ -408,13 +411,27 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
        and forward, not thrown out straight */
     w.knee = 1.3f, w.pitch = 0.55f, w.head_pitch = 0.6f, w.arm_out = 0.35f, w.arm_fwd = -1.1f, w.arm_back = -1.0f, w.elbow = -1.2f;
   }
+  /* Shorten ground contact as speed builds. The board travels about
+   * half a metre under the planted shoe. Give the rest of the .55 s
+   * stride to recovery, keeping the arm swing on the original beat. */
+  if (k->push_t > 0) s->push_phase = k->push_t / .55f;
+  float ph = s->push_phase - floorf(s->push_phase);
+  float half = .25f/fmaxf(.25f/.23f,sp*.55f);
+  float start = .35f-half, end = .35f+half;
+  float foot = ph < start ? .12f*ph/start : ph < end ? .12f+.46f*(ph-start)/(2*half)
+                                                       : .58f+.42f*(ph-end)/(1-end);
   if (w.push_w > 0) {
     /* the push: the front foot along the board over the front bolts, the body turned to the nose and over the front
        knee, which carries the hips' height (it bends to 80 degrees while the back foot is down) */
     w.front_x = 0.19f, w.front_yaw = 1.42f, w.open = 1.15f, w.chest = 0.12f, w.pitch = 0.45f, w.support = 1, w.hx = 0.07f, w.hz = 0.0f;
-    float ph = s->push_phase - floorf(s->push_phase), down = sstep(0.0f, 0.15f, ph) * (1 - sstep(0.52f, 0.66f, ph));
+    float down = sstep(0, start, ph) * (1 - sstep(end, end+.14f, ph));
     w.knee = 0.9f + 0.6f * down;
-    w.look = 0.55f, w.head_pitch = 0.2f;
+    /* The pushing leg extends behind the body. Counter-rotate the
+     * rib cage, keeping the chin aimed down the line through recovery. */
+    float stride = cw_sin(2*PI_F*ph);
+    w.chest -= .22f*stride;
+    w.pitch += .105f*down;
+    w.look = .93f, w.head_pitch = -.12f;
     w.arm_out = 0.2f, w.elbow = -0.45f;
   }
 
@@ -443,7 +460,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   s->knee = ease(s->knee, w.knee, r->land_time < 0.12f ? 30.0f : fast, dt);
   s->hx = ease(s->hx, w.hx, 10, dt), s->hz = ease(s->hz, w.hz, 12, dt);
   s->open = ease(s->open, w.open, 9, dt), s->pitch = ease(s->pitch, w.pitch, 12, dt), s->chest = ease(s->chest, w.chest, 9, dt);
-  s->look = ease(s->look, w.look, 6, dt), s->head_pitch = ease(s->head_pitch, w.head_pitch, 8, dt);
+  s->look = ease(s->look, w.look, 13, dt), s->head_pitch = ease(s->head_pitch, w.head_pitch, 8, dt);
   float fr = w.push_w > 0 || s->push_w > 0.5f ? 14.0f : 18.0f;
   s->front_x = ease(s->front_x, w.front_x, fr, dt), s->front_z = ease(s->front_z, w.front_z, fr, dt), s->front_yaw = ease(s->front_yaw, w.front_yaw, w.push_w > 0 ? 12.0f : 8.0f, dt);
   s->back_x = ease(s->back_x, w.back_x, fr, dt), s->back_z = ease(s->back_z, w.back_z, fr, dt), s->back_yaw = ease(s->back_yaw, w.back_yaw, fr, dt);
@@ -457,7 +474,6 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   s->support = ease(s->support, w.support, 10, dt);
   s->bal = ease(s->bal, k->st == SK_GRIND ? k->bal : k->manual ? k->mbal : 0, 18, dt);
   s->lean = ease(s->lean, lean, 6, dt);
-  if (k->push_t > 0) s->push_phase = k->push_t / 0.55f;
   if (k->st == SK_AIR && k->grab >= 0) s->grab = k->grab;
   s->grab_w = ease(s->grab_w, k->st == SK_AIR && k->grab >= 0 ? 1.0f : 0.0f, k->grab >= 0 ? 22.0f : 12.0f, dt);
   s->flip_w = ease(s->flip_w, flipping ? 1.0f : 0.0f, 20, dt);
@@ -496,7 +512,6 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   rot(r, r->head, -0.3f * s->pitch + 0.6f * s->head_pitch, 0.6f * head, .09f*s->lean);
   /* Hip motion reaches the shoulder girdle before the wrists. A landing
    * drives the shoulders forward, then the arms swing past on rebound. */
-  float ph = s->push_phase - floorf(s->push_phase);
   float drive = s->push_w*cw_sin(ph*2*PI_F);
   float rebound = clampf(r->impact,0,1) * sstep(.065f,.17f,r->land_time) * (1-sstep(.18f,.43f,r->land_time));
   float load = sstep(1.19f,1.95f,s->knee);
@@ -504,6 +519,9 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
   float idle = .056f*cw_sin(t*1.83f)*(1-s->air_w)*(1-s->grind_w);
   float seesaw = .55f*bal*(s->grind_w+.6f*fabsf(s->manual));
   float sweep = .6f*drive + .31f*s->lean + .17f*rebound + idle;
+  /* On a fast reversal the hand trails the clavicle, then catches up. */
+  s->trail = ease(s->trail,sweep,14,dt);
+  float lag = (s->trail-sweep)*(1-s->grab_w);
   float lift = .13f*reach + .105f*s->grind_w + .075f*load;
   for (int i=0; i<2; i++) {
     float side = i ? -1 : 1;
@@ -512,8 +530,8 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     float swing = i ? s->arm_back-sweep+.23f*load : s->arm_fwd+sweep-.12f*reach;
     float out = s->arm_out + (i ? .085f : .16f) + .12f*reach;
     rot(r,i ? r->ua_r : r->ua_l,swing,side*.17f,side*out+roll);
-    rot(r,i ? r->la_r : r->la_l,s->elbow-.17f*side*drive-(i ? -.06f : .10f)-.14f*load,0,0);
-    rot(r,i ? r->h_r : r->h_l,.14f*side*sweep,side*(.24f+.28f*reach),-side*(.16f+.12f*lift));
+    rot(r,i ? r->la_r : r->la_l,s->elbow+side*.46f*lag-.17f*side*drive-(i ? -.06f : .10f)-.14f*load,0,0);
+    rot(r,i ? r->h_r : r->h_l,side*(.14f*sweep+.72f*lag),side*(.24f+.28f*reach),-side*(.16f+.12f*lift));
     float curl = .31f+.13f*load+.06f*side*drive-.15f*reach-.1f*s->grind_w;
     rot(r,r->knuckle[i],0,0,-side*curl);
     rot(r,r->tip[i],0,0,-side*curl*1.33f);
@@ -553,23 +571,29 @@ void rig_pose(rig *r, const skater *k, float dt, float t) {
     float ground = -DECK_Y + r->ankle_h;
     v3 push;
     float lift;
-    if (ph < 0.12f) {
-      float u = ph / 0.12f;
+    if (foot < 0.12f) {
+      float u = sstep(0,.12f,foot);
       push = V(0.12f - 0.1f * u, 0, 0.23f), lift = 0.06f * (1 - u);
-    } else if (ph < 0.58f) {
-      float u = sstep(0.12f, 0.58f, ph);
+    } else if (foot < 0.58f) {
+      float u = (foot-.12f)/.46f;
       push = V(0.02f - 0.5f * u, 0, 0.23f), lift = 0;
     } else {
-      float u = sstep(0.58f, 1.0f, ph);
-      push = V(-0.48f + 0.6f * u, 0, 0.23f - 0.02f * cw_sin(u * PI_F)), lift = 0.14f * cw_sin(u * PI_F);
+      float u = sstep(0.58f, 1.0f, foot);
+      push = V(-0.48f + 0.6f * u, 0, 0.23f - 0.02f * cw_sin(u * PI_F)), lift = 0.14f * cw_sin(u * PI_F) + .06f*u;
     }
-    push.y = ground + lift;
-    push.x -= FOOT_C; /* the ankle behind the sole's middle (the foot along +x) */
+    /* Roll off the toe with the forefoot planted. Rotate the ankle
+     * around that contact, then flatten the sole during recovery. */
+    float toe = .52f*sstep(.39f,.59f,foot)*(1-sstep(.60f,.90f,foot));
+    float sn, cs;
+    cw_sincos(toe,&sn,&cs);
+    float pivot = FOOT_C + .106f;
+    push.y = ground + lift + pivot*sn + r->ankle_h*(cs-1);
+    push.x += pivot*(1-cs) + r->ankle_h*sn - FOOT_C;
     /* coming back onto the tail (or leaving it): over the deck, not through it */
     float w = s->push_w;
     v3 back = vadd(vlerp(ar, push, w), V(0, 0.12f * cw_sin(w * PI_F) * (k->push_t > 0 ? 0.0f : 1.0f), 0));
     ar = back;
-    t3_quat qp = qm(qm(qax(V(0, 1, 0), 1.45f), qax(V(1, 0, 0), ph > 0.4f && ph < 0.6f ? 0.5f * sstep(0.4f, 0.58f, ph) : 0)), r->foot_rot_r);
+    t3_quat qp = qm(qm(qax(V(0, 1, 0), 1.45f), qax(V(1, 0, 0), toe)), r->foot_rot_r);
     qr = t3_quat_slerp(qr, qp, w);
   }
   if (getenv("SKATE_FEET_CONTROL")) { /* the foot placement check's control: the feet together in the deck's middle */

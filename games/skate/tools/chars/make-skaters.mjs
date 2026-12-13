@@ -671,12 +671,12 @@ function build(sp) {
   };
   const armW = (P, side) => {
     const y = P[1], sd = side;
-    const a = ss(ySh + 0.06, ySh - 0.086, y), b = ss(yEl + 0.059, yEl - 0.059, y), c = ss(yWr + 0.03, yWr - 0.02, y);
+    const a = ss(ySh + 0.06, ySh - 0.086, y), b = ss(yEl + 0.077, yEl - 0.077, y), c = ss(yWr + 0.03, yWr - 0.02, y);
     return [[BI['Clavicle' + sd], 1 - a], [BI['UpperArm' + sd], a * (1 - b)], [BI['LowerArm' + sd], a * b * (1 - c)], [BI['Hand' + sd], a * b * c]];
   };
   const legW = (P, side) => {
     const y = P[1], sd = side;
-    const a = ss(yHip + 0.07, yHip - 0.08, y), b = ss(yKn + 0.05, yKn - 0.05, y), c = ss(yAn + 0.06, yAn + 0.0, y);
+    const a = ss(yHip + 0.07, yHip - 0.08, y), b = ss(yKn + 0.092, yKn - 0.092, y), c = ss(yAn + 0.06, yAn + 0.0, y);
     return [[BI.Hips, 1 - a], [BI['UpperLeg' + sd], a * (1 - b)], [BI['LowerLeg' + sd], a * b * (1 - c)], [BI['Foot' + sd], a * b * c]];
   };
   const headW = (P) => { const t = ss(yHd - 0.03, yHd + 0.04, P[1]); return [[BI.Neck, 1 - t], [BI.Head, t]]; };
@@ -1090,7 +1090,16 @@ function build(sp) {
     m.loft('band', shell(.32, .387, 1.04, .008, 2), { n: 36, bone: BI.Head, tile: .25 });
     m.ellipsoid('band', [0, hc[1] + HY*1.035 + .006, hc[2]], .009, .005, .009, { bone: BI.Head, steps: 3, n: 10 });
     const fwd = hairCut === 'cap' ? 1 : -1, y = hc[1] + HY * 0.38;
-    m.ellipsoid('hat', [0, y, hc[2] + fwd * RZ * 1.2], 0.098 * HS, 0.005, 0.096 * HS, { bone: BI.Head, steps: 4, n: 18, e: 2.4 });
+    // A bent peak. Carry the top round the rolled edge to a contrast underside.
+    const bill = (z, w, h, rise) => ({
+      c: [0, y + rise, hc[2] + fwd*RZ*z], U: X, V: Y, ru: w*HS, rv: h, e: 2.6,
+      dy: a => -.017*(w/.094)**2*Math.abs(Math.cos(a))**1.54,
+    });
+    const visor = [[.58,.073,.004,0],[.90,.094,.005,.005],[1.18,.093,.005,.009],
+      [1.43,.084,.005,.011],[1.59,.067,.004,.010],[1.69,.040,.003,.008],[1.72,.002,.001,.007]];
+    m.loft('hat', visor.map(row => bill(...row)), { n: 26, bone: BI.Head, flip: fwd < 0, tile: .18 });
+    m.loft('band', visor.map(([z,w,h,l]) => bill(z,w*.975,h*.58,l-h*.68)),
+      { n: 22, bone: BI.Head, flip: fwd < 0, tile: .18 });
   }
   if (hairCut === 'foamcap') { // a foam-front cap pushed back on a mullet: the foam front stands tall with the letters on it
     scalp(1.05, 0.004, 5);
@@ -1180,10 +1189,10 @@ function build(sp) {
   const armRad = (y) => { // [radius side to side, radius front to back]
     const top0 = ySh + 0.045, d = (top0 - y);
     const k = lerp(0.6, 1.1, ss(0, 0.07, d)) // the shoulder cap: the arm comes out of the shoulder, no puff
-      + 0.1 * gauss(y - (ySh - 0.06), 0.05) // deltoid
+      + 0.17 * gauss(y - (ySh - 0.06), 0.067) // deltoid
       + lerp(0, -0.2, ss(ySh - 0.02, yEl + 0.02, y)) // down to the elbow
-      + 0.13 * gauss(y - (yEl - 0.07), 0.05) // forearm
-      - 0.3 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
+      + 0.18 * gauss(y - (yEl - 0.065), 0.061) // forearm
+      - 0.25 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
     return [armR * k * 1.05, armR * k];
   };
   const armMod = (y) => (a) => 1 + 0.1 * gauss(y - (ySh - 0.13), 0.05) * gauss(wrapA(a - FRONT), 0.6) + 0.06 * gauss(y - (ySh - 0.12), 0.06) * gauss(wrapA(a - BACK), 0.8);
@@ -1217,7 +1226,7 @@ function build(sp) {
     if (sp.pads) m.ellipsoid(sp.padMat ?? 'pad', [ax + sx * 0.035, ySh + 0.04, 0], 0.085 * (0.8 + 0.2 * W), 0.05, 0.095 * (0.8 + 0.2 * W), { weights: () => [[BI.Chest, 0.4], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.6]], steps: 6, n: 16, e: 2.4 });
     if (sp.spikes) for (let i = 0; i < 3; i++) { const base = [ax + sx * (0.05 + 0.02 * i), ySh + 0.08 - 0.012 * i, -0.04 + 0.04 * i]; m.cone('buckle', base, add(base, [sx * 0.03, 0.05, 0]), 0.012, { weights: () => [[BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 1]], n: 6 }); }
     if (sp.bracers) m.loft('metal', ys(yWr + 0.02, yEl - 0.04, 0.02).reverse().map((y) => ringA(y, 1.12, 0.012)), { n: 18, weights: (k, P) => armW(P, sd), tile: 0.3 });
-    if (sp.wristband) m.loft('band', [ringA(yWr + 0.05, 1.12, 0.008), ringA(yWr + 0.015, 1.12, 0.008)], { n: 16, weights: (k, P) => armW(P, sd), tile: 0.3 });
+    if (sp.wristband) m.loft('band', [[.058,.001],[.055,.008],[.049,.010],[.025,.008],[.016,.01],[.013,.001]].map(([dy,d]) => ringA(yWr+dy,1.08,d)), { n: 16, weights: (k, P) => armW(P, sd), tile: 0.3 });
     // the hand: a palm, four fingers in two segments (FingX1 curls them at the knuckles, FingX2 at the middle joints), a
     // thumb on its own bone; the clips pose them open, as fists or gripping
     const hg = handGeom(sp, sx, world), s = hg.s, hm = sp.gloves ? 'glove' : 'skin';
@@ -1242,7 +1251,8 @@ function build(sp) {
   const legR = 0.078 * LG * (0.8 + 0.2 * W);
   const legRad = (y) => {
     const k = 1.1 + 0.1 * gauss(y - (yHip - 0.1), 0.09) - 0.46 * ss(yHip - 0.06, yKn + 0.03, y) // thigh to knee
-      + 0.2 * gauss(y - (yKn - 0.13), 0.075) // calf
+      + 0.14 * gauss(y - yKn, 0.056) // knee volume through deep landings
+      + 0.23 * gauss(y - (yKn - 0.13), 0.081) // calf
       - 0.3 * ss(yKn - 0.12, yAn + 0.07, y); // ankle
     const thin = bottom === 'briefs' ? 1 - 0.1 * ss(yHip - 0.05, yKn, y) - 0.1 * ss(yKn, yKn - 0.1, y) : 1; // bare legs: lean, the shins slimmest
     return [legR * k * thin, legR * k * 1.04 * thin];
@@ -1264,6 +1274,14 @@ function build(sp) {
     const breakAt = (r, y) => { const b = brk(y); if (b <= 0) return r; const m0 = r.mod; return { ...r, mod: (a) => (m0 ? m0(a) : 1) + 0.03 * b * Math.sin(a * 5 + y * 90 + sx), dy: (a) => 0.032 * b * Math.max(0, Math.sin(a)) }; };
     const rr = ys(pantsEnd, yTop, 0.022).reverse().map((y) => { const r = ringL(y, 1.05, loose + flare(y) + 0.01 * ss(yKn, yAn, y) * (bottom === 'jeans' ? 1 : 0), bottom === 'none' ? null : pFolds); if (hangs && y < yKn) { r.ru = Math.max(r.ru, lerp(kneeR * 1.06 + loose, kneeR * 1.1 + loose, ss(yKn, yAn, y))); r.rv = Math.max(r.rv, lerp(kneeR * 1.08 + loose, kneeR * 1.16 + loose, ss(yKn, yAn, y))); } return breakAt(r, y); });
     rr.push(breakAt({ ...ringL(pantsEnd, 1.08, loose + flare(pantsEnd) + 0.006), c: [lx, pantsEnd - 0.006, 0] }, pantsEnd));
+    // Let loose cloth compress behind the knee and hang over the calf.
+    // Vary the height round each leg so these folds never form level rings.
+    if (longPants) for (const r of rr) {
+      const y = r.c[1], mod = r.mod;
+      const stack = gauss(y-(pantsEnd+.086),.069), bend = gauss(y-yKn,.097);
+      r.mod = a => mod(a) + .081*stack*Math.sin(104*y + sx*1.7*Math.cos(a))
+        + .095*bend*gauss(wrapA(a-BACK),1.35)*Math.cos(105*y-2*sx*Math.cos(a));
+    }
     const LH = yTop - pantsEnd + 0.006;
     if (sx > 0) Object.assign(dims.pants, { LC: 2 * PI * (legRad(yHip - 0.15)[0] * 1.05 + loose), LH, knee: (yTop - yKn) / LH, long: longPants });
     if (bottom === 'briefs') { // cut high on the hip: the leg opening climbs to the outside; a limp elastic edge
@@ -1285,7 +1303,16 @@ function build(sp) {
       m.loft('cuff', [[cy - 0.004, 1.06, cl - 0.002], [cy, 1.1, cl + 0.002], [cy + 0.01, 1.1, cl + 0.004], [cy + ch * 0.5, 1.1, cl + 0.002], [cy + ch - 0.008, 1.1, cl + 0.005], [cy + ch, 1.1, cl + 0.002], [cy + ch + 0.004, 1.05, cl - 0.006]].reverse().map(([y, k, a]) => ({ ...ringL(y, k, a), c: [lx, y, 0] })), { n: 24, weights: (k, P) => legW(P, sd), tile: 0.3 });
     }
     if (bottom === 'joggers' || bottom === 'tight') m.loft('band', ys(yHip - 0.35, yHip - 0.02, 0.03).reverse().map((y) => ringL(y, 1.05, loose + 0.003)), { n: 4, arc: sx > 0 ? [-0.12, 0.12] : [PI - 0.12, PI + 0.12], weights: (k, P) => legW(P, sd), tile: 0.3 }); // a side stripe
-    if (sp.kneepads) m.ellipsoid('pad', [lx, yKn + 0.01, legR * 0.85], 0.05, 0.06, 0.03, { weights: () => [[BI['LowerLeg' + (sx > 0 ? 'L' : 'R')], 0.5], [BI['UpperLeg' + (sx > 0 ? 'L' : 'R')], 0.5]], steps: 5, n: 14 });
+    if (sp.kneepads) {
+      // A sleeve carries the hard cup through the bend. The straps follow
+      // the thigh and calf separately so neither floats on a deep crouch.
+      const follow = { n: 20, weights: (k,P) => legW(P,sd), tile: .25 };
+      m.loft('pad', ys(yKn-.108,yKn+.072,.014).reverse().map(y => ringL(y,1.06,.005)), follow);
+      for (const off of [.047,-.077])
+        m.loft('band', [.012,.009,-.009,-.012].map(d => ringL(yKn+off+d,1.09,.008)), follow);
+      m.ellipsoid('pad',[lx,yKn+.004,legR*.83],.063,.068,.039,
+        { ...follow, steps: 8, e: 2.5 });
+    }
     // footwear: a loft heel to toe with a thick sole, boots with a shaft
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.02, wsh = (0.82 + 0.18 * W) * fs;
     // skate shoes: a thick cupsole, a padded high collar round the ankle, a tongue, a roomy toe box; mapped heel to toe (v)
