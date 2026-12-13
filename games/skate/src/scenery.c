@@ -1155,6 +1155,31 @@ void scenery_pier_pose(float seconds) {
   cars->instance_matrix->version++;
 }
 
+/* Sweep a single tube around the axle. Adjacent straight cylinders
+ * overlap on the inside of each bend and flicker as the rim turns. */
+static void pier_ring(float x,float radius,float tube,const float color[3]) {
+  enum { steps=PIER_SEATS*4, sides=5 };
+  int row[steps][sides];
+  mesh_build *b=&SB[SB_PAINT];
+  t3_color c=lin(color[0],color[1],color[2]);
+  for(int i=0;i<steps;i++){
+    float sn,cs;
+    cw_sincos(i*2*PI_F/steps,&sn,&cs);
+    v3 center=V(x,radius*sn,radius*cs);
+    for(int j=0;j<sides;j++){
+      float u,v;
+      cw_sincos(j*2*PI_F/sides,&u,&v);
+      v3 n=V(u,v*sn,v*cs);
+      row[i][j]=mb_vert(b,vmad(center,n,tube),n,0,0);
+      mb_color(b,row[i][j],c.r,c.g,c.b);
+    }
+  }
+  for(int i=0;i<steps;i++) for(int j=0;j<sides;j++){
+    int a=(i+1)%steps,bj=(j+1)%sides;
+    mb_quad(b,row[i][j],row[i][bj],row[a][bj],row[a][j]);
+  }
+}
+
 /* After the static batches have been flushed and separated, reuse the
  * paint builder for two meshes local to the hub. */
 void scenery_pier_build(cw_node parent) {
@@ -1166,16 +1191,16 @@ void scenery_pier_build(cw_node parent) {
   }
   for(int side=-1;side<=1;side+=2){
     float x=side*1.31f;
+    pier_ring(x,15,.173f,WHITE);
+    pier_ring(x,13.57f,.105f,enamel);
     v3 prev=V(x,0,15),inner=V(x,0,13.57f);
     for(int i=1;i<=PIER_SEATS*4;i++){
       float sn,cs;
       cw_sincos(i*2*PI_F/(PIER_SEATS*4),&sn,&cs);
       v3 p=V(x,15*sn,15*cs), q=V(x,13.57f*sn,13.57f*cs);
-      cyl(SB_PAINT,prev,p,.173f,5,WHITE,false);
-      cyl(SB_PAINT,inner,q,.105f,4,enamel,false);
       cyl(SB_PAINT,i%2 ? prev : inner,i%2 ? q : p,.065f,4,gold,false);
       if(i%4==0){
-        cyl(SB_PAINT,V(x,0,0),p,.112f,5,tide_blue,false);
+        cyl(SB_PAINT,V(x,1.36f*sn,1.36f*cs),p,.112f,5,tide_blue,false);
         if(side<0) cyl(SB_PAINT,p,V(-x,p.y,p.z),.126f,6,WHITE,false);
       }
       prev=p;
