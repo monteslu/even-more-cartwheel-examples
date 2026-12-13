@@ -1818,11 +1818,135 @@ static void set_roofs(cw_node parent) {
   }
 }
 
+/* A mill reservoir in the gap between the two eastern drying sheds.
+ * Keep the legs splayed and the frame open against the distant ridge. */
+static void yard_tank(float x, float z) {
+  static const float spruce[] = {.10f,.37f,.35f}, iron[] = {.21f,.24f,.25f},
+                     red[] = {.78f,.24f,.11f}, oak[] = {.48f,.32f,.21f};
+  for (int i=0;i<4;i++) {
+    float a=(i<2 ? 1 : -1), b=(i==0 || i==3 ? 1 : -1);
+    v3 foot=V(x+a*4,0,z+b*4), top=V(x+a*2.9f,13,z+b*2.9f);
+    wbox(SB_CONC,foot,0,V(.63f,1,.63f),OFFWHITE,0,true,false);
+    cyl(SB_WOOD,foot,top,.47f,6,oak,true);
+    for (int j=0;j<2;j++) {
+      v3 low=vmad(foot,vsub(top,foot),.09f+j*.44f);
+      v3 high=vmad(foot,vsub(top,foot),.53f+j*.44f);
+      v3 other=V(x+(high.z-z),high.y,z-(high.x-x));
+      cyl(SB_WOOD,high,other,.22f,5,oak,false);
+      cyl(SB_METAL,low,other,.095f,4,iron,false);
+      cyl(SB_METAL,V(x+(low.z-z),low.y,z-(low.x-x)),high,.095f,4,iron,false);
+    }
+  }
+  cyl(SB_METAL,V(x,0,z),V(x,13,z),.42f,8,iron,false);
+  cyl(SB_METAL,V(x,12.65f,z),V(x,13,z),5,24,iron,true);
+  cyl(SB_PAINT,V(x,13,z),V(x,20,z),4.34f,24,spruce,false);
+  for (int i=0;i<6;i++) {
+    float y=13.24f+1.27f*i;
+    cyl(SB_METAL,V(x,y,z),V(x,y+.13f,z),4.40f,24,iron,false);
+  }
+  cyl(SB_PAINT,V(x,15.56f,z),V(x,17.33f,z),4.37f,24,OFFWHITE,false);
+  cyl(SB_PAINT,V(x,16.08f,z),V(x,16.81f,z),4.38f,24,red,false);
+  cone(SB_CORR,V(x,20,z),4.83f,2.3f,24,red,red);
+  cyl(SB_METAL,V(x,22,z),V(x,22.8f,z),.36f,8,iron,true);
+  for (int i=0;i<16;i++) {
+    float a=i*PI_F/8, sn,cs,tn,ct;
+    cw_sincos(a,&sn,&cs);
+    cw_sincos(a+PI_F/8,&tn,&ct);
+    v3 p=V(x+4.89f*cs,14.1f,z+4.89f*sn);
+    cyl(SB_METAL,p,V(p.x,13,p.z),.051f,4,iron,false);
+    cyl(SB_METAL,p,V(x+4.89f*ct,p.y,z+4.89f*tn),.057f,4,iron,false);
+  }
+}
+
+static void yard_shed(float z) {
+  static const float rafters[] = {.38f,.23f,.13f}, fascia[] = {.69f,.23f,.12f};
+  for (int i=-1;i<=1;i++) {
+    float p=z+8*i;
+    for (int s=-1;s<=1;s+=2) {
+      float x=54+s*4.6f;
+      wbox(SB_WOOD,V(x,3,p),0,V(.22f,3.1f,.22f),rafters,0,true,false);
+      cyl(SB_WOOD,V(x,4,p),V(x,5.9f,p+(i==1?-2:2)),.18f,4,rafters,false);
+      cyl(SB_WOOD,V(x,6,p),V(54,7.9f,p),.22f,4,rafters,false);
+    }
+    wbox(SB_WOOD,V(54,5.88f,p),0,V(5,.2f,.19f),rafters,0,true,true);
+  }
+  for (int i=-1;i<=1;i+=2) {
+    float bay=z+i*4;
+    wbox(SB_METAL,V(49,5.42f,bay),0,V(.38f,.13f,1.66f),DARK,0,true,true);
+    wbox(SB_GLOW,V(48.95f,5.22f,bay),0,V(.35f,.09f,1.52f),(float[]){1,.74f,.37f},0,false,true);
+    for (int j=0;j<(i==1 ? 3 : 2);j++) {
+      float y=.89f+j*1.48f;
+      wbox(SB_LUMBER,V(51.8f,y,bay),0,V(1.9f,.66f,3.17f),(float[]){.92f,.72f,.49f},j,true,true);
+      for (int k=-1;k<=1;k+=2) {
+        wbox(SB_WOOD,V(51.8f,y-.74f,bay+k*2),0,V(1.96f,.08f,.12f),rafters,0,true,false);
+        wbox(SB_METAL,V(49.87f,y,bay+k*1.62f),0,V(.05f,.66f,.063f),DARK,0,true,false);
+      }
+    }
+  }
+  for (int s=-1;s<=1;s+=2) {
+    wbox(SB_PAINT,V(54+s*5.6f,5.68f,z),0,V(.12f,.22f,9.5f),fascia,0,true,true);
+    mesh_build *b=&SB[SB_CORR];
+    v3 n=vnorm(V(.4f*s,1,0));
+    int v[4];
+    for (int i=0;i<4;i++) {
+      int edge=i==1 || i==2;
+      v[i]=mb_vert(b,V(54+edge*s*5.7f,8-edge*2.28f,z+(i<2?-9.5f:9.5f)),n,edge*3,i<2?0:9.5f);
+      mb_color(b,v[i],.24f,.30f,.33f);
+    }
+    if (s>0) mb_quad(b,v[0],v[3],v[2],v[1]);
+    else mb_quad(b,v[0],v[1],v[2],v[3]);
+  }
+}
+
+/* Stencilled fir inside the mill stamp. Use world UVs throughout so
+ * scuffs run uninterrupted over the three tiers of the tree. */
+static void yard_paint(void) {
+  static const float amber[] = {.94f,.58f,.13f}, ivory[] = {.94f,.84f,.61f}, green[] = {.09f,.33f,.3f};
+  sun_band(0,-4,3.28f,.41f,80,0,lin(.09f,.33f,.30f));
+  sun_band(0,-4,3.77f,.11f,80,0,lin(.94f,.84f,.61f));
+  sun_band(0,-4,4,.55f,80,4,lin(.94f,.58f,.13f));
+  mesh_build *b=&SB[SB_PAINT];
+  for (int i=0;i<3;i++) {
+    float z=-6.91f+i*1.19f, w=1.23f+i*.53f;
+    t3_color c=i==0 ? lin(.94f,.58f,.13f) : i==1 ? lin(.94f,.84f,.61f) : lin(.09f,.33f,.3f);
+    for (int s=-1;s<=1;s+=2) {
+      v3 p[4]={V(0,.004f,z), V(s*w,.004f,z+1.97f), V(s*.79f,.004f,z+1.97f), V(0,.004f,z+1.01f)};
+      int v[4];
+      for (int j=0;j<4;j++) {
+        v[j]=mb_vert(b,p[j],V(0,1,0),p[j].x/TU[SB_PAINT],p[j].z/TU[SB_PAINT]);
+        mb_color(b,v[j],c.r,c.g,c.b);
+      }
+      if (s>0) mb_quad(b,v[0],v[3],v[2],v[1]);
+      else mb_quad(b,v[0],v[1],v[2],v[3]);
+    }
+  }
+  flat(SB_PAINT,-.3f,-2.96f,.3f,-1.22f,.004f,green);
+  for (int s=-1;s<=1;s+=2) {
+    float x=s*5.6f;
+    flat(SB_PAINT,x-.13f,-36,x+.13f,22,.004f,amber);
+    for (int j=-8;j<=5;j++)
+      flat(SB_PAINT,x-s*.49f-.055f,4*j-1.3f,x-s*.49f+.055f,4*j+.65f,.004f,ivory);
+    for (int i=0;i<2;i++) {
+      float z=i ? 17 : -12.86f;
+      float width=i ? 4.6f : 5.6f;
+      x=18+width*s;
+      flat(SB_PAINT,x-.17f,z-8,x+.17f,z+8,.004f,green);
+      for (int j=-7;j<=7;j++)
+        flat(SB_PAINT,x+s*.52f-.29f,z+j-.09f,x+s*.52f+.29f,z+j+.09f,.004f,amber);
+    }
+  }
+}
+
 static void set_barn(cw_node parent) {
+  yard_paint();
+  yard_tank(54,24);
+  yard_shed(-32);
+  yard_shed(0);
   /* stacks of boards in rows, log piles, a sawmill shed and its office */
   for (int row = 0; row < 3; row++)
     for (int i = 0; i < 6; i++) {
       float x = G_HI.x + 14 + (float)row * 11, z = -48 + (float)i * 16;
+      if (!row && (i==1 || i==3)) x-=9; /* in front of the central shed posts */
       lumber_stack(x, z, PI_F * 0.5f * (float)(row & 1), rr(5, 7), rr(2.4f, 3.2f), rr(1.4f, 2.6f));
     }
   for (int i = 0; i < 8; i++) {
@@ -2018,7 +2142,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     t3_mesh *me = t3_mesh_new(g, m);
     /* no scenery in the sun's map: it lies outside the park the map covers, and a town in the shadow pass costs more than it shows */
     me->base.cast_shadow = false;
-    me->base.receive_shadow = (G_PARK == PARK_MEGA || G_PARK == PARK_ROOFS || G_PARK == PARK_SUNNY) && s == SB_PAINT; /* painted approaches */
+    me->base.receive_shadow = (G_PARK == PARK_MEGA || G_PARK == PARK_ROOFS || G_PARK == PARK_SUNNY || G_PARK == PARK_BARN) && s == SB_PAINT; /* painted approaches */
     cw_node n = cw_node_new("Node3D", "Scenery");
     cw_node_add_child(parent, n);
     cw_node3d_set_object(n, &me->base);
