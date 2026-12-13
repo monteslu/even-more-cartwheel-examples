@@ -122,7 +122,7 @@ static void combo_bank(skater *s) {
   if (v > 0) {
     s->score += v;
     s->last_banked = v;
-    s->last_banked_t = 150;
+    s->last_banked_t = BANK_TICKS;
     if (v > s->best_combo) s->best_combo = v;
     s->ev |= EV_COMBO;
   }

@@ -253,6 +253,7 @@ extern const int NGRABS;
 extern const char *const GRIND_NAMES[];
 extern const char *const MANUAL_NAMES[];
 
+enum { BANK_TICKS = 150 };
 typedef struct skater {
   int st;
   v3 p, v;            /* the board's contact point (bottom middle) and velocity */

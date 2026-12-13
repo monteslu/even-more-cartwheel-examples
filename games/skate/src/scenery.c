@@ -1815,6 +1815,144 @@ static void floodlights(float x, float z, float yaw) {
   }
 }
 
+/* Big Sky spectators. The seated legs belong to the stands. Only the
+ * upper bodies lean, each around its hip, in three instanced draws. */
+enum { FAN_POSES=3, STAND_ROWS=10, BLOCK_SEATS=11, STAND_CAPACITY=2*3*STAND_ROWS*BLOCK_SEATS };
+typedef struct {
+  v3 hip;
+  float yaw, height, phase, rate, shade;
+  int pose, row;
+} spectator;
+static struct {
+  spectator seats[STAND_CAPACITY];
+  int count, totals[FAN_POSES];
+  cw_node group[FAN_POSES];
+  float last;
+} audience;
+
+static void stand_row(float x, float y, float z, int row) {
+  t3_color denim=lin(.19f,.22f,.26f), shoe=lin(.52f,.49f,.43f);
+  for (int i=0; i<BLOCK_SEATS; i++) {
+    int col=(int)(x*10)+i;
+    /* Leave the steps between sections clear, with occasional groups
+     * of empty seats. Keep all randomness separate from the parked cars. */
+    if (sh01(col/3,row,331)<.16f || sh01(col,row,332)<.18f) continue;
+    spectator *p=&audience.seats[audience.count++];
+    p->row=row;
+    p->hip=V(x+(i-5)*.71f,y+.08f,z-.19f);
+    p->yaw=.006f*x+.32f*(sh01(col,row,333)-.5f);
+    p->height=.87f+.29f*sh01(col,row,334);
+    p->phase=6.28f*sh01(col,row,335);
+    p->rate=2.7f+2.8f*sh01(col,row,336);
+    /* The canopy shades the upper rows. */
+    p->shade=.90f-.38f*sstep(0,9,row);
+    float cheer=sh01(col,row,337);
+    p->pose=cheer<.47f ? 0 : cheer<.81f ? 1 : 2;
+    audience.totals[p->pose]++;
+    for (int side=-1; side<=1; side+=2) {
+      v3 hip=vadd(p->hip,V(side*.092f,0,0));
+      v3 knee=vadd(hip,V(side*.042f-.08f*p->yaw,-.03f,-.36f));
+      v3 ankle=vadd(knee,V(0,-.45f,.045f));
+      /* The seats are outside the fence. Only the tops of the thighs,
+       * fronts of the shins and toe boxes face the playable area. */
+      v3 across=V(-.081f,0,0), front=V(0,0,-1);
+      card(&SB[SB_PAINT],vmul(vadd(knee,hip),.5f),across,vmul(vsub(hip,knee),.5f),V(0,1,0),denim,.75f);
+      card(&SB[SB_PAINT],vmul(vadd(knee,ankle),.5f),across,vmul(vsub(knee,ankle),.5f),front,denim,.47f);
+      card(&SB[SB_PAINT],vadd(ankle,V(0,-.03f,-.084f)),across,V(0,.056f,.084f),front,shoe,.64f);
+    }
+  }
+}
+
+/* Low detail at the fence. Shape the shirt with contrasting shoulders
+ * and waist, then give each silhouette a different cap and arm gesture. */
+static t3_geometry *fan_body(int pose) {
+  static const float skin[][3]={{.87f,.55f,.37f},{.59f,.32f,.21f},{.96f,.71f,.49f}};
+  static const float shirt[][3]={{.95f,.93f,.88f},{.98f,.40f,.16f},{.14f,.65f,.77f}};
+  static const float cap[][3]={{.16f,.20f,.29f},{.94f,.8f,.46f},{.25f,.14f,.1f}};
+  const float *cloth=shirt[pose], *face=skin[pose];
+  v3 neck=V(0,.60f,-.095f);
+  wbox(SB_PAINT,V(0,.215f,-.045f),0,V(.156f,.265f,.112f),cloth,0,true,false);
+  cyl(SB_PAINT,V(-.18f,.466f,-.08f),V(.18f,.466f,-.08f),.131f,6,cloth,false);
+  cyl(SB_PAINT,neck,V(0,.798f,-.121f),.117f,6,face,false);
+  cyl(SB_PAINT,V(0,.743f,-.11f),V(0,.858f,-.116f),.129f,6,cap[pose],true);
+  if (pose!=2) wbox(SB_PAINT,V(0,.764f,-.25f),0,V(.094f,.019f,.077f),cap[pose],0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    v3 shoulder=V(.182f*side,.477f,-.076f);
+    bool raised=pose==2 || (pose==1 && side==1);
+    v3 elbow=raised ? V(.37f*side,.689f,-.13f) : V(.241f*side,.237f,-.21f);
+    v3 hand=raised ? V((pose==2 ? .435f : .25f)*side,1.002f,-.21f) : V(.135f*side,.176f,-.457f);
+    cyl(SB_PAINT,shoulder,elbow,.082f,5,cloth,false);
+    cyl(SB_PAINT,elbow,hand,.057f,4,face,true);
+  }
+  return mb_finish(&SB[SB_PAINT]);
+}
+
+void scenery_fans_pose(float seconds, const sim *run) {
+  if (!audience.count || seconds==audience.last || !cw_node_valid(audience.group[0])) return;
+  audience.last=seconds;
+  /* A landed combo lifts the crowd in a short wave. In split screen
+   * follow the strongest response once, shared across every view. */
+  float cheer[STAND_ROWS]={0};
+  if (run) for (int j=0;j<run->players;j++) {
+    const skater *s=&run->s[j];
+    if (!s->last_banked_t) continue;
+    float strength=sstep(100,1400,s->last_banked);
+    for (int row=0;row<STAND_ROWS;row++) {
+      float age=(BANK_TICKS-s->last_banked_t)*TICK_DT-.035f*row;
+      float rise=sstep(.07f,.36f,age)*(1-sstep(.49f,1.43f,age));
+      cheer[row]=fmaxf(cheer[row],strength*rise);
+    }
+  }
+  t3_instanced_mesh *group[FAN_POSES];
+  int at[FAN_POSES]={0};
+  for (int k=0;k<FAN_POSES;k++) group[k]=(t3_instanced_mesh *)cw_node3d_object(audience.group[k]);
+  for (int i=0;i<audience.count;i++) {
+    const spectator *p=&audience.seats[i];
+    float sy,cy,sr,cr;
+    float lean=(p->pose ? .13f : .048f)*cw_sin(seconds*p->rate+p->phase);
+    cw_sincos(.5f*p->yaw,&sy,&cy);
+    cw_sincos(.5f*lean,&sr,&cr);
+    t3_mat4 m;
+    t3_quat turn={sy*sr,sy*cr,cy*sr,cy*cr};
+    if (cheer[p->row]>0) {
+      float sn,cs;
+      cw_sincos(.5f*cheer[p->row]*(p->pose ? .34f : .21f),&sn,&cs);
+      turn=t3_quat_multiply(turn,(t3_quat){sn,0,0,cs});
+    }
+    t3_mat4_compose(&m,p->hip,turn,V(1,p->height,1));
+    t3_instanced_mesh_set_matrix_at(group[p->pose],at[p->pose]++,&m);
+  }
+  for (int k=0;k<FAN_POSES;k++) group[k]->instance_matrix->version++;
+}
+
+static void build_audience(cw_node parent) {
+  t3_material *m=t3_mesh_standard_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->roughness=1;
+  for (int k=0;k<FAN_POSES;k++) {
+    t3_geometry *g=fan_body(k);
+    t3_instanced_mesh *im=t3_instanced_mesh_new(g,m,audience.totals[k]);
+    int index=0;
+    for (int i=0;i<audience.count;i++) {
+      const spectator *p=&audience.seats[i];
+      if (p->pose!=k) continue;
+      float value=p->shade*(.45f+.55f*sh01(i,k,341));
+      t3_color c=lin(value*(.52f+.48f*sh01(i,k,344)),value*(.63f+.37f*sh01(i,k,342)),value);
+      t3_instanced_mesh_set_color_at(im,index++,c);
+    }
+    t3_sphere sphere={V(0,4,78),48};
+    t3_instanced_mesh_set_bounding_sphere(im,&sphere);
+    cw_node node=audience.group[k]=cw_node_new("Node3D","Grandstand");
+    cw_node_add_child(parent,node);
+    cw_node3d_set_object(node,&im->mesh.base);
+    t3_release(im);
+    t3_release(g);
+  }
+  t3_release(m);
+  audience.last=-1;
+  scenery_fans_pose(0,NULL);
+}
+
 /* The event stage sits behind the far fence. Steel passes behind the
  * wheel so there is a clear view of the quarter pipe from the roll-in. */
 static void festival_stage(void) {
@@ -1864,12 +2002,30 @@ static void festival_stage(void) {
    * panelled canopies read as separate layers on the descent. */
   for (int side=-1;side<=1;side+=2) {
     float x=side*33;
-    for (int j=0;j<10;j++) {
+    for (int j=0;j<STAND_ROWS;j++) {
       float y=.75f+.61f*j, row=73+1.1f*j;
       wbox(SB_CONC,V(x,y*.5f-.12f,row),0,V(14,y*.5f+.12f,.55f),POLE,0,true,false);
-      for (int k=0;k<3;k++)
+      for (int k=0;k<3;k++) {
+        stand_row(x+9.2f*(k-1),y+.49f,row,j);
         wbox(SB_PAINT,V(x+9.2f*(k-1),y+.23f,row),0,V(3.96f,.26f,.36f),(j+k)%4 ? panel : flame,0,true,true);
+      }
     }
+    /* The two aisles share their pitch with the seat terraces. */
+    for (int aisle=-1; aisle<=1; aisle+=2) {
+      float px=x+4.6f*aisle;
+      for (int j=0;j<STAND_ROWS;j++) {
+        float y=.75f+.61f*j, row=73+1.1f*j;
+        wbox(SB_PAINT,V(px,y+.023f,row-.45f),0,V(.58f,.02f,.096f),gold,0,true,false);
+        if (j%3==0) cyl(SB_METAL,V(px,y,row),V(px,y+1.02f,row),.049f,5,iron,false);
+      }
+      cyl(SB_METAL,V(px,1.77f,73),V(px,7.26f,82.9f),.065f,6,OFFWHITE,true);
+    }
+    /* A dark fascia under the front rail separates the crowd from the run. */
+    wbox(SB_PAINT,V(x,.76f,71.59f),0,V(14,.58f,.08f),panel,0,true,false);
+    wbox(SB_PAINT,V(x,1.26f,71.46f),0,V(14,.075f,.04f),flame,0,true,false);
+    for (int j=-7;j<=7;j++)
+      cyl(SB_METAL,V(x+2*j,.50f,71.58f),V(x+2*j,1.78f,71.58f),.046f,5,iron,false);
+    cyl(SB_METAL,V(x-14,1.78f,71.58f),V(x+14,1.78f,71.58f),.056f,6,STEEL,true);
     for (int j=-2;j<=2;j++) {
       float px=x+7*j;
       cyl(SB_METAL,V(px,-.3f,85),V(px,14,85),.22f,6,iron,true);
@@ -2441,6 +2597,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   static const ground_fn GFS[PARK_COUNT] = { { 140, 60, 140, 500 }, { 420, 25, 60, 700 }, { 60, 40, 320, 450 }, { 380, 25, 60, 700 }, { 70, 120, 380, 500 } };
   GF = GFS[G_PARK];
   RNG = 12345u + (uint32_t)G_PARK * 7919u;
+  memset(&audience,0,sizeof audience);
   memset(SB, 0, sizeof SB);
   t3_material *gm[3];
   gm[0] = tex_mat(TEX_GROUND, 1, 0, 1.0f, true);
@@ -2468,4 +2625,5 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     cw_node3d_set_object(n, &me->base);
     t3_release(me), t3_release(g), t3_release(m);
   }
+  if (G_PARK==PARK_MEGA) build_audience(parent);
 }
