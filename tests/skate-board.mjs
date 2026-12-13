@@ -10,7 +10,8 @@
 //   slim   the deck's length on screen over the mean height of its visible underside and rails (length squared over
 //          the red pixels). An 11 mm deck with low kicktails shows a thin line of edge; a deeper edge, or tails kicked
 //          up so far that their undersides face the camera, shows a band. Side on, a real deck in a CC0 photo
-//          measures 72 at the same scale (internal findings); the board must too. Behind and 30 degrees round, the
+//          measures 72 at the same scale. At this camera angle the thick control reaches 76.6, so require 80 (a visible
+//          edge at most 1/80 of the length). Behind and 30 degrees round, the
 //          board must reach 25 and 53.
 //   open   (reported, not judged) of the board's screen box below the deck, the share that is background, not truck
 //          or wheel.
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { readImage } from '../deps/cartwheel-engine/tools/lib/png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const VIEWS = [['behind', 0, 25], ['carve', 30, 53], ['side', 90, 72]];
+const VIEWS = [['behind', 0, 25], ['carve', 30, 53], ['side', 90, 80]];
 
 // a pixel's part: 1 deck (red), 2 grip (magenta), 3 truck (blue), 4 wheel (green), 0 anything else. The colours as
 // they come out of the game's grade (unlit and not tone mapped, but the final grade still turns the green a little);
@@ -36,16 +37,16 @@ function part(r, g, b) {
   for (let k = 0; k < 4; k++) if ((r - ID[k][0]) ** 2 + (g - ID[k][1]) ** 2 + (b - ID[k][2]) ** 2 < 3600) return k + 1;
   return 0;
 }
-// the frame's parts, kept only round the deck (the park has paint of its own): the box of the middle 96% of the deck's
-// pixels, grown each way by half its longer side
+// Locate the deck by the middle 96% of the magenta grip. Distant park paint can match the red edge.
+// Grow the box by half its longer side to include both kicktails, the trucks and the wheels.
 function parts(path) {
   const { w, h, rgba } = readImage(path);
   const P = new Uint8Array(w * h), xs = [], ys = [];
   for (let i = 0; i < w * h; i++) {
     P[i] = part(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
-    if (P[i] === 1 || P[i] === 2) xs.push(i % w), ys.push((i / w) | 0);
+    if (P[i] === 2) xs.push(i % w), ys.push((i / w) | 0);
   }
-  if (!xs.length) return { w, h, P };
+  if (!xs.length) return { w, h, P: P.fill(0) };
   xs.sort((a, b) => a - b), ys.sort((a, b) => a - b);
   const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
   const x0 = q(xs, 0.02), x1 = q(xs, 0.98), y0 = q(ys, 0.02), y1 = q(ys, 0.98), g = 0.5 * Math.max(x1 - x0, y1 - y0) + 4;
