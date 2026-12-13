@@ -101,7 +101,8 @@ typedef struct rig {
   float leg_len, thigh, shin, ankle_h, last_yaw, foot_err, push_err;
   t3_vec3 last_u, air_v;
   int last_st, pose_tick;
-  bool popped, from_grind;
+  bool popped, from_grind, on_bar;
+  float bar_entry, bar_exit, bar_pitch;
   float air_time, land_time, impact;
   float free_l, free_r; /* a foot lifted off the deck on purpose (a flip's flick) */
   /* the board under the rider (root space): as drawn (with a flip's turn), and the deck the feet stand on */
@@ -146,6 +147,10 @@ int rag_live(void);
 #define DECK_Y 0.105f
 #define BOARD_AXLE_X 0.21f
 #define BOARD_WHEEL_R 0.0265f
+#define BOARD_THICKNESS .011f
+#define HANGER_DROP .0078f
+#define HANGER_HALF .0093f
+#define BAR_CATCH 7
 void rag_step(void); /* one step of the ragdolls' world (a tick) */
 
 /* ── hud.c ─────────────────────────────────────────────────────────────── */

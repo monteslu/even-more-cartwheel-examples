@@ -189,7 +189,17 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
   rider_pose *s = &r->s;
   t3_quat q = { 0, 0, 0, 1 };
   v3 p = V(0, 0, 0);
-  if (s->manual != 0) {
+  if (k->st == SK_GRIND && r->on_bar) {
+    /* Settle onto the low edge of the loaded hanger. In a boardslide
+     * both trucks straddle the bar and the maple itself carries the load. */
+    float load = sstep(0,BAR_CATCH,k->grind_t);
+    float tip = k->grind_kind == 1 ? -1 : k->grind_kind == 2 ? 1 : 0;
+    float angle = tip*load*(.25f+.04f*s->bal);
+    q = qax(V(0,0,1),angle);
+    v3 contact = k->grind_kind == 3 ? V(0,DECK_Y-BOARD_THICKNESS,0) :
+                 V(-tip*(BOARD_AXLE_X+HANGER_HALF),BOARD_WHEEL_R-HANGER_DROP,0);
+    p.y = fmaxf(0,r->bar_entry+contact.y)*(1-load) - qv(q,contact).y;
+  } else if (s->manual != 0) {
     /* Load the truck before lifting. The free axle travels in an arc
      * around the supporting hub, including the ticks after release. */
     float side = s->manual > 0 ? 1 : -1;
@@ -215,7 +225,12 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
     /* a carve tips the deck onto its edge, the way the rider leans (the trucks let it go about 10 degrees) */
     if (k->st == SK_ROLL) q = qm(q, qax(V(1, 0, 0), clampf(s->lean, -0.6f, 0.6f) * 0.32f));
   }
-  p.y += s->tuck + s->tail_drop; /* the knees pull the board up; at the pop the tail stays down a moment */
+  p.y += s->tuck + s->tail_drop;
+  if (r->on_bar && k->st == SK_AIR && k->air_t < BAR_CATCH) {
+    float release = sstep(0,BAR_CATCH,k->air_t);
+    p.y += (r->bar_exit-p.y)*(1-release);
+    q = qm(q,qax(V(0,0,1),r->bar_pitch*(1-release)));
+  }
   *q_base = q, *p_base = p;
   *q_draw = q, *p_draw = p;
   if (k->st == SK_AIR && k->flip >= 0 && k->flip_t < FLIPS[k->flip].len) {
@@ -362,7 +377,12 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
       r->air_time = 0;
       r->popped = (k->ev & EV_POP) || (k->cb.n > 0 && !strcmp(k->cb.it[k->cb.n - 1].name, "Pop"));
       r->from_grind = r->last_st == SK_GRIND;
+      if (r->from_grind && r->on_bar) {
+        r->bar_exit = r->deck_p.y;
+        r->bar_pitch = 2*cw_atan2(r->deck_q.z,r->deck_q.w);
+      }
     }
+    if (k->st == SK_GRIND) r->bar_entry = r->deck_p.y;
     if (k->st == SK_BAIL) r->air_time = 0;
     if ((k->st == SK_ROLL || k->st == SK_GRIND) && r->last_st == SK_AIR) {
       r->land_time = 0;
@@ -499,6 +519,18 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     if (k->grind_kind == 1) w.hx = 0.12f, w.support = 1, w.front_x = 0.2f, w.back_x = -0.2f;   /* the front truck */
     if (k->grind_kind == 2) w.hx = -0.14f, w.support = -1, w.front_x = 0.14f, w.back_x = -0.26f; /* the back truck */
     if (k->grind_kind == 3) w.front_x = 0.19f, w.back_x = -0.21f, w.open = 0.3f;               /* across the rail */
+    if (r->on_bar) {
+      /* Catch the weight on bent knees, then open up to balance. */
+      float catch_w = sstep(2,8,k->grind_t)*(1-sstep(9,23,k->grind_t));
+      w.knee += .65f*catch_w;
+      w.pitch += .23f*catch_w;
+      w.arm_out += .26f*catch_w;
+      w.head_pitch -= .18f*catch_w;
+      if (k->grind_kind == 3) {
+        w.look = 0;
+        w.chest = -.2f;
+      }
+    }
     /* the balance: the hips over the rail's side it tips to, the arms against it */
     if (k->grind_kind == 3) w.hx += 0.06f * k->bal; else w.hz += 0.06f * k->bal;
   } else if (k->st == SK_BAIL) {
@@ -577,7 +609,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   s->brake_w = clampf(s->brake_w + dt*(brake ? 6 : w.push_w ? -stride_rate : -return_rate),0,1);
   s->push_w = clampf(s->push_w + dt*(w.push_w ? stride_rate : k->st == SK_ROLL ? -6 : -15),0,1-s->brake_w);
   s->grind_w = ease(s->grind_w, w.grind_w, 12, dt);
-  s->tuck = ease(s->tuck, w.tuck, 18, dt);
+  s->tuck = r->on_bar && k->st == SK_GRIND ? 0 : ease(s->tuck, w.tuck, 18, dt);
   s->air_w = ease(s->air_w, w.air_w, 20, dt);
   s->drop_air = ease(s->drop_air, w.drop_air, 16, dt);
   s->support = ease(s->support, w.support, 10, dt);

@@ -37,6 +37,8 @@ typedef struct seat {
   cw_node root, board, rider, sparks;
   cw_node hair; /* the hair spring chain (hair_spring) */
   bool sparking;
+  float slide_yaw;
+  v3 drawn_f;
   t3_object *model;
   rig rig;
   int skin;
@@ -341,7 +343,7 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
-  const float L = 0.405f, W = 0.1015f, T = 0.011f, CONC = 0.004f;
+  const float L = 0.405f, W = 0.1015f, T = BOARD_THICKNESS, CONC = 0.004f;
   /* the top's height at (x, z) and its normal */
 #define DECK_H(x, z, w) (DECK_Y + deck_rise((x), NULL) + CONC * ((z) / W) * ((z) / W))
   t3_color gc = lin(col[0], col[1], col[2]), wc = lin(0.95f, 0.93f, 0.88f), ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
@@ -401,10 +403,10 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
     bx(&hw, V(x + in * 0.007f, 0.5f * (plate_lo + house_lo), 0), V(0.0165f, 0.5f * (plate_lo - house_lo), 0.0135f), plate); /* the kingpin's housing */
     bx(&hw, V(x + in * 0.012f, 0.5f * (house_lo + hang_top), 0), V(0.0072f, 0.5f * (house_lo - hang_top), 0.0098f), bush); /* the bushing */
     /* the hanger, seen from behind a flat triangle: deep at the pivot, tapering out to the axle */
-    static const float HG[6][2] = { { -0.066f, -0.0078f }, { 0.066f, -0.0078f }, { 0.066f, 0.0074f }, { 0.019f, 0.0262f }, { -0.019f, 0.0262f }, { -0.066f, 0.0074f } };
+    static const float HG[6][2] = { { -0.066f, -HANGER_DROP }, { 0.066f, -HANGER_DROP }, { 0.066f, 0.0074f }, { 0.019f, 0.0262f }, { -0.019f, 0.0262f }, { -0.066f, 0.0074f } };
     float hg[6][2];
     for (int k = 0; k < 6; k++) hg[k][0] = HG[k][0], hg[k][1] = HG[k][1] + R;
-    prism(&hw, (const float (*)[2])hg, 6, x - 0.0093f, x + 0.0093f, cast);
+    prism(&hw, (const float (*)[2])hg, 6, x - HANGER_HALF, x + HANGER_HALF, cast);
     /* the axle, out of the hanger into the wheel's hub (no nut: its face would lie a few millimetres over the wheel's) */
     for (int sd = -1; sd <= 1; sd += 2) rod_z(&hw, V(x, R, 0.0842f * (float)sd), V(0.0031f, 0.0031f, 0.0182f), steel);
   }
@@ -1120,16 +1122,16 @@ void view_rigs(const int skin[MAXP], int players) {
     s->sparks = cw_node_new("GPUParticles3D", "Sparks");
     cw_node_add_child(VW.world, s->sparks);
     cw_node_set(s->sparks, "emitting", cw_val_bool(false));
-    cw_node_set(s->sparks, "amount", cw_val_int(48));
-    cw_node_set(s->sparks, "lifetime", cw_val_float(0.35f));
+    cw_node_set(s->sparks, "amount", cw_val_int(32));
+    cw_node_set(s->sparks, "lifetime", cw_val_float(.23f));
     cw_node_set(s->sparks, "lifetime_random", cw_val_float(0.5f));
     cw_node_set(s->sparks, "spread", cw_val_float(35));
     cw_node_set(s->sparks, "speed_min", cw_val_float(1.5f));
     cw_node_set(s->sparks, "speed_max", cw_val_float(4.0f));
     cw_node_set(s->sparks, "draw_mode", cw_val_enum("STRETCHED"));
-    cw_node_set(s->sparks, "stretch", cw_val_float(0.04f));
-    cw_node_set(s->sparks, "size", cw_val_float(0.025f));
-    cw_node_set(s->sparks, "color", cw_val_color(1.0f, 0.75f, 0.35f, 1));
+    cw_node_set(s->sparks, "stretch", cw_val_float(.022f));
+    cw_node_set(s->sparks, "size", cw_val_float(.009f));
+    cw_node_set(s->sparks, "color", cw_val_color(1, .45f, .095f, 1));
     cw_node_set(s->sparks, "energy", cw_val_float(6));
     cw_node_set(s->sparks, "blend", cw_val_enum("ADD"));
     if (!cw_node_valid(VW.dust[i])) {
@@ -1424,6 +1426,20 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     int ticks = S->tick - s->rig.pose_tick;
     float pose_dt = dt > 0 ? TICK_DT*clampf((float)ticks,0,4) : 0;
     s->rig.pose_tick = S->tick;
+    /* Turn across the bar during the catch and unwind on the way out.
+     * The camera still follows the line of travel. */
+    bool bar = k->st == SK_GRIND && VW.k && VW.k->e[k->edge].kind == EDGE_RAIL;
+    if (k->grind_kind == 3 && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
+      int age = bar ? k->grind_t : k->air_t;
+      if (age < BAR_CATCH && s->rig.last_st != k->st) {
+        v3 old = vlen(s->drawn_f) > .5f ? s->drawn_f : prev[i].f;
+        s->slide_yaw = cw_atan2(vdot(vcross(k->f,old),u),vdot(k->f,old));
+      }
+      if (age < BAR_CATCH)
+        f = vnorm(vperp(vrot(k->f,u,s->slide_yaw*(1-sstep_v(0,BAR_CATCH,age+alpha))),u));
+    }
+    s->drawn_f = f;
+    if (k->st != SK_AIR) s->rig.on_bar = bar;
     if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
@@ -1432,7 +1448,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     VW.wheel_a[i] = fmodf(VW.wheel_a[i], 2 * PI_F);
     for (int w = 0; w < 4; w++)
       if (s->wheel[w]) s->wheel[w]->quaternion = qaxis(V(0, 0, 1), -VW.wheel_a[i]), s->wheel[w]->matrix_world_needs_update = true;
-    if (cw_node_valid(VW.dust[i]) && VW.landed[i] == SK_AIR && (k->st == SK_ROLL || k->st == SK_GRIND)) {
+    if (!bar && cw_node_valid(VW.dust[i]) && VW.landed[i] == SK_AIR && (k->st == SK_ROLL || k->st == SK_GRIND)) {
       cw_node3d_set_position(VW.dust[i], vadd(p, V(0, 0.05f, 0)));
       cw_node_set(VW.dust[i], "emitting", cw_val_bool(false));
       cw_node_set(VW.dust[i], "emitting", cw_val_bool(true));
@@ -1464,14 +1480,23 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       g_view_metrics.hair_tip[i] = cw_node_valid(s->hair) && cw_node_get_prop(s->hair, "tip_distance", &tv) ? (float)tv.f : 0;
       if (g_view_metrics.hair_tip[i] > g_view_metrics.hair_tip_max) g_view_metrics.hair_tip_max = g_view_metrics.hair_tip[i];
     }
-    /* sparks off the trucks while it grinds */
-    bool grinding = k->st == SK_GRIND;
+    /* Only steel hangers throw sparks. Start at the loaded axle. */
+    bool grinding = k->st == SK_GRIND && k->grind_kind != 3 && (!bar || k->grind_t >= BAR_CATCH);
     if (grinding != s->sparking) cw_node_set(s->sparks, "emitting", cw_val_bool(grinding)), s->sparking = grinding;
     if (grinding) {
-      cw_node3d_set_position(s->sparks, vadd(p, V(0, 0.03f, 0)));
+      float axle = k->grind_kind == 1 ? 1 : k->grind_kind == 2 ? -1 : k->fakie ? 1 : -1;
+      cw_node3d_set_position(s->sparks, vmad(p,f,axle*BOARD_AXLE_X));
       v3 back = vnorm(vadd(vmul(k->v, -1.0f / fmaxf(vlen(k->v), 0.1f)), V(0, 0.6f, 0)));
       cw_node_set(s->sparks, "direction", cw_val_vec3(back.x, back.y, back.z));
     }
+#ifdef SKATE_AUTOPILOT
+    if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
+      rig *r = &s->rig;
+      fprintf(stderr,"rail-pose %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d\n",
+              S->tick,k->grind_kind,bar ? k->grind_t : -1-k->air_t,r->board_p.y,r->board_q.z,r->board_q.w,
+              r->foot_err,r->pose.pos[r->hips].y,r->s.hx,f.x,s->sparking);
+    }
+#endif
     if (i < players) {
       camera(i, k, p, dt);
       VW.token_seen[i] = (uint32_t)k->tokens;

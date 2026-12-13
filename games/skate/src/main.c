@@ -336,6 +336,12 @@ static void read_input(input in[MAXP]) {
     if (i == 0 && getenv("SKATE_IDLE")) continue; /* development: the first skater coasts (the camera check) */
     if (i == 0 && getenv("SKATE_PAD") && pad_script(G.S.tick, &in[0])) continue;
     bot_tick(&G.bots[i], &G.S, i, &in[i]);
+    /* Replay a bot's approach with each grind input on the same bar. */
+    if (!i && in[i].grind && getenv("SKATE_GRIND_DIR")) {
+      int dir = atoi(getenv("SKATE_GRIND_DIR"));
+      in[i].sx = dir == 3;
+      in[i].sy = (dir == 1) - (dir == 2);
+    }
 #else
     if (!cw_shell_seat_taken(i)) continue;
     cw_vec2 m = cw_input_vector(i, G.steer[0], G.steer[1], G.steer[2], G.steer[3], CW_DEADZONE_SCALED_RADIAL, 0.18f);
