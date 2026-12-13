@@ -381,7 +381,7 @@ static void street_lamp(float x, float z, float yaw) {
 static void palm(float x, float z, float h, float lean) {
   float s, c;
   cw_sincos(lean, &s, &c);
-  static const float bark[3] = { 0.6f, 0.48f, 0.34f }, frond[3] = { 0.3f, 0.6f, 0.2f };
+  static const float bark[3] = { 0.6f, 0.48f, 0.34f };
   v3 prev = V(x, 0, z);
   for (int i = 1; i <= 6; i++) {
     float t = (float)i / 6;
@@ -389,32 +389,42 @@ static void palm(float x, float z, float h, float lean) {
     cyl(SB_WOOD, prev, p, 0.2f - 0.07f * t, 7, bark, false);
     prev = p;
   }
-  mesh_build *b = &SB[SB_LEAF];
-  t3_color l = lin(frond[0], frond[1], frond[2]);
-  for (int f = 0; f < 10; f++) {
-    float a = 2 * PI_F * (float)f / 10 + rr(0, 0.4f), sa, ca;
-    cw_sincos(a, &sa, &ca);
-    v3 d = V(ca, 0, sa), side = V(-sa, 0, ca);
-    float len = rr(2.6f, 3.4f);
-    /* Alternate young upright fronds with an older drooping skirt.
-     * Preserve the five tint samples so the town keeps its layout. */
-    float drop = rr(.6f,1.2f);
-    float tint[5];
-    for (int k = 0; k < 5; k++) tint[k] = rr(.85f,1.1f);
-    float lift = f%3 == 0 ? 2.05f : f%3 == 1 ? 1.24f : .48f;
+  /* Advance by the original ten fronds × eight samples so new palm
+   * detail never shifts subsequent trees or street furniture. */
+  for (int i=0;i<80;i++) rnd();
+  scenery_palm_crown(&SB[SB_LEAF],prev);
+}
+
+/* Spiral phyllotaxis gives each tier an irregular outline. The younger
+ * central leaves reach up through the older, yellowing skirt. */
+void scenery_palm_crown(mesh_build *b, v3 crown) {
+  uint32_t seed = sh((int)(crown.x*17),(int)(crown.z*17),916);
+  bool close = fabsf(crown.z)<60 && fabsf(crown.x)<60;
+  int count = close ? 17 : 10, steps = close ? 5 : 4;
+  for (int f=0;f<count;f++) {
+    float age = (float)f/(count-1);
+    float a = f*2.39996f + 6.28f*sh01(0,1,seed) + .28f*sh01(f,2,seed), sa, ca;
+    cw_sincos(a,&sa,&ca);
+    v3 d = V(ca,0,sa), side = V(-sa,0,ca);
+    float len = (2.9f+.9f*sh01(f,3,seed))*(.44f+.56f*sstep(0,.39f,age)-.27f*sstep(.7f,1,age));
+    float lift = 2.9f-3.05f*age+.32f*sh01(f,4,seed);
+    float drop = .41f+.67f*age+.24f*sh01(f,5,seed);
+    float tint = .77f+.53f*sh01(f,6,seed);
+    float dry = sstep(.72f,1,age);
+    t3_color l = lin(.33f+.26f*dry,.57f-.14f*dry,.29f-.09f*dry);
     int last[3] = {0};
-    for (int k = 0; k < 7; k++) {
-      float t = k/6.f, arc = lift*t*(2-t) - drop*2.15f*t*t;
-      float w = .50f*(.04f+4*t*(1-t))*(k==4 ? .76f : 1.f);
-      v3 rib = vadd(prev,vadd(vmul(d,len*t),V(0,arc,0)));
+    for (int k = 0; k <= steps; k++) {
+      float t = (float)k/steps, arc = lift*t*(2-t) - drop*2.15f*t*t;
+      float w = .50f*(.04f+4*t*(1-t))*(1-.20f*sh01(f,k,seed));
+      v3 rib = vadd(crown,vadd(vmul(d,len*t),V(0,arc,0)));
       v3 n = vnorm(vadd(V(0,1,0),vmul(d,(4.3f*drop*t-2*lift*(1-t))/len)));
       int row[3];
       for(int j=0;j<3;j++) {
         float edge = (float)(j-1);
-        v3 pos = vadd(rib,vadd(vmul(side,w*edge),V(0,j==1 ? 0 : -.38f*w,0)));
+        v3 pos = vadd(rib,vadd(vmul(side,w*edge),V(0,j==1 ? 0 : -(.40f+.22f*t)*w,0)));
         row[j] = mb_vert(b,pos,vnorm(vadd(n,vmul(side,.42f*edge))),t,j*.5f);
-        float shade = (.54f+.6f*t)*(j==1 ? 1.22f : .91f);
-        mb_color(b,row[j],l.r*shade*tint[k%5],l.g*shade,l.b*(1.2f-.4f*t));
+        float shade = (.58f+.63f*t)*(j==1 ? 1.22f : .91f);
+        mb_color(b,row[j],l.r*shade*tint,l.g*shade,l.b*(1.2f-.4f*t));
       }
       if(k) for(int j=0;j<2;j++) {
         mb_tri(b,last[j],row[j+1],row[j]);
@@ -799,6 +809,17 @@ static t3_geometry *far_geo(int leaf_tex) {
         mb_tri(&f,left,right,top);
       }
     } else {
+      if (G_PARK == PARK_SUNNY && i < 2) {
+        /* The distant broadleaf cards only depict the canopy. Give it
+         * a tapered trunk in the same batch using the opaque leaf centre. */
+        int trunk[4];
+        for (int j=0;j<4;j++) {
+          float w = (j < 2 ? .31f : .13f) * (j==0 || j==3 ? -1 : 1);
+          trunk[j] = mb_vert(&f,V(ca*w,j<2 ? -.45f : 4.55f,sa*w),V(-sa,0,ca),.5f,.5f);
+          mb_color(&f,trunk[j],.25f,.14f,.08f);
+        }
+        mb_quad(&f,trunk[0],trunk[1],trunk[2],trunk[3]);
+      }
       card(&f, V(0, 4.6f, 0), V(ca * 2.6f, 0, sa * 2.6f), V(0, 2.3f, 0), V(0, 1, 0), l, 0.7f);
     }
   }
@@ -1065,7 +1086,7 @@ static bool city_skip(float x, float z) { return rect_dist(x, z) < 420; }
 
 /* Inlaid sunrise and paired racing stripes through the two quarter-pipe approaches.
  * World UVs keep the finish continuous across the bands. */
-static void sun_band(float z, float r, float width, int steps, int skip, t3_color c) {
+static void sun_band(float cx, float z, float r, float width, int steps, int skip, t3_color c) {
   mesh_build *b = &SB[SB_PAINT];
   int last[2] = {0};
   for (int i = 0; i <= steps; i++) {
@@ -1073,7 +1094,7 @@ static void sun_band(float z, float r, float width, int steps, int skip, t3_colo
     cw_sincos(2 * PI_F * i / steps, &s, &co);
     int row[2];
     for (int j = 0; j < 2; j++) {
-      float radius = r + j * width, x = 18 + radius * co, y = z + radius * s;
+      float radius = r + j * width, x = cx + radius * co, y = z + radius * s;
       row[j] = mb_vert(b, V(x, .004f, y), V(0, 1, 0), x / TU[SB_PAINT], y / TU[SB_PAINT]);
       mb_color(b, row[j], c.r, c.g, c.b);
     }
@@ -1112,12 +1133,82 @@ static void pier_wheel(float x, float z) {
   cyl(SB_PAINT,V(x-2.6f,y,z),V(x+2.6f,y,z),1.44f,12,enamel,true);
 }
 
+/* The middle spawn faces along X. Paint a setting sun and curling
+ * breakers into the existing double circle, leaving the joints visible. */
+static void beach_seal(void) {
+  mesh_build *b = &SB[SB_PAINT];
+  sun_band(4,6,3.05f,.33f,90,3,lin(.98f,.86f,.58f));
+  for (int i=-5; i<=5; i++) {
+    float y = i*.438f;
+    float span = sqrtf(2.48f*2.48f-(fabsf(y)+.18f)*(fabsf(y)+.18f));
+    t3_color color = i<0 ? lin(.05f,.41f-.045f*i,.57f-.027f*i) :
+                           lin(.99f,.36f+.087f*i,.13f+.045f*i);
+    int last[2] = {0};
+    for (int j=0;j<=20;j++) {
+      float u = j*.1f-1, sn,cs;
+      cw_sincos(u*4.7f+.45f*i,&sn,&cs);
+      int row[2];
+      for (int k=0;k<2;k++) {
+        float x = 4+y+(k-.5f)*(.34f+.024f*cs)+(i<0?.15f*sn*(1-u*u):0);
+        float z = 6+span*u;
+        row[k] = mb_vert(b,V(x,.004f,z),V(0,1,0),x/TU[SB_PAINT],z/TU[SB_PAINT]);
+        mb_color(b,row[k],color.r,color.g,color.b);
+      }
+      if (j) mb_quad(b,last[0],row[0],row[1],last[1]);
+      memcpy(last,row,sizeof row);
+    }
+  }
+}
+
+/* Streamline hotel towers behind the promenade. Recessed glazing,
+ * projecting balconies and a stepped terracotta fin catch the coast light. */
+static void coast_hotel(float z, int floors, const float *trim) {
+  const float x = -80;
+  float height = floors*3.3f;
+  wbox(SB_CONC,V(x,height*.5f,z),0,V(6,height*.5f,11),OFFWHITE,0,true,false);
+  for (int i=2;i<floors;i++) {
+    float y = i*3.3f;
+    wbox(SB_CURTAIN,V(x+6,y+1.56f,z),0,V(.24f,1.19f,10.6f),WHITE,0,false,false);
+    wbox(SB_CONC,V(x+6.75f,y,z),0,V(1.01f,.24f,11.14f),OFFWHITE,0,true,true);
+    wbox(SB_PAINT,V(x+7.62f,y+.42f,z),0,V(.09f,.20f,10.98f),trim,0,true,false);
+    wbox(SB_METAL,V(x+7.62f,y+1.09f,z),0,V(.055f,.055f,10.97f),POLE,0,true,true);
+    for (int j=-4;j<=4;j++)
+      wbox(SB_METAL,V(x+7.62f,y+.81f,z+2.67f*j),0,V(.047f,.25f,.047f),POLE,0,false,false);
+    for (int j=-2;j<=2;j++)
+      wbox(SB_CONC,V(x+6.85f,y+1.61f,z+4.93f*j),0,V(.71f,1.48f,.12f),OFFWHITE,0,false,false);
+  }
+  for (int i=-1;i<=1;i++) {
+    float h = height+4-1.45f*abs(i);
+    wbox(SB_PAINT,V(x+7.45f,h*.5f,z+5+i*.82f),0,V(.65f,h*.5f,.36f),i ? OFFWHITE : trim,0,true,false);
+  }
+  for (int side=-1;side<=1;side+=2) {
+    wbox(SB_CURTAIN,V(x,height*.5f,z+side*11.09f),0,V(4.65f,height*.48f,.14f),WHITE,0,true,false);
+    for (int i=2;i<=floors;i++)
+      wbox(SB_CONC,V(x,i*3.3f,z+side*11.22f),0,V(5.94f,.21f,.33f),OFFWHITE,0,true,true);
+  }
+  wbox(SB_ROOF,V(x,height+1,z-3),0,V(4,1.04f,6),trim,0,true,false);
+}
+
+static void shrub(float x, float y, float z, float r);
 static void set_sunny(cw_node parent) {
+  beach_seal();
+  coast_hotel(-49,6,(float[]){.24f,.57f,.60f});
+  coast_hotel(14,8,(float[]){.87f,.36f,.19f});
+  coast_hotel(75,5,(float[]){.16f,.47f,.53f});
+  /* Salt-tolerant hedges flank the street, with gaps at the crossings. */
+  for (int i=-22;i<=22;i++) {
+    if (i%7==0) continue;
+    float z = 2.8f*i;
+    for (int j=0;j<3;j++) {
+      float r = .80f+.82f*sh01(i,j,81);
+      shrub(-43.8f+.48f*j,-.08f,z+.91f*j,r);
+    }
+  }
   for (int side = -1; side <= 1; side += 2) {
     float z = 14 * side;
-    sun_band(z, 2.95f, .42f, 96, 0, lin(.12f, .54f, .59f));
-    sun_band(z, 3.48f, .09f, 96, 0, lin(.95f, .86f, .67f));
-    sun_band(z, 3.75f, .7f, 96, 3, lin(.94f, .50f, .19f));
+    sun_band(18,z, 2.95f, .42f, 96, 0, lin(.12f, .54f, .59f));
+    sun_band(18,z, 3.48f, .09f, 96, 0, lin(.95f, .86f, .67f));
+    sun_band(18,z, 3.75f, .7f, 96, 3, lin(.94f, .50f, .19f));
     for (int dir = -1; dir <= 1; dir += 2) {
       float x = 18 + dir * 6;
       flat(SB_PAINT, x, z - 11, x + .2f, z + 11, .004f, (float[]){.14f,.54f,.57f});
@@ -1152,6 +1243,35 @@ static void set_sunny(cw_node parent) {
     }
     for (int i=-12; i<=12; i++)
       wbox(SB_WOOD,V(x,4.54f,z+.46f*i),0,V(3.08f,.065f,.15f),i%4 ? boards : tide,0,true,true);
+  }
+  /* Low planters leave a clear view down the pier. Taller clusters
+   * wrap the shade structures, breaking up the long straight seawall. */
+  for (int side=-1;side<=1;side+=2) {
+    for (int i=0;i<4;i++) {
+      float z = side*(11+9*i);
+      wbox(SB_WOOD,V(bx+.97f,.82f,z),0,V(.62f,.34f,3.04f),weathered,0,true,false);
+      for (int j=-3;j<=3;j++)
+        shrub(bx+.97f+.24f*sh01(i,j,28),1.08f,z+.81f*j,.57f+.42f*sh01(i,j,42));
+    }
+    /* Nautical pennants hanging from a bowed line between uprights. */
+    for (int bay=-1;bay<=0;bay++) {
+      v3 prev = V(bx+2.1f,3.92f,side*21+bay*5);
+      for (int j=1;j<=7;j++) {
+        float t = j/7.f;
+        v3 next = V(prev.x,3.92f-1.87f*t*(1-t),side*21+bay*5+t*5);
+        cyl(SB_METAL,prev,next,.019f,4,POLE,false);
+        v3 tip = vadd(vmul(vadd(prev,next),.5f),V(-.14f,-.68f,.12f));
+        mesh_build *b = &SB[SB_PAINT];
+        t3_color l = (j%3==0) ? lin(.95f,.31f,.09f) : (j%3==1) ? lin(.95f,.85f,.55f) : lin(.12f,.46f,.56f);
+        v3 n = vnorm(vcross(vsub(tip,prev),vsub(next,prev)));
+        int a = mb_vert(b,prev,n,0,0), c = mb_vert(b,tip,n,.5f,1), d = mb_vert(b,next,n,1,0);
+        mb_color(b,a,l.r,l.g,l.b);
+        mb_color(b,c,l.r,l.g,l.b);
+        mb_color(b,d,l.r,l.g,l.b);
+        mb_tri(b,a,c,d);
+        prev=next;
+      }
+    }
   }
   /* Split the pier railing at the wheel platform. */
   float wx = bx+95, wz = 0;
@@ -1226,8 +1346,13 @@ static void set_sunny(cw_node parent) {
 /* a shrub in a planter: crossed foliage cards over a box of soil */
 static void shrub(float x, float y, float z, float r) {
   t3_color l = lin(0.55f, 0.8f, 0.42f);
+  float turn = r;
+  if (G_PARK == PARK_SUNNY) {
+    turn += 3*sh01((int)x,(int)(z*10),379);
+    l = lin(.57f,.73f,.47f);
+  }
   for (int i = 0; i < 3; i++) {
-    float a = (float)i * 1.05f + r, sa, ca;
+    float a = (float)i * 1.05f + turn, sa, ca;
     cw_sincos(a, &sa, &ca);
     card(&SB[SB_FOLIAGE], V(x, y + r * 0.8f, z), V(ca * r, 0, sa * r), V(0, r * 0.8f, 0), V(0, 1, 0), l, 0.6f);
   }
@@ -1835,8 +1960,8 @@ static void set_barn(cw_node parent) {
 /* ── the moods ───────────────────────────────────────────────────────── */
 static const scenery_mood MOODS[PARK_COUNT] = {
   /* Sunnyside: golden hour, the sea a deep teal */
-  { .time = 16.8f, .north = 210, .sun_energy = 4.4f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -0.32f, .hemi = 0.65f, .lm_gain = 0.6f,
-    .zenith = { 0.045f, 0.31f, 0.68f }, .horizon = { 0.99f, 0.74f, 0.49f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.56f, 0.68f, 0.9f }, .fog_density = 0.0010f,
+  { .time = 16.8f, .north = 210, .sun_energy = 4.95f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -.44f, .hemi = .49f, .lm_gain = .52f,
+    .zenith = { 0.055f, 0.39f, 0.76f }, .horizon = { 1.f, 0.71f, 0.41f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.78f, 0.76f, 0.73f }, .fog_density = 0.0028f,
     .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
@@ -1893,7 +2018,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     t3_mesh *me = t3_mesh_new(g, m);
     /* no scenery in the sun's map: it lies outside the park the map covers, and a town in the shadow pass costs more than it shows */
     me->base.cast_shadow = false;
-    me->base.receive_shadow = (G_PARK == PARK_MEGA || G_PARK == PARK_ROOFS) && s == SB_PAINT; /* painted approaches */
+    me->base.receive_shadow = (G_PARK == PARK_MEGA || G_PARK == PARK_ROOFS || G_PARK == PARK_SUNNY) && s == SB_PAINT; /* painted approaches */
     cw_node n = cw_node_new("Node3D", "Scenery");
     cw_node_add_child(parent, n);
     cw_node3d_set_object(n, &me->base);

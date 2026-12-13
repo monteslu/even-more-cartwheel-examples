@@ -88,8 +88,11 @@ static t3_material *park_material(int kind) {
   if (kind == MAT_METAL) m->metalness = 0.85f, ns = 0.4f;
   if (kind == MAT_GLASS) m->roughness = 0.35f, ns = 0.6f;
   if (kind == MAT_PAINT) ns = 0.5f;
-  if (kind == MAT_LEAF) m->side = T3_DOUBLE_SIDE;
-  tex_apply(m, kind, ns, ao);
+  if (kind == MAT_LEAF) {
+    m->side = T3_DOUBLE_SIDE;
+    m->alpha_test = .46f;
+    t3_material_set_texture(m, T3_MAP, tex_get(kind)->map);
+  } else tex_apply(m, kind, ns, ao);
   return m;
 }
 
@@ -890,10 +893,18 @@ static void view_park_begin(const park *k) {
   apply_mood(md);
   for (int m = 0; m < MAT_KINDS; m++) {
     mesh_build b = { 0 };
+    int last_palm = -1;
     float inv = 1.0f / MAT_TILE_M[m];
     for (int i = 0; i < k->nt; i++) {
       const ptri *t = &k->t[i];
       if (t->mat != m) continue;
+      /* The first leaf of each palm starts at the trunk tip. Expand
+       * that proxy only for rendering, preserving the park and its bake. */
+      if (m == MAT_LEAF && k->theme == PARK_SUNNY) {
+        if (last_palm != t->piece) scenery_palm_crown(&b,t->a);
+        last_palm = t->piece;
+        continue;
+      }
       t3_color c = lin(t->col[0], t->col[1], t->col[2]);
       const v3 *P[3] = { &t->a, &t->b, &t->c }, *N[3] = { &t->na, &t->nb, &t->nc };
       int v[3];
@@ -910,7 +921,7 @@ static void view_park_begin(const park *k) {
     t3_geometry *g = mb_finish(&b);
     t3_mesh *me = t3_mesh_new(g, VW.mat[m]);
     me->base.cast_shadow = m != MAT_GLASS;
-    me->base.receive_shadow = true;
+    me->base.receive_shadow = m != MAT_LEAF;
     /* the park's own surfaces are baked (sky light, its occlusion, the sun's bounce): one lightmap each */
     char nm[16];
     snprintf(nm, sizeof nm, "S%d", m);
@@ -919,7 +930,7 @@ static void view_park_begin(const park *k) {
     bool baked = m != MAT_LEAF && m != MAT_GLASS;
     cw_node_set(n, "gi_mode", cw_val_enum(baked ? "STATIC" : "DYNAMIC"));
     cw_node_set(n, "cast_shadow", cw_val_bool(m != MAT_GLASS));
-    cw_node_set(n, "receive_shadow", cw_val_bool(true));
+    cw_node_set(n, "receive_shadow", cw_val_bool(me->base.receive_shadow));
     cw_mesh3d_set_procedural(n, me);
     t3_release(me), t3_release(g);
   }
