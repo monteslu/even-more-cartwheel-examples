@@ -101,11 +101,11 @@ Each park has a setting out to the horizon and a light of its own (src/scenery.c
 
 | park | setting | light |
 |---|---|---|
-| Sunnyside | a beach town: a boardwalk with palms along the east fence, sand with huts, umbrellas and lifeguard towers, a pier into the sea; pastel two-storey streets to the west, wooded hills behind | golden hour: the sun low, long shadows, warm haze |
-| Civic Plaza | a city block: a ring road with lanes, crossings and parked cars, sidewalks with lamps and street trees, mid-rise facades with shopfronts and awnings, towers further out, a skyline | a bright hazy morning |
+| Sunnyside | a beach town: a boardwalk with palms and slatted shade shelters along the east fence, sand with huts, umbrellas and lifeguard towers, a pier into the sea; pastel two-storey streets to the west, wooded hills behind | golden hour: the sun low, long shadows, warm haze |
+| Civic Plaza | autumn street trees and stepped towers around a square of staggered limestone flags | morning light reflected in damp stone |
 | Big Sky | an event in the open: golden grassland, a gravel car park of cars and vans, tents and bleachers by the mega ramp, banners; mesas and mountains far off | clear noon under a deep blue sky |
 | Rooftops | downtown at sunset: the street runs on past both fences, taller buildings close in with lit windows and neon blade signs, a skyline all round | sunset, the windows and the signs coming on |
-| Timber Yard | a lumber yard: board stacks on bearers, log piles, a sawmill shed of corrugated sheet; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
+| Timber Yard | a lumber yard: board stacks on bearers, log piles, a corrugated mill with a travelling hoist; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
 
 How it is drawn: the near scenery is merged into one mesh per surface (its colour map only: it is seen from tens of
 metres off, and nothing out there casts into or takes from the sun's map) (facades, brick, glass, roofs, trim, paint, steel,
@@ -123,7 +123,8 @@ gradient over a few levels would otherwise band.
 The park itself is lightmapped: its surfaces are baked (`SKATE_BAKE=<dir>` on a native build writes
 `assets/lightmaps/park<n>.cwlm`): the sky's light with its occlusion (the dark under a coping's lip, the corner where a
 ramp meets the ground, the inside of a bowl) and the sun's bounce. The sun's direct light stays real time, so the
-skaters cast their shadows on the park and the ramps on each other. The surfaces are procedural PBR sets (src/gfx.c):
+skaters cast their shadows on the park and the ramps on each other. The shadow camera sits 130 m up the sun vector
+from the park centre, halfway through its depth range, so riders on the sunny side still cast shadows. The surfaces are procedural PBR sets (src/gfx.c):
 trowelled concrete with joints, hairline cracks, water stains and worn wheel paths; asphalt with sealed cracks and
 patches; plywood with seams, screw rows and scuffs; painted steel with chipped flakes and scratches; pavers; brick
 with windows. Decals on top: wax along every ledge and coping (dark and glossy), our own tags and stickers on the
@@ -148,8 +149,9 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   down on the stick for the others. Goofy is posed as regular and mirrored, every bone taking its partner's turn
   reflected across the body (src/pose.c rig_mirror), so every trick has its goofy twin, a kickflip turning the other way.
 - **Push**: the front foot turns along the board and the body with it; the back foot steps down beside the deck on
-  the toe side, drives back past the tail while the front knee bends to 80 degrees, lifts and swings forward; arms
-  swing against the legs; after the last push the back foot comes back over the deck onto the tail.
+  the toe side, drives back past the tail while the front knee bends, rolls off the toe and swings forward. Arms
+  swing against the legs. As speed rises, the shoe spends less time on the ground and more in recovery.
+  The chest turns against the stride and the wrists trail the shoulders. The last push returns the foot to the tail.
 - **Carve and pump**: the body leans as far as the turn asks (atan(v w / g)), knees over the toes for a toe side turn,
   hips back over the heels for a heel side one, the chest and head leading; a transition's curve bends the legs.
 - **Ollie**: the crouch winds up (knees to 100 degrees, the back foot onto the tail, the front foot back toward the
@@ -175,7 +177,7 @@ The wheels turn with the speed. A landing kicks up a puff of dust; a grind throw
 tools/strips.sh lays frames of every state side by side (tools/strip.mjs: the native app paused and stepped on its
 debug channel, a scripted pad from tools/pads/ or a bot, SKATE_VIEWCAM to set the camera round the rider).
 
-The cameras ride low behind each skater along its run, pull back and widen the lens with speed (62 to 76 degrees),
+The cameras ride low behind each skater along its run, pull back and widen the lens with speed (58 to 71 degrees),
 and in vert air stay down at the coping's height and look up at the rider, so the height shows. When the run turns
 right about (down out of vert air, rolling back from a wall) the camera swings round the rider at up to 2.2 radians a
 second, to the side it last swung to. They pull in when a wall is in the way. No camera ever shakes.

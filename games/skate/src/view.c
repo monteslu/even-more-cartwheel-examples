@@ -555,6 +555,12 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
  * view's sky dome round its own camera, and a token gone from the view of each player who has taken it. views: how
  * many the frame draws (1 when one camera fills the screen: a mask means nothing there, visible says it all). */
 static void view_masks(int views) {
+  /* The depth camera looks along the light's -Z axis. Starting it
+   * inside the park cuts away the half facing the sun. Give all views
+   * one stable projection with the park midway through its 260 m depth. */
+  cw_sky_state sky;
+  cw_sky_get_state(cw_scene_app_tree(), &sky);
+  if (sky.active) cw_node3d_set_position(VW.sun, vmad(VW.park_c, sky.sun_direction, 130));
   if (views < 1) views = 1;
   /* the one-pass gate's controls (tests/skate-onepass.mjs): SKATE_VIEWS_CONTROL=masks gives each view the next one's
      dome and tokens, =tokens the next one's tokens only */
@@ -605,7 +611,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
     cw_node_set(VW.sun, "shadow_size", cw_val_int(g_view_shadow_size));
     cw_node_set(VW.sun, "shadow_extent", cw_val_float(60));
     cw_node_set(VW.sun, "shadow_far", cw_val_float(260));
-    cw_node_set(VW.sun, "shadow_bias", cw_val_float(-0.0004f));
+    cw_node_set(VW.sun, "shadow_bias", cw_val_float(-0.00018f));
     cw_node_set(VW.sun, "shadow_normal_bias", cw_val_float(0.03f));
     VW.sky = cw_node_new("ProceduralSky", "Sky");
     cw_node_add_child(root, VW.sky);
@@ -690,15 +696,39 @@ bool view_init_step(cw_node root, int *done, int *total) {
 
 /* ── the park ─────────────────────────────────────────────────────────── */
 
+/* Cut a triangular opening through each face. The outer gold edge and
+ * its inner return remain visible as the pickup spins, all in one mesh. */
+static void gem_face(mesh_build *b, v3 a, v3 c, v3 d) {
+  v3 n = vnorm(vcross(vsub(c,a),vsub(d,a)));
+  int i = mb_vert(b,a,n,0,0);
+  mb_vert(b,c,n,1,0);
+  mb_vert(b,d,n,0,1);
+  mb_tri(b,i,i+1,i+2);
+}
 static t3_geometry *token_geo(void) {
-  /* a gold gem standing on its point */
-  t3_geometry *g = t3_octahedron_geometry_new(0.42f, 0);
-  t3_geometry_apply_matrix4(g, &(t3_mat4){ { 1, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } }); /* a tall gem: it reads from every side */
-  return g;
+  mesh_build b = {0};
+  static const v3 ring[] = {{.42f,0,0},{0,0,.42f},{-.42f,0,0},{0,0,-.42f}};
+  for (int side=-1; side<=1; side+=2) {
+    for (int j=0; j<4; j++) {
+      v3 p[3] = {V(0,side*.63f,0),ring[j],ring[(j+4-side)%4]};
+      v3 center = vmul(vadd(p[0],vadd(p[1],p[2])),1.f/3);
+      for (int i=0; i<3; i++) {
+        v3 a = p[i], c = p[(i+1)%3];
+        v3 d = vmul(vlerp(center,c,.57f),.94f), e = vmul(vlerp(center,a,.57f),.94f);
+        v3 f = vmul(d,.85f), g = vmul(e,.85f);
+        gem_face(&b,a,c,d); gem_face(&b,a,d,e);
+        gem_face(&b,e,d,f); gem_face(&b,e,f,g);
+        gem_face(&b,g,f,vmul(c,.8f)); gem_face(&b,g,vmul(c,.8f),vmul(a,.8f));
+      }
+      gem_face(&b,vmul(p[0],.29f),vmul(p[1],.29f),vmul(p[2],.29f));
+    }
+  }
+  return mb_finish(&b);
 }
 
 /* the park's light and air: its sky, sun, haze and exposure (scenery.c's moods) */
 static void apply_mood(const scenery_mood *md) {
+  if (!getenv("SKATE_NO_GRADE")) cw_node_set(VW.post, "lut", cw_val_string(md == scenery_mood_of(PARK_PLAZA) ? "plaza.cube" : "grade.cube"));
   cw_node_set(VW.sky, "time_of_day", cw_val_float(md->time));
   cw_node_set(VW.sky, "north", cw_val_float(md->north));
   cw_node_set(VW.sky, "sun_energy", cw_val_float(md->sun_energy));
@@ -712,6 +742,7 @@ static void apply_mood(const scenery_mood *md) {
   cw_node_set(VW.env, "sky_color", cw_val_color(md->zenith[0] * 0.6f + 0.3f, md->zenith[1] * 0.6f + 0.3f, md->zenith[2] * 0.6f + 0.35f, 1));
   cw_node_set(VW.fog, "color", cw_val_color(md->fog[0], md->fog[1], md->fog[2], 1));
   cw_node_set(VW.fog, "density", cw_val_float(md->fog_density));
+  cw_node_set(VW.fog, "start_distance", cw_val_float(md == scenery_mood_of(PARK_PLAZA) ? 60 : 90));
   sky_dome(VW.root, md);
 }
 
@@ -907,7 +938,7 @@ static void view_park_end(const park *k, int moved, int left) {
   /* the tokens */
   t3_material *tm = t3_mesh_standard_material_new(0xffc020);
   tm->emissive = lin(1.0f, 0.62f, 0.1f);
-  tm->emissive_intensity = 2.2f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
+  tm->emissive_intensity = 1.37f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
   tm->metalness = 0.7f, tm->roughness = 0.25f;
   t3_geometry *tg = token_geo();
   VW.ntoken = k->ntoken;
@@ -1086,9 +1117,9 @@ void view_rigs(const int skin[MAXP], int players) {
       cw_node_set(*d, "speed_max", cw_val_float(1.8f));
       cw_node_set(*d, "gravity", cw_val_vec3(0, -0.6f, 0));
       cw_node_set(*d, "damping", cw_val_float(2.5f));
-      cw_node_set(*d, "size", cw_val_float(0.16f));
+      cw_node_set(*d, "size", cw_val_float(0.085f));
       cw_node_set(*d, "size_random", cw_val_float(0.5f));
-      cw_node_set(*d, "color", cw_val_color(0.72f, 0.68f, 0.6f, 0.3f));
+      cw_node_set(*d, "color", cw_val_color(0.52f, 0.48f, 0.43f, 0.16f));
       cw_node_set(*d, "blend", cw_val_enum("ALPHA"));
     }
     s->rider = cw_node_new("Node3D", "Rider");
@@ -1204,8 +1235,8 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   /* low and close at a roll, further back and wider with speed (the ground rushes past under it) */
   float fast = clampf((sp - 3.0f) / 9.0f, 0, 1);
   v3 at = vadd(p, V(0, 1.05f, 0));
-  float back = (3.9f + 1.9f * fast) * g_cam_k, up = (1.15f + 0.25f * fast) * g_cam_k;
-  float want_fov = 62 + 14 * fast;
+  float back = (3.45f + 1.72f * fast) * g_cam_k, up = (0.89f + 0.38f * fast) * g_cam_k;
+  float want_fov = 58 + 13 * fast;
   /* vert air: the camera stays down at the coping's height and looks up at the rider, so the height shows */
   if (k->st == SK_AIR && s->last_st != SK_AIR) s->air_y0 = p.y;
   s->last_st = k->st;

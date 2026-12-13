@@ -6,7 +6,7 @@
  *                golden hour, the sun low over the land, long shadows across the park.
  *   Civic Plaza  a city block: streets with lanes, crossings and parked cars round the plaza, sidewalks with trees and
  *                lamps, mid-rise facades with shopfronts and awnings, towers further out, a skyline to the horizon;
- *                a bright hazy morning, soft shadows.
+ *                early autumn, sun through the street trees, soft shadows.
  *   Big Sky      an event out in the open: sandstone bluffs, a gravel car park of cars and vans, tents and bleachers by
  *                the mega ramp, light towers over the finish and long afternoon shadows.
  *   Rooftops     downtown at sunset: the street runs on past both fences, taller buildings close in north and south
@@ -228,7 +228,29 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
         const float *ac = PASTEL[(int)(rnd() * 8) & 7];
         float aw = w / (float)n * 0.5f - 0.5f;
         v3 q = vadd(V(x, 3.55f, z), vadd(vmul(R, t + aw + 0.5f), vmul(F, d * 0.5f + 0.7f)));
-        wbox(SB_PAINT, q, yaw, V(aw, 0.12f, 0.75f), ac, 0, true, true);
+        /* The promenade and the plaza face the skater from across the
+         * road. Give the awnings a valance and timber shopfronts behind. */
+        bool arcade = MOOD == scenery_mood_of(PARK_SUNNY) ||
+                      (MOOD == scenery_mood_of(PARK_PLAZA) && x*s+z*c < 0 && x*x+z*z < 9300);
+        static const float duck[] = { .09f,.32f,.33f }, oxide[] = { .69f,.26f,.15f };
+        const float *cloth = arcade ? ((i+(int)uo)&1 ? duck : oxide) : ac;
+        wbox(SB_PAINT,q,yaw,V(aw,.12f,.75f),cloth,0,true,true);
+        if (arcade) {
+          wbox(SB_PAINT,vadd(q,vmul(F,.70f)),yaw,V(aw,.27f,.06f),cloth,0,true,true);
+          wbox(SB_PAINT,vadd(vmad(q,F,.72f),V(0,-.19f,0)),yaw,V(aw,.038f,.06f),OFFWHITE,0,true,true);
+          for (int j=-1; j<=1; j++) {
+            v3 post = vmad(vmad(q,F,-.8f),R,aw*.66f*j);
+            post.y = 1.77f;
+            wbox(SB_WOOD,post,yaw,V(.083f,1.65f,.11f),POLE,0,true,false);
+          }
+          wbox(SB_PAINT,vadd(vmad(q,F,-.73f),V(0,-.91f,0)),yaw,V(aw,.08f,.085f),POLE,0,true,true);
+          for (int j=-1; j<=1; j+=2) {
+            v3 light = vmad(q,R,.5f*aw*j);
+            cyl(SB_METAL,light,vadd(light,V(0,-.66f,0)),.031f,5,POLE,false);
+            cone(SB_METAL,vadd(light,V(0,-.69f,0)),.26f,.21f,10,POLE,POLE);
+            cyl(SB_GLOW,vadd(light,V(0,-.75f,0)),vadd(light,V(0,-.68f,0)),.17f,8,(float[]){1,.74f,.37f},true);
+          }
+        }
       }
     }
     wbox(SB_CONC, V(x, 4.1f, z), yaw, V(w * 0.5f + 0.15f, 0.12f, d * 0.5f + 0.15f), OFFWHITE, 0, false, true);
@@ -657,6 +679,7 @@ static void card(mesh_build *b, v3 c, v3 ax, v3 ay, v3 n, t3_color l, float shad
 static tree_geo broadleaf_geo(void) {
   mesh_build w = { 0 }, f = { 0 };
   t3_color bark = lin(0.42f, 0.32f, 0.24f), leaf = lin(0.62f, 0.85f, 0.45f);
+  bool autumn = G_PARK == PARK_PLAZA;
   tex_cyl(&w, V(0, 0, 0), V(0, 3.4f, 0), 0.24f, 0.15f, 6, bark);
   for (int i = 0; i < 3; i++) {
     float a = (float)i * 2.1f, sa, ca;
@@ -666,7 +689,7 @@ static tree_geo broadleaf_geo(void) {
   /* the crown: cards on an ellipsoid round (0, 4.7, 0), each crossed by a second at right angles */
   v3 cc = V(0, 4.7f, 0);
   uint32_t h = 71;
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < (autumn ? 38 : 16); i++) {
     h = h * 1664525u + 1013904223u;
     float az = (float)(h >> 8) / 16777216.0f * 2 * PI_F;
     h = h * 1664525u + 1013904223u;
@@ -680,6 +703,12 @@ static tree_geo broadleaf_geo(void) {
     if (vlen(vcross(n, V(0, 1, 0))) < 0.2f) t1 = V(1, 0, 0);
     v3 t2 = vnorm(vcross(t1, n));
     float s = 1.3f + 0.5f * (float)((h >> 4) & 255) / 255.0f;
+    if (autumn) {
+      float spread = 1.35f + 1.35f*sh01(i,9,22);
+      c = vadd(cc,V(dir.x*spread,dir.y*2.3f+.55f*cw_sin(az*3),dir.z*spread));
+      s *= .73f;
+      leaf = lin(.88f+.12f*sh01(i,2,31),.37f+.38f*sh01(i,1,31),.16f);
+    }
     float shade = 0.55f + 0.35f * (dir.y * 0.5f + 0.5f);
     card(&f, c, vmul(t1, s), vmul(V(0, 1, 0), s * 0.85f), n, (t3_color){ leaf.r * shade, leaf.g * shade, leaf.b * shade }, 0.7f);
     card(&f, c, vmul(t2, s), vmul(V(0, 1, 0), s * 0.85f), n, (t3_color){ leaf.r * shade, leaf.g * shade, leaf.b * shade }, 0.7f);
@@ -952,7 +981,7 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
       float dist = sqrtf((cx - pc.x) * (cx - pc.x) + (cz - pc.z) * (cz - pc.z));
       if (dist > r1) continue;
       wbox(SB_TILE, V(cx, 0.08f, cz), 0, V(wx * 0.5f, 0.08f, wz * 0.5f), CURB, 0, true, false);
-      if (neon && bi && bj && dist > 138 && dist < 265 && sh01(bi,bj,791) > .58f) {
+      if ((neon || G_PARK == PARK_PLAZA) && bi && bj && dist > 138 && dist < 265 && sh01(bi,bj,791) > (neon ? .58f : .75f)) {
         float scale = sh01(bi,bj,901);
         spire(cx,cz,51+40*scale,scale > .57f ? 4 : 2);
         continue;
@@ -984,6 +1013,13 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
           const float *col = style == 1 ? BRICKS[(int)(rnd() * 4) & 3] : CITY[(int)(rnd() * 8) & 7];
           float dusk[3] = { .59f*col[0], .66f*col[1], .84f*col[2] };
           if (neon) col = dusk;
+          else if (G_PARK == PARK_PLAZA) {
+            float scale = sh01((int)px,(int)pz,721);
+            h = 10 + scale*scale*14 + (1-near)*(h-12);
+            float gray = style == 1 ? .41f : .71f;
+            for (int a=0; a<3; a++) dusk[a] = .46f*col[a]+.54f*gray;
+            col = dusk;
+          }
           building(px, pz, yaw, seg - 1.0f, dep, h, style, col, near > 0.3f, rr(0, 64));
           if (neon && near > 0.4f && rnd() < 0.7f) {
             /* a blade sign out from the facade, lit */
@@ -1074,6 +1110,28 @@ static void set_sunny(cw_node parent) {
   for (float z = -178; z < 178; z += 3) cyl(SB_WOOD, V(bx + 8.1f, 0, z), V(bx + 8.1f, 1.2f, z), 0.06f, 5, rail, false);
   wbox(SB_WOOD, V(bx + 8.1f, 1.15f, 0), 0, V(0.07f, 0.05f, 178), rail, 0, true, true);
   for (float z = -170; z < 170; z += 12) palm(bx + rr(-0.5f, 0.5f) - 0.4f, z + rr(-2, 2), rr(7, 10), rr(0, 6.28f));
+  /* Timber shade shelters on the planks. The two open bays frame the
+   * wheel through a turn. Diagonal braces meet the underside of each beam. */
+  static const float tide[] = { .12f,.39f,.42f }, weathered[] = { .55f,.37f,.21f };
+  for (int side=-1; side<=1; side+=2) {
+    float x = bx+4.5f, z = 21*side;
+    for (int i=-1; i<=1; i++) {
+      float cross = z+i*5;
+      wbox(SB_WOOD,V(x,4.08f,cross),0,V(2.96f,.16f,.13f),weathered,0,true,true);
+      for (int j=-1; j<=1; j+=2) {
+        float px = x+2.3f*j;
+        wbox(SB_WOOD,V(px,2.21f,cross),0,V(.14f,1.72f,.14f),boards,0,true,false);
+        cyl(SB_WOOD,V(px,2.92f,cross),V(px-j,3.96f,cross),.12f,5,weathered,false);
+        wbox(SB_METAL,V(px,.86f,cross),0,V(.17f,.36f,.17f),POLE,0,true,false);
+      }
+    }
+    for (int j=-1; j<=1; j+=2) {
+      wbox(SB_WOOD,V(x+2.3f*j,4.36f,z),0,V(.16f,.13f,5.86f),tide,0,true,true);
+      wbox(SB_WOOD,V(x+2.3f*j,4.45f,z),0,V(.17f,.025f,5.87f),rail,0,true,true);
+    }
+    for (int i=-12; i<=12; i++)
+      wbox(SB_WOOD,V(x,4.54f,z+.46f*i),0,V(3.08f,.065f,.15f),i%4 ? boards : tide,0,true,true);
+  }
   /* Split the pier railing at the wheel platform. */
   float wx = bx+95, wz = 0;
   for (int s=-1; s<=1; s+=2) {
@@ -1133,7 +1191,7 @@ static void set_sunny(cw_node parent) {
     for (float z = -170; z < 170;) {
       float w = rr(9, 16), d = rr(10, 14), h = row == 0 ? rr(6.5f, 10) : rr(7, 14);
       float x = sx - 8 - d * 0.5f - (float)row * 34;
-      building(x, z + w * 0.5f, -PI_F * 0.5f, w, d, h, rnd() < 0.2f ? 1 : 0, PASTEL[(int)(rnd() * 8) & 7], row == 0, rr(0, 60));
+      building(x, z + w * 0.5f, PI_F * 0.5f, w, d, h, rnd() < 0.2f ? 1 : 0, PASTEL[(int)(rnd() * 8) & 7], row == 0, rr(0, 60));
       if (row == 0 && rnd() < 0.5f) palm(x + d * 0.5f + 3, z + w + 0.5f, rr(6, 9), rr(0, 6));
       z += w + rr(0.5f, 3);
     }
@@ -1157,7 +1215,7 @@ static void shrub(float x, float y, float z, float r) {
 /* the plaza dressed: granite bands across its paving, and on the sidewalk round it planters, benches, bins and
  * bollards (outside the fence: nothing a line runs through) */
 static void plaza_dress(void) {
-  static const float granite[3] = { 0.28f, 0.27f, 0.29f }, soil[3] = { 0.3f, 0.22f, 0.16f }, slat[3] = { 0.62f, 0.44f, 0.28f }, iron[3] = { 0.16f, 0.17f, 0.2f };
+  static const float granite[3] = { 0.39f, 0.4f, 0.44f }, soil[3] = { 0.3f, 0.22f, 0.16f }, slat[3] = { 0.62f, 0.44f, 0.28f }, iron[3] = { 0.16f, 0.17f, 0.2f };
   for (float x = -36; x <= 36; x += 12) flat(SB_TILE, x - 0.2f, -19.5f, x + 0.2f, 41.5f, 0.008f, granite);
   for (float z = -12; z <= 40; z += 12) flat(SB_TILE, -41.5f, z - 0.2f, 41.5f, z + 0.2f, 0.009f, granite);
   for (int side = 0; side < 4; side++)
@@ -1192,14 +1250,14 @@ static void set_plaza(cw_node parent) {
   int n = 0;
   for (float x = G_LO.x + 10; x < G_HI.x; x += 15) xz[n * 2] = x, xz[n * 2 + 1] = G_LO.z - 3.2f, n++, xz[n * 2] = x + 7, xz[n * 2 + 1] = G_HI.z + 3.2f, n++;
   for (float z = G_LO.z + 10; z < G_HI.z; z += 15) xz[n * 2] = G_LO.x - 3.2f, xz[n * 2 + 1] = z, n++, xz[n * 2] = G_HI.x + 3.2f, xz[n * 2 + 1] = z + 7, n++;
-  forest(parent, broadleaf_geo(), xz, n, 21, 1.2f, true);
+  forest(parent, broadleaf_geo(), xz, n, 21, 1.44f, true);
   /* the plaza's own trees, on its planters (parks.c: their trunks and planters are the park's, solid) */
   {
     static const float PT[7][3] = { { -27, 2.2f, -33 }, { 27, 2.2f, -33 }, { 38.5f, 0.6f, -8 }, { 38.5f, 0.6f, 6 }, { 38.5f, 0.6f, 20 }, { -38.5f, 0.6f, 18 }, { -38.5f, 0.6f, 30 } };
     static float pxz[14], py[7];
     for (int i = 0; i < 7; i++) pxz[i * 2] = PT[i][0], pxz[i * 2 + 1] = PT[i][2], py[i] = PT[i][1];
     FOREST_Y = py;
-    forest(parent, broadleaf_geo(), pxz, 7, 23, 0.95f, true);
+    forest(parent, broadleaf_geo(), pxz, 7, 23, 1.24f, true);
     FOREST_Y = NULL;
   }
   static float far[2 * 600];
@@ -1456,6 +1514,28 @@ static void set_barn(cw_node parent) {
     for (int k=0; k<2; k++)
       cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,10,door,false);
   }
+  /* The mill's sorting line runs past the loading doors. Portal frames,
+   * hoist and trolley rails put a second silhouette in front of the shed. */
+  static const float ochre[] = { .82f,.48f,.14f };
+  for (int i=-1; i<=1; i++) {
+    float x = i*24;
+    for (int j=0; j<2; j++) {
+      float z = front+5+j*6;
+      wbox(SB_METAL,V(x,4.6f,z),0,V(.24f,4.72f,.24f),ochre,0,true,false);
+      wbox(SB_CONC,V(x,.42f,z),0,V(.66f,.53f,.66f),frame,0,true,false);
+      cyl(SB_METAL,V(x,7,z),V(x,9,z+(j ? -2 : 2)),.15f,6,ochre,false);
+    }
+    wbox(SB_METAL,V(x,9.16f,front+8),0,V(.35f,.2f,3.6f),ochre,0,true,true);
+  }
+  for (int j=0; j<2; j++) {
+    float z = front+5+j*6;
+    wbox(SB_METAL,V(0,9.7f,z),0,V(27,.39f,.22f),ochre,0,true,true);
+    wbox(SB_METAL,V(0,10.12f,z),0,V(27,.06f,.33f),frame,0,true,true);
+  }
+  wbox(SB_METAL,V(-9,10.5f,front+8),0,V(1.55f,.33f,3.46f),frame,0,true,true);
+  for (int j=-1; j<=1; j+=2)
+    cyl(SB_METAL,V(-9+j*.7f,10.2f,front+8),V(-9+j*.7f,6.1f,front+8),.054f,5,frame,false);
+  wbox(SB_METAL,V(-9,6.13f,front+8),0,V(1.1f,.31f,.3f),ochre,0,true,true);
   /* gables */
   for (int e = -1; e <= 1; e += 2) {
     mesh_build *b = &SB[SB_CORR];
@@ -1496,8 +1576,8 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
-  { .time = 9.0f, .north = 140, .sun_energy = 6.6f, .sky_energy = 2.0f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.05f, .hemi = 0.05f, .lm_gain = 0.36f,
-    .zenith = { 0.22f, 0.46f, 0.92f }, .horizon = { 0.86f, 0.92f, 1.0f }, .cloud = { 1.0f, 1.0f, 1.0f }, .fog = { 0.58f, 0.7f, 0.9f }, .fog_density = 0.0012f,
+  { .time = 8.4f, .north = 159, .sun_energy = 8.3f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .43f, .hemi = 0.092f, .lm_gain = 0.29f,
+    .zenith = { 0.09f, 0.34f, 0.68f }, .horizon = { 1.0f, .82f, .66f }, .cloud = { 1.0f, .89f, .75f }, .fog = { 0.58f, 0.66f, 0.81f }, .fog_density = 0.0021f,
     .ground_near = { 0.45f, 0.62f, 0.32f }, .ground_far = { 0.5f, 0.58f, 0.42f }, .rock = { 0.6f, 0.58f, 0.55f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 1.0f, .glow = 1.2f },
   /* Big Sky: a late afternoon in red rock country */

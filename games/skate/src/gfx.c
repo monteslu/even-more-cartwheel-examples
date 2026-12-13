@@ -204,22 +204,24 @@ static void g_roof(float u, float v, texel *t) {
   t->rough = .82f - .21f*pool - .13f*tar;
   t->ao = 1-.12f*tar;
 }
-/* square pavers (a 4.8 m tile of 0.6 m slabs) */
+/* Staggered 1.2 x .6 m limestone flags. Fine bedding seams and the
+ * damp edge of each stone catch a much broader highlight than grout. */
 static void g_tile(float u, float v, texel *t) {
-  float tu = fractf(u * 8), tv = fractf(v * 8);
-  int ix = (int)floorf(u * 8), iy = (int)floorf(v * 8);
-  float e = fminf(fminf(tu, 1 - tu), fminf(tv, 1 - tv));
-  float grout = 1 - clamp01((e - 0.02f) * 120);
-  float id = h01(ix & 7, iy & 7, 101), id2 = h01(ix & 7, iy & 7, 103);
-  float n = fbm(u, v, 16, 4, 102), stain = clamp01((fbm(u, v, 3, 3, 104) - 0.55f) * 3);
-  /* slabs of a few stones (some warmer, some greyer, one in eight a dark basalt), worn and stained, in dark joints */
-  float c = 0.42f + 0.16f * (id - 0.5f) + 0.07f * (n - 0.5f) - 0.16f * stain;
-  if (id < 0.125f) c = 0.2f + 0.05f * (n - 0.5f) - 0.06f * stain;
-  float warm = id2 > 0.75f ? 0.03f : id2 < 0.2f ? -0.025f : 0;
-  rgb(t, mixf(c + warm, 0.22f, grout), mixf(c * 0.98f, 0.21f, grout), mixf(c * 0.95f - warm, 0.2f, grout));
-  t->h = 0.35f + 0.5f * clamp01(e * 25) * (1 - grout);
-  t->rough = mixf(0.6f + 0.2f * id, 0.95f, grout);
-  t->ao = 1 - 0.45f * grout;
+  int row = (int)floorf(v*8);
+  float x = u*4 + .5f*(row&1);
+  int col = (int)floorf(x);
+  float du = 2*fabsf(fractf(x)-.5f), dv = 2*fabsf(fractf(v*8)-.5f);
+  float grit = fbm(u,v,72,2,106)-.5f;
+  float edge = fminf(2*(1-du),1-dv) + .018f*grit;
+  float grout = clamp01(1-edge*42);
+  float shade = h01(col&3,row&7,101)-.5f;
+  float vein = fbm(u,v,8,4,102)-.5f;
+  float damp = clamp01((fbm(u,v,3,3,104)+.11f*vein-.53f)*6);
+  float c = .39f + .135f*shade + .105f*vein + .105f*grit - .113f*damp;
+  rgb(t, mixf(c*.87f,.21f,grout), mixf(c*.96f,.23f,grout), mixf(c*1.06f,.25f,grout));
+  t->h = .51f + .025f*grit + .035f*vein - .105f*grout - .035f*clamp01(1-edge*14);
+  t->rough = mixf(.57f+.16f*shade-.30f*damp+.09f*grit,.93f,grout);
+  t->ao = 1 - .19f*grout;
 }
 /* planter soil with grass tufts (a 2 m tile) */
 static void g_dirt(float u, float v, texel *t) {
