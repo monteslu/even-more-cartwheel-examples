@@ -96,10 +96,11 @@ static t3_material *park_material(int kind) {
 /* ── the board ────────────────────────────────────────────────────────── */
 
 /* a box into a builder (centre, half sizes along x y z), its own colour */
-static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
+static void board_box(mesh_build *b, v3 c, v3 h, const float col[3], bool open_top) {
   static const float N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
   for (int f = 0; f < 6; f++) {
     v3 n = V(N[f][0], N[f][1], N[f][2]);
+    if (open_top && n.y > .5f) continue;
     v3 a = fabsf(n.y) > 0.5f ? V(1, 0, 0) : V(0, 1, 0), bb = vcross(n, a);
     float ha = fabsf(a.x) * h.x + fabsf(a.y) * h.y + fabsf(a.z) * h.z, hb = fabsf(bb.x) * h.x + fabsf(bb.y) * h.y + fabsf(bb.z) * h.z;
     float hn = fabsf(n.x) * h.x + fabsf(n.y) * h.y + fabsf(n.z) * h.z;
@@ -113,6 +114,9 @@ static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
     }
     mb_quad(b, v[0], v[1], v[2], v[3]);
   }
+}
+static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
+  board_box(b,c,h,col,false);
 }
 /* a box along z with no ends (an axle: an end cap would lie a few millimetres inside the wheel's face, the two in
    one plane at a distance) */
@@ -383,10 +387,14 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
   const float R = BOARD_WHEEL_R, AX = BOARD_AXLE_X, under = DECK_Y - T; /* the deck's underside between the trucks */
   /* (the parts stack without overlapping: each one's top is the face under it, so no two faces lie in one plane inside
      another part, where the depth test would pick between them at a distance) */
-  const float hang_top = R + 0.0262f, plate_lo = under - 0.009f, house_lo = 0.0645f;
+  /* Include a 6 mm riser in the baseplate. At Big Sky's far starting
+   * platform the deck and plate need over 12 mm of depth separation. */
+  const float plate_h = .015f;
+  const float hang_top = R + 0.0262f, plate_lo = under - plate_h, house_lo = 0.0645f;
   for (int t = -1; t <= 1; t += 2) {
     float x = AX * (float)t, in = -(float)t; /* in: toward the deck's middle, where the kingpin leans */
-    bx(&hw, V(x, under - 0.0045f, 0), V(0.0315f, 0.0045f, 0.0295f), plate);                      /* the baseplate */
+    /* Seat the riser in the curved maple and omit its hidden top face. */
+    board_box(&hw, V(x, under - plate_h*.5f + .0005f, 0), V(.0315f, plate_h*.5f + .0005f, .0295f), plate, true);
     bx(&hw, V(x + in * 0.007f, 0.5f * (plate_lo + house_lo), 0), V(0.0165f, 0.5f * (plate_lo - house_lo), 0.0135f), plate); /* the kingpin's housing */
     bx(&hw, V(x + in * 0.012f, 0.5f * (house_lo + hang_top), 0), V(0.0072f, 0.5f * (house_lo - hang_top), 0.0098f), bush); /* the bushing */
     /* the hanger, seen from behind a flat triangle: deep at the pivot, tapering out to the axle */
@@ -742,6 +750,7 @@ static void apply_mood(const scenery_mood *md) {
   cw_node_set(VW.env, "sky_color", cw_val_color(md->zenith[0] * 0.6f + 0.3f, md->zenith[1] * 0.6f + 0.3f, md->zenith[2] * 0.6f + 0.35f, 1));
   cw_node_set(VW.fog, "color", cw_val_color(md->fog[0], md->fog[1], md->fog[2], 1));
   cw_node_set(VW.fog, "density", cw_val_float(md->fog_density));
+  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : .06f));
   cw_node_set(VW.fog, "start_distance", cw_val_float(md == scenery_mood_of(PARK_PLAZA) ? 60 : 90));
   sky_dome(VW.root, md);
 }

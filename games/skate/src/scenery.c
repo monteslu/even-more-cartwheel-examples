@@ -474,7 +474,10 @@ static float ground_h(float x, float z) {
     /* Bring the forested ridge inside the marine haze, with a dip
      * behind the sawmill that catches the morning light. */
     float r = sqrtf(x*x+z*z);
-    h *= .59f;
+    h *= .38f;
+    /* A broken alpine skyline beyond the low, wooded saddle. */
+    float ridge = 1-fabsf(2*sfbm(x/158,z/158,4,177)-1);
+    h += sstep(330,565,r)*(48+148*ridge*ridge+52*sfbm(x/78,z/78,3,189));
     h += sstep(149,218,r)*(1-sstep(220,310,r))*(6+15*sfbm(x/52,z/54,3,353));
   }
   return h;
@@ -487,6 +490,10 @@ static int ground_zone(float x, float z, float h, float col[3]) {
   for (int i = 0; i < 3; i++) col[i] = m->ground_near[i] + (m->ground_far[i] - m->ground_near[i]) * far;
   for (int i = 0; i < 3; i++) col[i] *= 0.85f + 0.3f * n;
   if (h > 60) for (int i = 0; i < 3; i++) col[i] += (m->rock[i] - col[i]) * sstep(60, 220, h);
+  if (G_PARK == PARK_BARN && h > 100) {
+    float snow = sstep(192,245,h+54*(n-.5f));
+    for (int i=0; i<3; i++) col[i] += (.98f-col[i])*snow;
+  }
   if (G_PARK == PARK_SUNNY && x > G_HI.x + 6) {
     zone = 1;
     static const float dry[3] = { 0.98f, 0.88f, 0.66f }, wet[3] = { 0.78f, 0.66f, 0.48f };
@@ -720,24 +727,25 @@ static tree_geo pine_geo(void) {
   t3_color bark = lin(0.4f, 0.3f, 0.22f), nd = lin(0.55f, 0.8f, 0.55f);
   tex_cyl(&w, V(0, 0, 0), V(0, 12.5f, 0), 0.28f, 0.06f, 6, bark);
   /* tiers of branch cards out from the trunk, shorter up the tree, each tier turned from the last */
-  for (int tier = 0; tier < 7; tier++) {
-    float y = 2.0f + 1.5f * (float)tier, len = 3.0f - 0.36f * (float)tier;
-    int nb = 7 - tier / 3;
+  for (int tier = 0; tier < 10; tier++) {
+    float y = 1.6f + 1.09f * tier, len = (3.45f - .29f*tier)*(.91f+.18f*sh01(tier,1,52));
+    int nb = 6 - tier / 4;
     for (int k = 0; k < nb; k++) {
       float a = 2 * PI_F * (float)k / (float)nb + (float)tier * 0.7f, sa, ca;
       cw_sincos(a, &sa, &ca);
-      v3 out = V(ca, -0.25f, sa), side = V(-sa, 0, ca);
+      v3 out = V(ca, -.24f-.26f*sh01(tier,k,53), sa), side = V(-sa, 0, ca);
       v3 c = vadd(V(0, y, 0), vmul(out, len * 0.5f));
       v3 n = vnorm(V(ca * 0.6f, 0.8f, sa * 0.6f));
       /* the card lies along the branch (u from the trunk), tilted up a little across it */
       v3 ax = vmul(vnorm(out), len * 0.5f), ay = vmul(vnorm(vadd(vmul(side, 0.45f), V(0, 1, 0))), len * 0.42f); /* steep: a card lying flat vanishes edge on from the ground */
-      float shade = 0.6f + 0.06f * (float)tier;
+      float shade = 0.6f + 0.045f * (float)tier;
       card(&f, c, ax, ay, n, (t3_color){ nd.r * shade, nd.g * shade, nd.b * shade }, 0.8f);
     }
   }
-  /* the top: two crossed cards upright */
-  card(&f, V(0, 12.6f, 0), V(0.7f, 0, 0), V(0, 1.3f, 0), V(0, 1, 0), nd, 0.8f);
-  card(&f, V(0, 12.6f, 0), V(0, 0, 0.7f), V(0, 1.3f, 0), V(0, 1, 0), nd, 0.8f);
+  /* Keep the twig axis vertical at the tip. */
+  for (int i=0; i<2; i++) {
+    card(&f,V(0,12.1f,0),V(0,1.37f,0),i ? V(.86f,0,0) : V(0,0,.86f),V(0,1,0),nd,.8f);
+  }
   return (tree_geo){ mb_finish(&w), mb_finish(&f), TEX_PINECARD };
 }
 static const float *FOREST_Y; /* the trees' own heights (a planter's top), else the ground's */
@@ -746,6 +754,9 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
   im->mesh.base.cast_shadow = shadow, im->mesh.base.receive_shadow = true;
   for (int i = 0; i < n; i++) {
     float x = xz[i * 2], z = xz[i * 2 + 1], s = scale * (0.75f + 0.5f * sh01(i, 1, seed)), yaw = 6.28f * sh01(i, 2, seed);
+    /* Smaller young stands in the hollows, taller crowns on the ridges. */
+    if (G_PARK == PARK_BARN)
+      s *= .53f + .88f*sstep(.28f,.77f,sfbm(x/39,z/39,3,81));
     t3_mat4 mm;
     t3_quat q = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
     t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(s, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
@@ -760,24 +771,33 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
   cw_node3d_set_object(nd, &im->mesh.base);
   t3_release(im);
 }
-/* the far trees' stand-in: crossed cards of the whole crown (a pine: its branch card stood upright, wide at the foot,
- * a point at the top), 4 to 6 quads where the near tree has 30 */
+/* Two crossed profiles share the whole pine silhouette. Opaque tiers
+ * retain a pointed crown when branch alpha would disappear in the mip chain. */
 static t3_geometry *far_geo(int leaf_tex) {
   mesh_build f = { 0 };
-  t3_color l = leaf_tex == TEX_PINECARD ? lin(0.5f, 0.75f, 0.5f) : lin(0.55f, 0.78f, 0.42f);
-  for (int i = 0; i < 3; i++) {
-    float a = (float)i * PI_F / 3, sa, ca;
+  bool pine = leaf_tex == TEX_PINECARD;
+  int planes = pine ? 2 : 3;
+  t3_color l = lin(.55f,.78f,.42f);
+  for (int i = 0; i < planes; i++) {
+    float a = (float)i * PI_F / planes, sa, ca;
     cw_sincos(a, &sa, &ca);
-    if (leaf_tex == TEX_PINECARD) {
-      if (i == 2) break;
-      /* u up the tree, v across: the card's quad turned so its u axis is vertical */
-      mesh_build *b = &f;
-      v3 n = V(-sa, 0, ca), ax = V(ca, 0, sa);
-      v3 P[4] = { vadd(V(0, -1.1f, 0), vmul(ax, -3.2f)), vadd(V(0, -1.1f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, 3.2f)), vadd(V(0, 13.6f, 0), vmul(ax, -3.2f)) };
-      static const float UV[4][2] = { { 0.01f, 0.01f }, { 0.01f, 0.99f }, { 0.99f, 0.99f }, { 0.99f, 0.01f } };
-      int v[4];
-      for (int k = 0; k < 4; k++) v[k] = mb_vert(b, P[k], n, UV[k][0], UV[k][1]), mb_color(b, v[k], l.r * (k < 2 ? 0.7f : 1), l.g * (k < 2 ? 0.7f : 1), l.b * (k < 2 ? 0.7f : 1));
-      mb_quad(b, v[0], v[1], v[2], v[3]);
+    if (pine) {
+      for (int j=0; j<5; j++) {
+        /* Turn successive tiers so that their faces never coincide. */
+        cw_sincos(a+.52f*j,&sa,&ca);
+        float y = -1.4f+j*2.65f, w = 3.25f-.56f*j;
+        float tip = y+6.9f-.53f*j;
+        v3 n = V(-sa*.6f,.8f,ca*.6f);
+        /* Use the opaque needle patch of the same instanced material. */
+        int left = mb_vert(&f,V(-ca*w,y,-sa*w),n,.1f,.4f);
+        int right = mb_vert(&f,V(ca*w,y+.37f,sa*w),n,.1f,.6f);
+        int top = mb_vert(&f,V(0,tip,0),n,.51f,.54f);
+        float k = .56f+.11f*j;
+        mb_color(&f,left,.24f*k,.47f*k,.38f*k);
+        mb_color(&f,right,.35f*k,.56f*k,.42f*k);
+        mb_color(&f,top,.58f*k,.77f*k,.68f*k);
+        mb_tri(&f,left,right,top);
+      }
     } else {
       card(&f, V(0, 4.6f, 0), V(ca * 2.6f, 0, sa * 2.6f), V(0, 2.3f, 0), V(0, 1, 0), l, 0.7f);
     }
@@ -786,13 +806,14 @@ static t3_geometry *far_geo(int leaf_tex) {
 }
 static void forest(cw_node parent, tree_geo tg, const float *xz, int n, uint32_t seed, float scale, bool shadow) {
   if (n > 0 && !getenv("SKATE_NO_FOREST")) {
-    /* near trees whole (wood and foliage), far ones (past 220 m) as crossed cards */
+    /* near trees whole (wood and foliage), far ones (beyond the detailed stand) as crossed cards */
     v3 c = vmul(vadd(G_LO, G_HI), 0.5f);
     float *nxz = malloc(sizeof(float) * 2 * (size_t)n), *fxz = malloc(sizeof(float) * 2 * (size_t)n);
     int nn = 0, nf = 0;
     for (int i = 0; i < n; i++) {
       float dx = xz[i * 2] - c.x, dz = xz[i * 2 + 1] - c.z;
-      bool far = !FOREST_Y && dx * dx + dz * dz > 220.0f * 220.0f;
+      float detail = tg.leaf_tex == TEX_PINECARD ? 137 : 220;
+      bool far = !FOREST_Y && dx * dx + dz * dz > detail * detail;
       float *o = far ? fxz + nf++ * 2 : nxz + nn++ * 2;
       o[0] = xz[i * 2], o[1] = xz[i * 2 + 1];
     }
@@ -1729,6 +1750,28 @@ static void set_barn(cw_node parent) {
       cyl(SB_PAINT,V(x+3.74f*s,4.91f,front+.26f),V(x+3.74f*s,6.3f,front+1.9f),.095f,5,frame,false);
     }
   }
+  /* Dust collectors, return ducts and running lights on the saw line. */
+  static const float zinc[] = {.51f,.56f,.57f}, lamp[] = {1,.72f,.32f};
+  for (int i=0; i<3; i++) {
+    float x = -29+i*6, y = i==1 ? 21 : 18, z = sz+1;
+    cyl(SB_METAL,V(x,10,z),V(x,y,z),2.16f,12,zinc,false);
+    cone(SB_METAL,V(x,y,z),2.34f,1.28f,12,frame,zinc);
+    for (int j=0; j<3; j++) {
+      float h = y-.46f-2.1f*j;
+      cyl(SB_METAL,V(x,h,z),V(x,h+.18f,z),2.24f,12,frame,false);
+    }
+    cyl(SB_METAL,V(x,y-1,z),V(x,y-1,z+6),.57f,8,zinc,true);
+    cyl(SB_METAL,V(x,y-.94f,z+5.64f),V(x+4,10,z+5.64f),.52f,8,zinc,false);
+  }
+  for (int i=-3; i<=3; i+=2) {
+    float x = i*9;
+    wbox(SB_PAINT,V(x,3.53f,front+.16f),0,V(2.6f,1.65f,.2f),frame,0,true,false);
+    for (int j=0; j<5; j++)
+      wbox(SB_METAL,V(x,2.41f+j*.56f,front+.44f),0,V(2.37f,.11f,.18f),zinc,0,true,false);
+    for (int j=-1; j<=1; j+=2)
+      cyl(SB_METAL,V(x+3.41f*j,.5f,front+.5f),V(x+3.41f*j,8.4f,front+.5f),.18f,6,frame,false);
+    wbox(SB_GLOW,V(x,5.72f,front+.41f),0,V(1.51f,.13f,.16f),lamp,0,false,false);
+  }
   for (int i=0; i<2; i++) {
     float x = 22+4*i, h = 20+5*i;
     cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,10,frame,true);
@@ -1776,12 +1819,12 @@ static void set_barn(cw_node parent) {
   /* The closest cloud bank crosses the hills at 296 m from each
    * camera. Place the forest on the near ridges only, clear of the sky
    * even from the downhill end of the yard. */
-  int n = scatter(xz, 3200, 410, 110, 228, 260, NULL);
-  forest(parent, pine_geo(), xz, n, 41, 1.25f, false);
+  int n = scatter(xz, 3200, 1730, 139, 228, 260, NULL);
+  forest(parent, pine_geo(), xz, n, 41, 1.31f, false);
   static float near[2 * 200];
   int m = 0;
   for (int i = 0; i < 200 && m < 200; i++) {
-    float a = rr(0, 6.28f), r = rr(95, 140);
+    float a = rr(0, 6.28f), r = rr(95, 136);
     float x = (G_LO.x + G_HI.x) * 0.5f + cw_cos(a) * r, z = (G_LO.z + G_HI.z) * 0.5f + cw_sin(a) * r;
     if (z < G_LO.z - 10 && fabsf(x) < 45) continue;
     near[m * 2] = x, near[m * 2 + 1] = z, m++;
@@ -1813,7 +1856,7 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
   /* Timber Yard: early morning, gold light through cool air */
   { .time = 8.1f, .north = 300, .sun_energy = 6.15f, .sky_energy = 1.38f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.57f, .hemi = 0.07f, .lm_gain = 0.56f,
-    .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0013f,
+    .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0047f,
     .ground_near = { 0.32f, 0.43f, 0.24f }, .ground_far = { 0.22f, 0.35f, 0.24f }, .rock = { 0.56f, 0.56f, 0.6f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
 };
