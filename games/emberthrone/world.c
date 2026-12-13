@@ -1692,6 +1692,15 @@ static void paint_land(void) {
         float turf = reach*smooth01(2.7f,4.6f,width)*(1-smooth01(6,9,width));
         if (turf>.12f && slope<.7f) base=7, over=0, blend=(int)(255*turf);
       }
+      /* Dark silt between the stones on the way into the shallows.
+       * Keep the path dominant so grass stays off the exposed gravel. */
+      if (rgn[i] == RG_MARSH && base == 2 && !bl[i] && z > 167 && z < 199) {
+        float shore = smooth01(167,177,z)*(1-smooth01(193,199,z));
+        float wet = fbm(x/3.f,z/5.f,2011,3);
+        float margin = fabsf(x-248-(z-144)*22/94+.64f*cw_sin(z*.52f));
+        over = 5;
+        blend = (int)(shore*(36+56*wet+33*smooth01(.25f,1.6f,margin)));
+      }
       /* Water gathers in the joints outside the lotus. Keep a dry
        * border around the inlay and break up the long runs of cobbles. */
       if (rgn[i] == RG_MARSH && base == 6 && !bl[i]) {
@@ -4603,6 +4612,13 @@ void world_colour(float x, float y, float z, float dt) {
   t.hemi *= 1+.44f*bank;
   t.expo *= 1+.175f*bank;
   t.gnd[0] *= 1+.28f*bank;
+  /* The gravel ramp breaks through the willow canopy. Ease the
+   * highlights down before the camera reaches the exposed water. */
+  float gravel = smooth01(163,179,z)*(1-smooth01(184,194,z))*w[RG_MARSH]/sum;
+  float pool = smooth01(185,198,z)*(1-smooth01(210,228,z))*w[RG_MARSH]/sum;
+  t.expo *= 1-.20f*gravel+.155f*pool;
+  t.hemi *= 1+.21f*pool;
+  t.sun_e *= 1-.34f*gravel;
   /* Snow bounces light into the shaded side of the trail. */
   float snow = w[RG_HEIGHTS]/sum;
   t.amb_e *= 1+.16f*snow;
@@ -4953,9 +4969,9 @@ static void build_flora(void) {
   memset(head, 0, sizeof head);
   for (int i = ntree - 1; i >= 0; i--) {
     const tree *t = &TREE[i];
-    /* Split the winding forest into smaller groups. A single nearby trunk
-     * otherwise keeps the entire hillside at its closest detail level. */
-    int edge = t->rg == RG_WOOD ? WOOD_TILE : FLORA_TILE;
+    /* Split the winding forest and willow banks into smaller groups. One trunk
+     * otherwise keeps a whole hillside or the opposite bank at full detail. */
+    int edge = (t->rg == RG_WOOD || t->rg == RG_MARSH) ? WOOD_TILE : FLORA_TILE;
     int tx = (int)(t->x / edge), tz = (int)(t->z / edge);
     if ((unsigned)tx >= NT || (unsigned)tz >= NT) continue;
     int group = ((t->rg * SP_COUNT + t->sp) * NT + tz) * NT + tx;
@@ -5976,8 +5992,11 @@ static void foliage_rows(int j0, int j1, int worker, void *vctx) {
   for (int j = j0; j < j1; j++)
     for (int i = 0; i < R; i++) {
       float x = (float)i + 0.5f, z = (float)j + 0.5f;
-      int rg = -1;
-      land(x, z, NULL, &rg);
+      int rg = -1, paint;
+      land(x, z, &paint, &rg);
+      /* Damp joints use the marsh ground layer, which also admits
+       * bushes and grass. Keep their roots off the temple paving. */
+      if (rg == RG_MARSH && paint == 6) continue;
       float verge = cutting_edge(x,z);
       bool climb = rg==RG_KEEP && x>78 && x<101 && z>211 && z<236;
       if (!climb && verge >= 8 && (rg < 0 || !FOLIAGE_IN[rg])) continue;
