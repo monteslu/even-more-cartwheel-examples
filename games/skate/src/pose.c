@@ -189,10 +189,17 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
   rider_pose *s = &r->s;
   t3_quat q = { 0, 0, 0, 1 };
   v3 p = V(0, 0, 0);
-  if (k->st == SK_ROLL && k->manual) { /* on two wheels: about the back (or front) axle */
-    float a = (k->manual_kind ? -1.0f : 1.0f) * (0.2f + 0.03f * k->mbal);
-    q = qax(V(0, 0, 1), a);
-    p = V(0.21f * (k->manual_kind ? 1.0f : -1.0f) * (1 - cw_cos(a)), 0.21f * fabsf(cw_sin(a)), 0);
+  if (s->manual != 0) {
+    /* Load the truck before lifting. The free axle travels in an arc
+     * around the supporting hub, including the ticks after release. */
+    float side = s->manual > 0 ? 1 : -1;
+    float lift = sstep(.12f,1,fabsf(s->manual));
+    float a = side*lift*(.20f+.052f*s->bal);
+    /* A quick pop can leave the ground before the weight transfer ends. */
+    if (k->st == SK_AIR) a = s->board_pitch + a*(1-sstep(0,.06f,r->air_time));
+    v3 hub = V(a < 0 ? BOARD_AXLE_X : -BOARD_AXLE_X,BOARD_WHEEL_R,0);
+    q = qax(V(0,0,1),a);
+    p = vsub(hub,qv(q,hub));
   } else if (k->st == SK_GRIND) {
     /* the trucks on the rail: a nose or a tail run tips it */
     if (k->grind_kind == 1) q = qax(V(0, 0, 1), -0.25f), p = V(0, 0.06f, 0);
@@ -393,6 +400,16 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     w.arm_back += .32f*speed;
     w.arm_fwd -= .18f*speed;
   }
+  /* Wind up over ten ticks and lower the wheels over seven. Track
+   * the signed phase so a quick reversal passes through a flat deck. */
+  float target = k->manual ? (k->manual_kind ? -1 : 1) : 0;
+  float unwind = sstep(.12f,.86f,k->crouch);
+  float goal = target*(1-unwind);
+  float rate = fabsf(goal) < fabsf(s->manual) ? TPS/7.f : TPS/10.f;
+  if (k->st == SK_ROLL) s->manual += clampf(goal-s->manual,-rate*dt,rate*dt);
+  else if (k->st != SK_AIR || r->air_time >= .06f) s->manual = 0;
+  float transfer = fabsf(s->manual);
+  float press = 4*transfer*(1-transfer);
   if (k->st == SK_ROLL) {
     /* the wind up for a pop: knees to 100 degrees, the back foot onto the tail, the front foot back toward the middle */
     float c = k->crouch;
@@ -412,12 +429,33 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     if (k->u.y < 0.8f) w.knee += 0.25f, w.pitch += 0.1f;
     if ((k->push_t > 0 || (k->ev & EV_PUSH)) && !k->manual && !k->crouch_t) w.push_w = 1;
     if (k->manual) {
-      float m = k->manual_kind ? -1.0f : 1.0f; /* 1: on the back wheels */
+      float m = target; /* 1: on the back wheels */
       w.manual = m;
-      w.hx = -0.17f * m + 0.05f * k->mbal * m, w.support = -m, w.knee = 0.85f, w.pitch = 0.1f, w.open = 0.4f;
+      /* Counter a falling nose with the hips before the arms catch up. */
+      float correction = clampf(.58f*k->mbal+.29f*k->mbal_v,-1,1);
+      w.hx = m*(-.19f+.073f*correction);
+      w.support = -m;
+      w.knee = 1.02f+.15f*fabsf(correction)+.65f*c;
+      w.pitch = .23f-.075f*m+.22f*c;
+      w.open = .42f+.095f*m;
+      w.chest += .18f*m-.14f*correction;
+      w.head_pitch += .09f*press;
       if (m > 0) w.front_x = 0.15f, w.back_x = -0.25f, w.back_yaw = 0.2f;
       else w.front_x = 0.27f, w.front_yaw = 0.55f, w.back_x = -0.19f;
-      w.arm_out = 0.75f, w.arm_fwd = -0.5f, w.arm_back = -0.3f, w.elbow = -0.45f;
+      /* A charged ollie needs the rear shoe on the tail, even from a nose manual. */
+      w.back_x += (-.305f-w.back_x)*unwind;
+      w.front_x += (.13f-w.front_x)*unwind;
+      w.hx += (-.04f-w.hx)*unwind;
+      w.support *= 1-unwind;
+      w.arm_out = .94f+.14f*fabsf(correction)-.31f*unwind;
+      w.arm_fwd = -.42f-.21f*m;
+      w.arm_back = -.22f+.21f*m;
+      w.elbow = -.5f;
+    }
+    if (transfer > 0) {
+      /* Compression on entry and when the free wheels touch down. */
+      w.knee += press*(k->manual ? .38f : .47f);
+      w.pitch += .12f*press;
     }
     /* the landing: the knees take it, deeper the harder it came down, then come back up */
     float lt = r->land_time, ab = r->impact * sstep(0, 0.07f, lt) * (1 - sstep(0.1f, 0.45f, lt));
@@ -521,7 +559,6 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   if (!w.push_w) r->planted = false;
   s->push_w = clampf(s->push_w + dt*(w.push_w ? 10 : k->st == SK_ROLL ? -6 : -15),0,1);
   s->grind_w = ease(s->grind_w, w.grind_w, 12, dt);
-  s->manual = ease(s->manual, w.manual, 14, dt);
   s->tuck = ease(s->tuck, w.tuck, 18, dt);
   s->air_w = ease(s->air_w, w.air_w, 20, dt);
   s->drop_air = ease(s->drop_air, w.drop_air, 16, dt);
@@ -583,8 +620,9 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   float load = sstep(1.19f,1.95f,s->knee);
   float reach = s->air_w * sstep(.04f,.18f,r->air_time) * (1-s->grab_w);
   float idle = .056f*cw_sin(t*1.83f)*(1-s->air_w)*(1-s->grind_w);
-  float seesaw = .55f*bal*(s->grind_w+.6f*fabsf(s->manual));
-  float sweep = .6f*drive + .31f*s->lean + .17f*rebound + idle;
+  float seesaw = .55f*bal*s->grind_w+s->manual*(.24f-.47f*bal);
+  float counter = s->manual*(.2f+.4f*press);
+  float sweep = counter + .6f*drive + .31f*s->lean + .17f*rebound + idle;
   /* On a fast reversal the hand trails the clavicle, then catches up. */
   s->trail = ease(s->trail,sweep,14,dt);
   float lag = (s->trail-sweep)*(1-s->grab_w);
@@ -714,6 +752,16 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     }
     fprintf(stderr,"flip-gap %d %d %d %.5f %.5f %.5f %.5f\n",k->flip,k->flip_t,FLIPS[k->flip].len,sole[0]-high,sole[1]-high,contact[0],contact[1]);
   }
+  r->foot_err = fmaxf(vlen(vsub(cw_pose_model_position(p, r->f_l), al)), vlen(vsub(cw_pose_model_position(p, r->f_r), ar)));
+#ifdef SKATE_AUTOPILOT
+  if (k->st == SK_ROLL && getenv("SKATE_MANUALLOG")) {
+    v3 front = vadd(dpos,qv(dq,V(BOARD_AXLE_X,BOARD_WHEEL_R,0)));
+    v3 rear = vadd(dpos,qv(dq,V(-BOARD_AXLE_X,BOARD_WHEEL_R,0)));
+    fprintf(stderr,"manual-pose %.5f %.0f %.6f %.6f %.5f %.5f %.5f\n",t,target,
+      front.y-BOARD_WHEEL_R,rear.y-BOARD_WHEEL_R,s->hx,p->pos[r->hips].y,
+      r->foot_err);
+  }
+#endif
   if (getenv("SKATE_POSELOG")) { /* development: the knees as posed */
     v3 hl = cw_pose_model_position(p, r->ul_l), kl = cw_pose_model_position(p, r->ll_l), fl = cw_pose_model_position(p, r->f_l);
     v3 hr = cw_pose_model_position(p, r->ul_r), kr = cw_pose_model_position(p, r->ll_r), fr2 = cw_pose_model_position(p, r->f_r);
@@ -723,7 +771,6 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     v3 cf = qv(qm(cw_pose_model_rotation(p, r->chest), qconj(p->rest_rot[r->chest])), V(0, 0, 1)), hf = qv(cw_pose_model_rotation(p, r->head), V(0, 0, 1)), pf = qv(cw_pose_model_rotation(p, r->hips), V(0, 0, 1));
     fprintf(stderr, "  facing (deg toward the nose from the toe side): hips %.0f chest %.0f head %.0f; rest hips rot %.2f %.2f %.2f %.2f\n", cw_atan2(pf.x, pf.z) * 57.3f, cw_atan2(cf.x, cf.z) * 57.3f, cw_atan2(hf.x, hf.z) * 57.3f, p->rest_rot[r->hips].x, p->rest_rot[r->hips].y, p->rest_rot[r->hips].z, p->rest_rot[r->hips].w);
   }
-  r->foot_err = fmaxf(vlen(vsub(cw_pose_model_position(p, r->f_l), al)), vlen(vsub(cw_pose_model_position(p, r->f_r), ar)));
 
   /* ── a grab's hands: on the board where the grab is, the board pulled up to them ── */
   if (s->grab_w > 0.02f && s->grab >= 0 && r->ua_l >= 0 && r->ua_r >= 0) {

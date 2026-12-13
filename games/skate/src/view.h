@@ -100,7 +100,7 @@ typedef struct rig {
   t3_quat foot_rot_l, foot_rot_r; /* the feet's rest rotations (model space) */
   float leg_len, thigh, shin, ankle_h, last_yaw, foot_err, push_err;
   t3_vec3 last_u, air_v;
-  int last_st;
+  int last_st, pose_tick;
   bool popped, from_grind;
   float air_time, land_time, impact;
   float free_l, free_r; /* a foot lifted off the deck on purpose (a flip's flick) */

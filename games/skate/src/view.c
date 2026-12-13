@@ -1419,11 +1419,16 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       }
     }
     s->rig.goofy = g_view_goofy[i];
-    if (s->rig.bound) rig_pose(&s->rig, k, dt, t, p, f, u); /* the body, and the board's own placement under it */
+    /* The same tick can be drawn repeatedly while paused or capturing
+     * frames. Only advance the rider and wheels when the board moves. */
+    int ticks = S->tick - s->rig.pose_tick;
+    float pose_dt = dt > 0 ? TICK_DT*clampf((float)ticks,0,4) : 0;
+    s->rig.pose_tick = S->tick;
+    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
     /* the wheels turn with the speed (53 mm across); a landing kicks up a puff of dust */
-    if (k->st != SK_BAIL || k->runout) VW.wheel_a[i] += vlen(k->v) * dt / BOARD_WHEEL_R;
+    if (k->st != SK_BAIL || k->runout) VW.wheel_a[i] += vlen(k->v) * pose_dt / BOARD_WHEEL_R;
     VW.wheel_a[i] = fmodf(VW.wheel_a[i], 2 * PI_F);
     for (int w = 0; w < 4; w++)
       if (s->wheel[w]) s->wheel[w]->quaternion = qaxis(V(0, 0, 1), -VW.wheel_a[i]), s->wheel[w]->matrix_world_needs_update = true;
