@@ -1894,7 +1894,7 @@ void creatures_fx(const sim *s, float t) {
  * A long coat and a cape in the player's colour, a deep hood with a face in its shadow (two bright eyes, the chin
  * and nose caught by the lantern's light), a scarf, a satchel, boots; a lamplighter's pole with a brass hook at its
  * tip from which the lantern hangs and swings. */
-static struct hero_parts { part thigh, shin, coat, cape, hood, tip, arm, fore, hand, staff, lantern, scarf; } H[MAXP];
+static struct hero_parts { part thigh, shin, coat, cape, hood, tip, arm, fore, hand, staff, lantern, scarf, cowl; } H[MAXP];
 
 static void paint_hero(int i) {
   static const uint32_t CLOAK[MAXP][3] = { { 0x23808c, 0x0a2a34, 0x7ad8d8 }, { 0xa04a8a, 0x3a1030, 0xf0a0d8 } };
@@ -1916,6 +1916,12 @@ static void paint_hero(int i) {
   float bt[12] = { 0.07f, 0.31f, 0.24f, 0.31f, 0.27f, 0.47f, 0.35f, 0.51f, 0.34f, 0.57f, 0.06f, 0.57f };
   poly(bt, 6, 0.02f, &leather);
   cap(0.07f, 0.34f, 0.24f, 0.34f, 0.018f, 0.018f, &brass);
+  /* Rolled boot tops, gaiter straps and a grounded heel. */
+  cap(0.078f, 0.38f, 0.23f, 0.4f, 0.02f, 0.016f, &under);
+  cap(0.078f, 0.45f, 0.245f, 0.424f, 0.017f, 0.016f, &under);
+  el(0.209f, 0.43f, 0.026f, 0.021f, -0.2f, &brass);
+  cap(0.075f, 0.56f, 0.33f, 0.559f, 0.019f, 0.015f, &under);
+  lf(0.23f, 0.48f, 0.339f, 0.524f, 0.016f, -0.015f, &brass);
   H[i].shin = done(0.15f, 0.04f, 2.5f);
   cv(0.8f, 1.3f);
   float ct[28] = { 0.27f, 0.06f, 0.52f, 0.06f, 0.58f, 0.24f, 0.57f, 0.42f, 0.54f, 0.58f, 0.6f, 0.86f, 0.66f, 1.22f,
@@ -1938,12 +1944,29 @@ static void paint_hero(int i) {
   float sp[6] = { 0.5f, 0.1f, 0.38f, 0.48f, 0.23f, 0.84f };
   stk(sp, 3, 0.019f, 0.019f, &leather); /* the satchel's strap */
   el(0.22f, 0.9f, 0.1f, 0.085f, 0, &leather);
+  /* Flap, clasp, darts and embroidered hem. */
+  float pouch[10] = {0.12f,0.83f, 0.295f,0.80f, 0.327f,0.939f, 0.288f,1.001f, 0.124f,0.987f};
+  poly(pouch, 5, 0.025f, &leather);
+  lf(0.12f,0.856f, 0.304f,0.827f, 0.05f, 0.05f, &under);
+  el(0.222f,0.885f, 0.024f,0.022f, 0, &brass);
+  lf(0.42f,0.655f, 0.353f,1.235f, 0.036f, -0.03f, &fold);
+  lf(0.407f,0.342f, 0.532f,0.44f, 0.021f, 0.015f, &fold);
+  float hem[10] = {0.209f,1.132f, 0.377f,1.203f, 0.497f,1.101f, 0.604f,1.148f, 0.632f,1.141f};
+  stk(hem, 5, 0.012f,0.014f, &trim);
+  lf(0.39f,1.006f, 0.409f,1.145f, 0.024f, 0.002f, &trim);
   H[i].coat = done(0.4f, 0.8f, 2.5f);
   cv(1.0f, 1.15f);
   float cp[16] = { 0.65f, 0.04f, 0.84f, 0.06f, 0.79f, 0.5f, 0.68f, 1.1f, 0.5f, 1.02f, 0.36f, 1.1f, 0.23f, 0.98f, 0.53f, 0.4f };
   pstyle cape = cloth;
   cape.base = pc_scale(pc_hex(CLOAK[i][0]), 0.8f), cape.tex_dir = 0.3f;
   poly(cp, 8, 0.05f, &cape);
+  /* Deep overlapping pleats and a bright scalloped edge. */
+  fold.alpha = 0.76f, fold.soft = 2;
+  lf(0.696f,0.109f, 0.391f,1.037f, 0.078f, 0.048f, &fold);
+  lf(0.742f,0.274f, 0.588f,1.032f, 0.054f, 0.008f, &fold);
+  float edge[8] = {0.258f,0.931f, 0.38f,1.039f, 0.497f,0.954f, 0.65f,1.035f};
+  stk(edge, 4, 0.013f,0.013f, &trim);
+  lf(0.354f,0.854f, 0.383f,0.995f, 0.025f, 0.023f, &trim);
   H[i].cape = done(0.75f, 0.06f, 2);
   cv(0.5f, 0.48f);
   float hd[14] = { 0.079f, 0.275f, 0.118f, 0.105f, 0.249f, 0.039f, 0.393f, 0.092f, 0.445f, 0.275f, 0.38f, 0.432f, 0.131f, 0.432f };
@@ -1952,35 +1975,48 @@ static void paint_hero(int i) {
   poly(hd, 7, 0.04f, &hood);
   pstyle dark = sty(0x0e0c16, 0x05040a, 0x2a2434, 0.2f, TX_NONE, 0, 0);
   dark.soft = 3;
-  el(0.328f, 0.275f, 0.098f, 0.124f, 0.15f, &dark);
+  float visor[16] = {0.205f,0.235f, 0.298f,0.147f, 0.401f,0.166f, 0.442f,0.262f,
+                     0.415f,0.349f, 0.358f,0.396f, 0.251f,0.362f, 0.213f,0.294f};
+  poly(visor, 8, 0.026f, &dark);
+  lf(0.099f,0.301f, 0.251f,0.149f, 0.031f, -0.039f, &fold);
+  lf(0.101f,0.32f, 0.249f,0.382f, 0.024f, 0.02f, &fold);
   pstyle skin = sty(0xd8a080, 0x6a3a30, 0xffd8b8, 0.6f, TX_SKIN, 0.02f, 0.3f);
   skin.soft = 3, skin.alpha = 0.85f;
   skin.alpha = 0.5f;
   el(0.413f, 0.295f, 0.014f, 0.02f, 0, &skin); /* the tip of the nose in the lantern's light */
   pstyle eye = sty(0xfff0b0, 0xffb040, 0xffffff, 0.5f, TX_NONE, 0, 0);
   eye.em = 1;
-  el(0.341f, 0.256f, 0.023f, 0.027f, 0, &eye);
-  el(0.395f, 0.256f, 0.021f, 0.025f, 0, &eye);
+  el(0.315f, 0.263f, 0.021f, 0.041f, 0.084f, &eye);
+  el(0.393f, 0.256f, 0.017f, 0.037f, 0.083f, &eye);
   pstyle rim = trim;
-  float hr[8] = { 0.249f, 0.131f, 0.406f, 0.131f, 0.459f, 0.275f, 0.393f, 0.432f };
-  stk(hr, 4, 0.012f, 0.012f, &rim);
+  float hr[12] = {0.236f,0.35f, 0.201f,0.237f, 0.307f,0.129f, 0.411f,0.161f, 0.451f,0.267f, 0.402f,0.377f};
+  stk(hr, 6, 0.009f, 0.013f, &rim);
+  lf(0.307f,0.054f, 0.309f,0.161f, 0.02f, -0.004f, &brass);
   H[i].hood = done(0.249f, 0.406f, 2.5f);
   cv(0.33f, 0.2f);
   lf(0.295f, 0.131f, 0.033f, 0.066f, 0.052f, -0.026f, &hood);
   H[i].tip = done(0.295f, 0.131f, 2);
   cv(0.22f, 0.46f);
   cap(0.11f, 0.05f, 0.11f, 0.4f, 0.066f, 0.052f, &cloth);
+  el(0.11f,0.072f, 0.094f,0.068f, 0, &cloth);
+  cap(0.044f,0.112f,0.177f,0.112f,0.013f,0.013f,&trim);
+  lf(0.075f,0.153f,0.145f,0.225f,0.018f,0.02f,&fold);
   H[i].arm = done(0.11f, 0.05f, 2.5f);
   cv(0.22f, 0.4f);
   cap(0.11f, 0.04f, 0.11f, 0.33f, 0.054f, 0.046f, &cloth);
   cap(0.11f, 0.29f, 0.11f, 0.33f, 0.058f, 0.058f, &trim);
+  cap(0.11f,0.143f,0.11f,0.267f,0.062f,0.059f,&leather);
+  cap(0.057f,0.146f,0.166f,0.146f,0.015f,0.015f,&trim);
+  lf(0.11f,0.167f,0.11f,0.255f,0.024f,0,&brass);
   H[i].fore = done(0.11f, 0.04f, 2.5f);
   cv(0.16f, 0.16f);
   el(0.08f, 0.08f, 0.06f, 0.055f, 0, &leather);
+  el(0.104f,0.089f,0.039f,0.053f,-0.35f,&leather);
+  el(0.095f,0.047f,0.042f,0.023f,-0.25f,&leather);
   H[i].hand = done(0.08f, 0.08f, 2.5f);
   if (i) { /* the pole, the lantern and the scarf are the same for both */
     H[i].staff = H[0].staff, H[i].lantern = H[0].lantern, H[i].scarf = H[0].scarf;
-    H[i].scarf = H[0].scarf;
+    H[i].cowl = H[0].cowl;
     return;
   }
   cv(1.7f, 0.26f);
@@ -1990,6 +2026,9 @@ static void paint_hero(int i) {
   float hk[8] = { 1.45f, 0.13f, 1.62f, 0.1f, 1.66f, 0.2f, 1.6f, 0.24f };
   stk(hk, 4, 0.026f, 0.018f, &brass); /* the hook */
   cap(0.42f, 0.13f, 0.5f, 0.13f, 0.04f, 0.04f, &leather);
+  cap(0.04f,0.13f,0.124f,0.13f,0.046f,0.033f,&brass);
+  cap(1.21f,0.13f,1.42f,0.13f,0.041f,0.044f,&brass);
+  lf(1.23f,0.123f,1.557f,0.072f,0.035f,-0.069f,&brass);
   H[0].staff = done(0.46f, 0.13f, 2.5f);
   cv(0.36f, 0.52f);
   pstyle glass = sty(0xffe8a0, 0xffa030, 0xffffff, 0.3f, TX_NONE, 0, 0);
@@ -2002,6 +2041,10 @@ static void paint_hero(int i) {
   ring.dome = 0.4f;
   el(0.18f, 0.08f, 0.05f, 0.05f, 0, &ring);
   el(0.18f, 0.12f, 0.06f, 0.035f, 0, &brass);
+  lf(0.18f,0.362f,0.18f,0.21f,0.043f,-0.011f,&glass);
+  lf(0.18f,0.433f,0.18f,0.51f,0.026f,0,&brass);
+  cap(0.09f,0.16f,0.18f,0.084f,0.016f,0.019f,&brass);
+  cap(0.27f,0.16f,0.18f,0.084f,0.016f,0.019f,&brass);
   H[0].lantern = done(0.18f, 0.04f, 2.5f);
   cv(0.66f, 0.2f);
   pstyle sc = sty(0xf4ecdc, 0x8a8278, 0xffffff, 0.4f, TX_CLOTH, 0.02f, 0.7f); /* (undyed: the dye is the tint it is drawn with) */
@@ -2009,10 +2052,31 @@ static void paint_hero(int i) {
   float sv[8] = { 0.6f, 0.08f, 0.4f, 0.1f, 0.22f, 0.08f, 0.04f, 0.12f };
   stk(sv, 4, 0.05f, 0.03f, &sc);
   H[0].scarf = done(0.6f, 0.08f, 2);
+  cv(0.53f,0.27f);
+  lf(0.028f,0.112f,0.501f,0.103f,0.076f,0.063f,&sc);
+  lf(0.043f,0.075f,0.489f,0.098f,0.05f,0.045f,&sc);
+  H[0].cowl = done(0.263f,0.135f,2);
 }
 
 int g_scarf_dye;
 static const uint32_t DYE[NDYES] = { 0xf0c070, 0xd8503c, 0x74b04e, 0x5a90e0, 0xe8c040, 0x3cbab0, 0xa070e0, 0xf08030, 0xf4f6fa, 0xf088a8 };
+/* Split the shin painting inside the rolled boot top. The two pieces
+ * overlap through the ankle so the boot can plant while the knee bends. */
+static void hero_boot(const part *shin, float x, float y, float angle, float foot, cw_color tint) {
+  if (nq + 2 > MAXQ) return;
+  part calf = *shin, boot = *shin;
+  const float cut = 0.297f, ankle = 0.356f;
+  calf.h = 0.382f;
+  calf.py = 0.04f / calf.h;
+  putk(&calf,x,y,angle,1,1,tint);
+  Q[nq-1].s.src = (cw_rect){0,0,shin->w * PPT,calf.h * PPT};
+  cw_vec2 offset = rot2(0, ankle - 0.04f, angle);
+  boot.h -= cut;
+  boot.py = (ankle-cut) / boot.h;
+  putk(&boot,x+offset.x,y+offset.y,foot,1,1,tint);
+  Q[nq-1].s.src = (cw_rect){0,cut * PPT,shin->w * PPT,boot.h * PPT};
+}
+
 static float hero_run[16], hero_swing[16], hero_swing_v[16];
 static cw_vec2 hero_tip[16]; /* (the lantern in the world, for the strike's trail) */ /* (per player; the showcase uses more slots) */
 void creature_hero(const player *p, int i, int region, float t) {
@@ -2023,42 +2087,57 @@ void creature_hero(const player *p, int i, int region, float t) {
   float shimmer = p->invuln > 0 ? (0.5f - 0.5f * cosf((float)p->invuln * 0.21f)) * fminf(1, (float)p->invuln / 20.0f) : 0;
   bool blink = p->invuln > 0;
   float f = p->facing_left ? -1.0f : 1.0f;
-  float sp = fabsf(p->vx) / RUN;
-  if (p->on_ground) hero_run[i] += fabsf(p->vx) * DT * 1.35f;
-  float ph = hero_run[i];
+  float sp = fminf(1, fabsf(p->vx) / RUN);
+  /* Advance by distance, keeping a foot stationary through mid-stance. */
+  if (p->on_ground) hero_run[i] = fmodf(hero_run[i] + fabsf(p->vx) * DT * 2.04f, 6.2831853f);
+  float ph = hero_run[i], breath = sinf(t * 2.85f + (float)(i & 1));
   bool air = !p->on_ground && p->state != PS_SWIM;
   begin(p->x, p->y, f, 0, region, 700u + (uint32_t)i);
   D.flash = 0.45f * shimmer;
   if (blink && getenv("LANTERNFALL_STROBE_CONTROL") && ((p->invuln / 4) & 1)) D.flash = 1; /* (the control: the old blink) */
   rim_k = 0.6f;
-  float bob = p->on_ground ? fabsf(sinf(ph * 3.1416f)) * 0.07f * sp : 0;
+  float bob = p->on_ground ? -0.038f * cosf(2 * ph) * sp : 0;
   float lean = p->state == PS_DASH ? 0.35f : air ? -p->vy * 0.008f : sp * 0.16f;
   if (p->state == PS_CLING) lean = -0.1f;
-  float hipy = -0.98f - bob;
+  if (p->atk_t > 0) lean += 0.17f * sinf(3.14159f * (float)p->atk_t / 14);
+  float hipy = -0.932f - bob;
   /* the lantern swings on its hook: a damped pendulum pushed by the body's motion */
   float acc = -p->vx * 0.02f * f + (air ? p->vy * 0.004f : 0);
   hero_swing_v[i] += (-hero_swing[i] * 0.06f - hero_swing_v[i] * 0.08f + acc * 0.02f);
   hero_swing[i] += hero_swing_v[i];
   /* the cape and scarf behind, swept back by speed and lifted by falling */
-  float sweep = 0.25f + sp * 0.55f + (p->state == PS_DASH ? 0.6f : 0) + sinf(t * 7 + ph * 2) * 0.06f, lift = air ? -p->vy * 0.012f : 0;
+  float sweep = 0.19f + sp * 0.58f + (p->state == PS_DASH ? 0.34f : 0) + sinf(t * 5 + ph) * 0.065f;
+  float lift = air ? cw_clampf(p->vy * 0.018f, -0.21f, 0.48f) : 0;
   cw_vec2 nk = rot2(0.02f, -0.8f, lean);
   put(&h->cape, nk.x - 0.05f, hipy + nk.y + 0.02f, sweep * 0.9f + lift, 1, 1 - lift * 0.3f);
-  putk(&h->scarf, nk.x - 0.02f, hipy + nk.y + 0.05f, sweep * 0.5f - 0.2f + sinf(t * 9 + ph) * 0.12f, 1 + sp * 0.3f, 1, pc_hex(DYE[g_scarf_dye % NDYES]));
+  cw_color dye = pc_hex(DYE[g_scarf_dye % NDYES]);
+  float ripple = sinf(t * 8 + ph) * 0.1f;
+  putk(&h->scarf, nk.x - 0.05f, hipy + nk.y + 0.085f, sweep * 0.52f - 0.55f + ripple + lift, 1 + sp * 0.5f, 0.9f, pc_scale(dye,0.73f));
+  putk(&h->scarf, nk.x - 0.04f, hipy + nk.y + 0.04f, sweep * 0.42f - 0.21f + ripple + lift, 1.14f + sp * 0.61f, 1.1f, dye);
   /* legs: the run cycle, tucked in the air, splayed when clinging */
   for (int k = 0; k < 2; k++) {
-    float side = k ? 1.0f : -1.0f, a1, a2;
+    float side = k ? 1.0f : -1.0f, a1, a2, toe = 0;
     if (p->state == PS_CLING) a1 = -(0.5f + side * 0.3f), a2 = 0.4f;
     else if (p->state == PS_SWIM) a1 = sinf(t * 6 + side * 1.5f) * 0.4f, a2 = -0.3f;
-    else if (air) a1 = -((p->vy < 0 ? 0.6f : 0.2f) + side * 0.25f), a2 = p->vy < 0 ? 1.0f : 0.4f;
-    else {
-      float c = ph * 3.1416f + side * 1.5708f;
-      a1 = -sinf(c) * 0.75f * sp;
-      a2 = 0.15f + fmaxf(0, cosf(c)) * 0.9f * sp;
+    else if (p->state == PS_DASH) a1 = k ? -1.21f : 0.77f, a2 = k ? 1.43f : 0.32f;
+    else if (air) {
+      float rise = cw_clampf(0.5f - 0.048f * p->vy, 0, 1);
+      a1 = k ? -0.44f - 0.91f * rise : 0.16f + 0.21f * rise;
+      a2 = k ? 0.43f + 0.97f * rise : 0.56f + 0.46f * rise;
+    } else {
+      float recovery = fmaxf(0, -side * cosf(ph));
+      float foot = side * (0.16f * (1 - sp) - 0.49f * sp * sinf(ph));
+      float ankle_y = -0.222f - sp * recovery * recovery * 0.354f;
+      toe = sp * recovery * (0.53f + side * sinf(ph) * 0.54f);
+      ik(0, hipy, foot, ankle_y, 0.45f, 0.316f, 1, &a1, &a2);
+      a2 -= a1;
+      a1 -= 1.5707963f;
     }
     cw_color c = k ? white(1) : dark(0.62f);
     putk(&h->thigh, 0.02f * side, hipy, a1, 1, 1, c);
     cw_vec2 kn = rot2(0, 0.45f, a1);
-    putk(&h->shin, 0.02f * side + kn.x, hipy + kn.y, a1 + a2, 1, 1, c);
+    if (air || p->state != PS_NORMAL) toe = (a1 + a2) * 0.69f;
+    hero_boot(&h->shin, 0.02f * side + kn.x, hipy + kn.y, a1 + a2, toe, c);
   }
   /* the arm and the pole; a strike sweeps it through an arc */
   /* the pole's turn (0 points forward, -1.57 straight up): carried up and forward, the lantern out in front of the
@@ -2067,15 +2146,38 @@ void creature_hero(const player *p, int i, int region, float t) {
   float sa = p->state == PS_CLING ? -1.9f : -0.95f + (air ? p->vy * 0.006f : 0); /* (held steady through the run: a bright lamp must not bob) */
   if (p->atk_t > 0) {
     float k = 1 - (float)p->atk_t / 14.0f;
-    k = 1 - (1 - k) * (1 - k); /* (fast through, easing at the end) */
-    sa = p->atk_dir == 1 ? -0.4f - k * 2.2f : p->atk_dir == 2 ? -0.6f + k * 2.0f : -2.3f + k * 2.9f;
+    /* Meet the simulation's hit on tick three, then return to guard. */
+    float recover = cw_clampf((k * 14 - 8) / 6, 0, 1);
+    float wind = cw_clampf(k * 14, 0, 1);
+    float drive = fmaxf(0, 1 - k * 2.0f);
+    k = 1 - drive * drive;
+    /* Keep a forward strike's light to the outside of the hood, away
+     * from the bright overlap with the overhead lamp in a low tunnel. */
+    float arc = p->atk_dir == 1 ? -0.4f - k * 2.2f : p->atk_dir == 2 ? -0.6f + k * 2.0f : -1.67f + k * 2.27f;
+    sa += (arc - sa) * wind * (1 - recover * recover * (3 - 2 * recover));
   }
   if (p->mend_t > 0) sa = -1.57f;
-  put(&h->coat, 0, hipy + 0.02f, lean, 1, 1);
+  /* Free arm trails the shoulder and balances the lifted knee. */
+  cw_vec2 shoulder = rot2(-0.052f,-0.646f,lean);
+  float swing = 0.21f + 0.92f * sp * sinf(ph - 0.34f) + 0.046f * breath;
+  if (air) swing = 1.17f + lift;
+  if (p->atk_t > 0 || p->state == PS_DASH) swing = 1.35f;
+  if (p->mend_t > 0) swing = -1.61f;
+  if (p->state == PS_CLING) swing = -2.45f;
+  float bend = swing - 0.63f - 0.51f * sp;
+  if (p->mend_t > 0) bend = -2.86f;
+  cw_vec2 elbow = rot2(0,0.35f,swing), wrist = rot2(0,0.29f,bend);
+  float ex = shoulder.x + elbow.x, ey = hipy + shoulder.y + elbow.y;
+  putk(&h->arm, shoulder.x, hipy + shoulder.y, swing, 1,1,dark(0.71f));
+  putk(&h->fore, ex, ey, bend, 1,1,dark(0.71f));
+  putk(&h->hand, ex + wrist.x, ey + wrist.y, bend, 1,1,dark(0.71f));
+  put(&h->coat, 0, hipy + 0.02f, lean, 1, 1 + 0.013f * breath);
   float hr = lean * 0.5f + (air ? -p->vy * 0.004f : 0);
   cw_vec2 hd = rot2(0.05f, -0.73f, lean);
   put(&h->tip, hd.x - 0.052f, hipy + hd.y - 0.033f, -sweep * 0.5f - lift * 0.5f + sinf(t * 6) * 0.08f, 1, 1);
-  put(&h->hood, hd.x, hipy + hd.y, hr, 1, 1);
+  hr += 0.04f * breath - (p->mend_t > 0 ? 0.26f : 0);
+  put(&h->hood, hd.x, hipy + hd.y - 0.016f * breath, hr, 1, 1);
+  putk(&h->cowl, hd.x, hipy + hd.y + 0.024f, lean, 1,1,dye);
   cw_vec2 sh = rot2(0.04f, -0.68f, lean);
   float sx = sh.x, sy = hipy + sh.y;
   /* the arm points between the pole and straight down (0 hangs down, negative swings forward), raised when mending */
@@ -2086,8 +2188,8 @@ void creature_hero(const player *p, int i, int region, float t) {
   cw_vec2 hn = rot2(0, 0.29f, fa);
   float hx = sx + el.x + hn.x, hy = sy + el.y + hn.y;
   put(&h->staff, hx, hy, sa, 1, 1);
-  cw_vec2 tip = rot2(1.2f, 0, sa);
-  float lx = hx + tip.x, ly = hy + tip.y + 0.02f + bob; /* (the arm takes up the body's bob) */
+  cw_vec2 tip = rot2(1.14f, 0.11f, sa);
+  float lx = hx + tip.x, ly = hy + tip.y + bob; /* (the arm takes up the body's bob) */
   putx(&h->lantern, lx, ly, hero_swing[i] + sinf(t * 2) * 0.04f, 1, 1, false, p->atk_t > 0 ? 1.5f : 2.2f, white(1), true); /* (dimmer as it sweeps: no streak of light) */
   put(&h->hand, hx, hy, 0, 1, 1);
   hero_tip[i] = W(lx, ly + 0.2f);
