@@ -97,12 +97,12 @@ static void g_asphalt(float u, float v, texel *t) {
   uint32_t eid;
   cells(u + 0.015f * fbm(u, v, 8, 2, 34), v, 4, 35, &e1, &e2, &eid);
   float seal = (1 - clamp01((e2 - e1) * 40)) * clamp01((fbm(u, v, 3, 2, 36) - 0.45f) * 4);
-  float c = 0.6f + 0.22f * tone * stone + 0.1f * (fbm(u, v, 8, 3, 33) - 0.5f);
+  float c = 0.56f + 0.19f * tone * stone + 0.16f * (fbm(u, v, 8, 3, 33) - 0.5f);
   c = mixf(c, 0.48f, patch);
   c = mixf(c, 0.22f, seal);
   rgb(t, c, c, c * 1.02f);
-  t->h = 0.3f + 0.4f * stone * (1 - seal);
-  t->rough = 0.88f - 0.1f * stone - 0.3f * seal;
+  t->h = 0.31f + 0.14f * stone * (1 - seal);
+  t->rough = 0.74f - 0.1f * stone - 0.25f * seal - .25f*patch;
   t->ao = 0.75f + 0.25f * stone;
 }
 /* ramp plywood (a 2.4 m tile, sheets 1.2 x 2.4): grain, seams, screw rows, wheel polish down the middle */
@@ -197,29 +197,31 @@ static void g_roof(float u, float v, texel *t) {
   float tar = clamp01(1-24*joint), ridge = clamp01(1-76*fabsf(joint-.022f));
   float grain = fbm(u,v,64,2,91)-.5f;
   float patch = fbm(u,v,3,4,92);
-  float pool = clamp01((patch-.51f)*6);
-  float c = .55f + .11f*grain + .13f*(patch-.5f) - .082f*pool - .13f*tar;
-  rgb(t,c*.87f,c*.94f,c);
+  float pool = clamp01((patch-.52f)*8);
+  float c = .52f + .08f*grain + .18f*(patch-.5f) - .14f*pool - .13f*tar;
+  rgb(t,c*.88f,c*.90f,c*1.06f);
   t->h = .5f + grain*.065f + .032f*ridge - .04f*tar;
-  t->rough = .82f - .21f*pool - .13f*tar;
+  t->rough = .68f - .39f*pool - .10f*tar;
   t->ao = 1-.12f*tar;
 }
-/* square pavers (a 4.8 m tile of 0.6 m slabs) */
+/* Staggered 1.2 x .6 m limestone flags. Fine bedding seams and the
+ * damp edge of each stone catch a much broader highlight than grout. */
 static void g_tile(float u, float v, texel *t) {
-  float tu = fractf(u * 8), tv = fractf(v * 8);
-  int ix = (int)floorf(u * 8), iy = (int)floorf(v * 8);
-  float e = fminf(fminf(tu, 1 - tu), fminf(tv, 1 - tv));
-  float grout = 1 - clamp01((e - 0.02f) * 120);
-  float id = h01(ix & 7, iy & 7, 101), id2 = h01(ix & 7, iy & 7, 103);
-  float n = fbm(u, v, 16, 4, 102), stain = clamp01((fbm(u, v, 3, 3, 104) - 0.55f) * 3);
-  /* slabs of a few stones (some warmer, some greyer, one in eight a dark basalt), worn and stained, in dark joints */
-  float c = 0.42f + 0.16f * (id - 0.5f) + 0.07f * (n - 0.5f) - 0.16f * stain;
-  if (id < 0.125f) c = 0.2f + 0.05f * (n - 0.5f) - 0.06f * stain;
-  float warm = id2 > 0.75f ? 0.03f : id2 < 0.2f ? -0.025f : 0;
-  rgb(t, mixf(c + warm, 0.22f, grout), mixf(c * 0.98f, 0.21f, grout), mixf(c * 0.95f - warm, 0.2f, grout));
-  t->h = 0.35f + 0.5f * clamp01(e * 25) * (1 - grout);
-  t->rough = mixf(0.6f + 0.2f * id, 0.95f, grout);
-  t->ao = 1 - 0.45f * grout;
+  int row = (int)floorf(v*8);
+  float x = u*4 + .5f*(row&1);
+  int col = (int)floorf(x);
+  float du = 2*fabsf(fractf(x)-.5f), dv = 2*fabsf(fractf(v*8)-.5f);
+  float grit = fbm(u,v,72,2,106)-.5f;
+  float edge = fminf(2*(1-du),1-dv) + .018f*grit;
+  float grout = clamp01(1-edge*42);
+  float shade = h01(col&3,row&7,101)-.5f;
+  float vein = fbm(u,v,8,4,102)-.5f;
+  float damp = clamp01((fbm(u,v,3,3,104)+.11f*vein-.53f)*6);
+  float c = .39f + .135f*shade + .105f*vein + .105f*grit - .113f*damp;
+  rgb(t, mixf(c*.87f,.21f,grout), mixf(c*.96f,.23f,grout), mixf(c*1.06f,.25f,grout));
+  t->h = .51f + .025f*grit + .035f*vein - .105f*grout - .035f*clamp01(1-edge*14);
+  t->rough = mixf(.57f+.16f*shade-.30f*damp+.09f*grit,.93f,grout);
+  t->ao = 1 - .19f*grout;
 }
 /* planter soil with grass tufts (a 2 m tile) */
 static void g_dirt(float u, float v, texel *t) {
@@ -260,6 +262,24 @@ static void g_glass(float u, float v, texel *t) {
 /* ── the scenery's surfaces (scenery.c) ─────────────────────────────────── */
 
 /* beach sand (a 4 m tile): wind ripples, darker damp grains, a few shells */
+/* Periodic beds, rain streaks and vertical joints in the Big Sky cliffs.
+ * Warp the two axes independently so seams can end against a shelf. */
+static void g_sandstone(float u, float v, texel *t) {
+  float grain = fbm(u,v,42,3,902);
+  float y = v + .036f*fbm(u,v,3,4,903) + .009f*grain;
+  float x = u + .018f*fbm(u,v,7,3,904) + .008f*grain;
+  float bed = fbm(u,y*6,5,3,905);
+  float lamina = fbm(u,y*13,13,2,906);
+  float stain = fbm(x*7,v,5,3,907);
+  float joint = clamp01((.08f-fabsf(vnoise(x*12,v*3,3,908)-.5f))*14);
+  float chalk = smooth(clamp01((bed-.56f)*6));
+  float c = .76f + .28f*(grain-.5f) + .22f*(lamina-.5f) + .38f*(stain-.5f)
+            + .078f*chalk - .24f*joint*(1-chalk);
+  rgb(t,c,c*(.91f+.09f*chalk),c*(.96f+.10f*chalk));
+  t->rough = .98f;
+  t->ao = 1;
+}
+
 static void g_sand(float u, float v, texel *t) {
   float w = fbm(u, v, 4, 3, 141);
   float rip = 0.5f + 0.5f * cw_sin((v * 22 + w * 3.0f + 0.3f * fbm(u, v, 12, 2, 142)) * 2 * PI_F);
@@ -510,12 +530,56 @@ static void g_cloud(float u, float v, texel *t) {
 }
 
 typedef void (*gen_fn)(float u, float v, texel *t);
+/* Screen print on riveted panels. The same atlas carries the painted
+ * course lines so the baked park still uses a single paint draw. */
+static void g_mural(float u, float v, texel *t) {
+  if (v < .125f) { g_paint(u, v * 8, t); return; }
+  float y = (v - .15f) / .83f, x = (u - .5f) * 2.4f;
+  float grain = h01((int)(512*u), (int)(512*v), 201);
+  float n = fbm(u, v, 9, 4, 202);
+  float edge = fabsf(fractf(u*6) - .5f);
+  float h = y + .004f*(grain - .5f);
+  rgb(t, .10f, .23f + .15f*h, .30f + .13f*h);
+  float band = h - .19f * clamp01((fabsf(x) - .56f)*3);
+  if (band > .33f && band < .57f) {
+    if (band > .53f) rgb(t,.98f,.90f,.71f);
+    else if (band > .46f) rgb(t,.99f,.62f,.19f);
+    else if (band > .37f) rgb(t,.89f,.27f,.15f);
+  }
+  float r2 = x*x + (h-.55f)*(h-.55f);
+  if (r2 < .113f) {
+    rgb(t,.09f,.22f,.27f);
+    if (r2 < .098f && (h > .55f || fractf(h*19) > .23f))
+      rgb(t,1,.42f+.51f*h,.17f+.44f*h);
+  }
+  float ridge = CW_MAX(.69f - 1.15f*fabsf(x+.25f), .58f - .92f*fabsf(x-.33f));
+  ridge = CW_MAX(ridge,.43f - .7f*fabsf(fabsf(x)-.66f));
+  if (h < ridge && h < .79f) {
+    rgb(t,.12f,.50f,.51f);
+    if (h > .50f && h > ridge-.09f) rgb(t,.91f,.87f,.69f);
+    if (x+.25f > (.69f-h)*.28f && x < 0) rgb(t,.07f,.25f,.31f);
+  }
+  if (h < .23f + .20f*clamp01(1-2.6f*fabsf(x-.16f))) rgb(t,.07f,.16f,.23f);
+  float lip = CW_MIN(y,1-y);
+  if (lip < .065f) rgb(t,.13f,.17f,.20f);
+  if (lip > .059f && lip < .074f) rgb(t,.75f,.72f,.61f);
+  float dx = (edge-.06f)*.4f, dy = lip-.114f;
+  bool stud = dx*dx+dy*dy < .00015f;
+  if (stud) rgb(t,.69f,.68f,.61f);
+  float wear = clamp01((n + .25f*grain - .80f + .11f*clamp01(1-4*y))*5);
+  float light = (.8f+.28f*n+.12f*grain) * (edge < .013f ? .32f : 1);
+  rgb(t, light*mixf(t->r,.62f,wear), light*mixf(t->g,.54f,wear), light*mixf(t->b,.44f,wear));
+  t->ao = .74f + .26f*clamp01(5*y);
+  t->rough = stud ? .31f : .49f+.16f*n+.17f*wear;
+  t->h = .5f+.032f*grain-.09f*wear+(stud ? .23f : 0)-(edge < .02f ? .26f : 0);
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
-                                        g_foliage, g_pinecard, g_cloud };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0 };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1 };
+                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0 };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;

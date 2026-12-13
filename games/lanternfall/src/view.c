@@ -264,9 +264,9 @@ static cw_color comp_accent(int region) {
 }
 /* where each parallax depth sits on the canvas this frame (draw_sky draws it, view_par_report tells the grounding gate) */
 typedef struct par_layer { int tex; float w, h, u0, su, y0, ground; cw_color col; } par_layer;
+static const int8_t EXPO[NREGIONS] = { [R_FORGE] = 49, [R_CLOCK] = 10, [R_ROOTWAY] = 24, [R_FROST] = 6, [R_SKY] = -8, [R_GATE] = 16, [R_GLASS] = -8 };
 static void par_layout(const sim *s, int region, par_layer out[3]) {
   const region_info *ri = &REGIONS[region];
-  static const int8_t EXPO[NREGIONS] = { [R_FORGE] = 34, [R_CLOCK] = 10, [R_ROOTWAY] = 4, [R_FROST] = -4, [R_SKY] = -8, [R_GATE] = 16, [R_GLASS] = -8 };
   int ex = EXPO[region];
   cw_vec2 cs = view_canvas();
   cw_color comp = comp_accent(region);
@@ -282,6 +282,7 @@ static void par_layout(const sim *s, int region, par_layer out[3]) {
   static const float PAR[3] = { 0.14f, 0.32f, 0.55f };
   bool cool = comp.r > comp.b; /* (a cool region: its far ridges glow the full lantern amber, the warm accent of the frame) */
   cw_color cols[3] = { toluma(mixc(hexc(ri->far, 1), comp, cool ? 1.0f : 0.85f), VAL(V_FAR + ex - (cool ? 12 : 0))), toluma(region == R_FORGE || region == R_CLOCK ? mixc(comp, rgba(0.3f, 0.36f, 0.48f, 1), 0.35f) : mixc(hexc(ri->mid, 1), comp, comp.b > comp.r ? 0.6f : 0.25f), VAL(V_MID + ex)), toluma(hexc(ri->near, 1), VAL(V_NEAR + ex)) };
+  if (region == R_ROOTWAY) cols[1] = toluma(rgba(.32f,.61f,.91f,1), .70f);
   if (region == R_FORGE || region == R_CLOCK) cols[2] = mixc(cols[2], rgba(0.42f, 0.5f, 0.6f, 1), 0.45f); /* cool steel against the heat */
   /* the depths rest where the camera stands at the top of its room and lift as it drops down a tall room; the rest line
    * (view_camera's cam_par_y) glides into the next room with the view, so a doorway never jolts the backdrop */
@@ -298,10 +299,78 @@ static void par_layout(const sim *s, int region, par_layer out[3]) {
     l->col = cols[k];
   }
 }
+/* The old city seen through the breach. The lanterns in its crown stay
+ * behind the nearer tree line as the eye moves down a shaft. */
+static void distant_beacon(cw_vec2 cs, int region, cw_color haze, float drift) {
+  const float h = cs.y;
+  const bool mill = region == R_CLOCK || region == R_FORGE;
+  const bool observatory = region == R_STAR || region == R_GLASS || region == R_FROST || region == R_SKY;
+  const float period = h*1.85f, base = h*(.72f + .13f*(region%5) - (region == R_GATE ? .61f : 0)) - drift;
+  cw_color ink = mixc(hexc(REGIONS[region].near, 1), haze, .28f);
+  cw_color shine = mixc(hexc(REGIONS[region].accent, 1), rgba(1,1,.92f,1), .55f);
+  ink.a = .48f;
+  if (region == R_ROOTWAY) ink = rgba(.15f,.33f,.57f,.61f);
+  for (float x = base - period*floorf((base+.35f*h)/period); x < cs.x+.35f*h; x += period) {
+    cw_vec2 center = v2(x, h*(.4f+.045f*(region%3)));
+    float radius = h*(mill ? .19f : .145f);
+    glow(x, center.y, h*.48f, rgba(shine.r,shine.g,shine.b,.64f));
+    cw_r2d_circle_lines(center, radius, h*.009f, 72, ink);
+    cw_r2d_circle_lines(center, radius*.91f, h*.002f, 72, ink);
+    int divisions = mill ? 32 : 12;
+    for (int i = 0; i < divisions; i++) {
+      float a = i*6.2831853f/divisions;
+      cw_vec2 b = polar(center, a, radius);
+      cw_r2d_line(b, polar(center, a, radius*(mill ? 1.08f : i%3 ? 1.04f : 1.19f)), h*(mill ? .016f : .004f), ink);
+      if (mill && i%4 == 0) cw_r2d_line(b, center, .012f*h, ink);
+      if (observatory && !(i%3)) cw_r2d_circle(b, h*.007f, 10, shine);
+    }
+    if (observatory) {
+      cw_r2d_circle(center, .047f*h, 40, shine);
+      cw_r2d_circle_lines(center, .062f*h, .002f*h, 48, shine);
+    }
+    for (int i = -3; i <= 3; i++) {
+      if (observatory && i == 0) continue;
+      float cx = x + .082f*h*i;
+      float y = center.y + h*(.043f*abs(i) + (i%2 ? .06f : 0) + (observatory ? .055f : 0) + .012f*i);
+      float w = h*(i == 0 ? .044f : .023f);
+      cw_r2d_rect(cw_rect_make(cx-w, y, 2*w, h-y), ink);
+      cw_r2d_rect(cw_rect_make(cx-w*1.23f, y, w*2.46f, h*.008f), ink);
+      if (!mill) {
+        quadc(v2(cx-1.25f*w,y),v2(cx-w*.13f,y-w*2.55f),v2(cx+w*.13f,y-w*2.55f),v2(cx+1.25f*w,y),ink);
+        cw_r2d_line(v2(cx,y-2*w),v2(cx,y-3.5f*w),.0025f*h,ink);
+      }
+      for (int j = -1; j <= 1; j++)
+        cw_r2d_rect(cw_rect_make(cx+w*(.53f*j-.09f), y+.015f*h, w*.18f, j ? .021f*h : .032f*h), shine);
+    }
+  }
+}
+
+/* Feathered light through broken roof slats. Each strip widens and
+ * dissipates over the trees. The two ends share a vanishing point. */
+static void draw_shafts(cw_vec2 cs, int region, float t, float drift) {
+  const float h = cs.y, period = h*1.26f;
+  float base = h*(.22f+.18f*(region%4)) - drift;
+  cw_color sun = mixc(hexc(REGIONS[region].accent,1), rgba(1,1,.96f,1), .66f);
+  float slope = (region%3 == 1 ? -.42f : .36f) + .014f*sinf(t*.25f);
+  for (float x = base-period*floorf((base+.65f*h)/period); x < cs.x+.6f*h; x += period) {
+    static const float edges[][2] = {{-.19f,.024f},{-.13f,.083f},{.036f,.034f},{.125f,.011f},{.194f,.046f}};
+    for (int i = 0; i < 5; i++) {
+      float offset = edges[i][0]*h, w = edges[i][1]*h;
+      float alpha = (i==1 ? .28f : .17f) + .035f*sinf(t*.47f+i);
+      cw_vertex2d v[12];
+      static const uint32_t idx[] = {0,1,4,1,5,4,1,2,5,2,6,5,2,3,6,3,7,6,4,5,8,5,9,8,5,6,9,6,10,9,6,7,10,7,11,10};
+      for (int row = 0; row < 3; row++) for (int col = 0; col < 4; col++) {
+        float y = .48f*row, u = col==0 ? -1 : col==1 ? -.55f : col==2 ? .45f : 1;
+        sun.a = col == 0 || col == 3 || row == 2 ? 0 : row == 0 ? alpha*.55f : alpha;
+        v[4*row+col] = (cw_vertex2d){v2(x + slope*y*h + (offset+u*w)*(1+y*.61f), y*h), {0,0}, sun};
+      }
+      cw_r2d_triangles((cw_texture){0}, v, 12, idx, 36);
+    }
+  }
+}
 static void draw_sky(const sim *s, float t, int region) {
   const region_info *ri = &REGIONS[region];
   /* a little more light behind the rock-heavy halls of the Forge, a little less in the snow (luma steps) */
-  static const int8_t EXPO[NREGIONS] = { [R_FORGE] = 34, [R_CLOCK] = 10, [R_ROOTWAY] = 4, [R_FROST] = -4, [R_SKY] = -8, [R_GATE] = 16, [R_GLASS] = -8 };
   int ex = EXPO[region];
   cw_vec2 cs = view_canvas();
   cw_r2d_use_layer(L_SKY);
@@ -312,20 +381,13 @@ static void draw_sky(const sim *s, float t, int region) {
   cw_vertex2d v[4] = { { { 0, 0 }, { 0, 0 }, top }, { { cs.x, 0 }, { 1, 0 }, top }, { { cs.x, cs.y }, { 1, 1 }, bot }, { { 0, cs.y }, { 0, 1 }, bot } };
   uint32_t idx[6] = { 0, 1, 2, 0, 2, 3 };
   cw_r2d_triangles((cw_texture){ 0 }, v, 4, idx, 6);
-  /* a soft light shaft or two */
-  for (int k = 0; k < 3; k++) {
-    float x = fmodf((float)k * 0.37f * cs.x - g_cam.position.x * zoom * 0.05f + cs.x * 2, cs.x * 1.2f) - cs.x * 0.1f;
-    cw_vec2 q[4] = { { x, 0 }, { x + cs.x * 0.08f, 0 }, { x + cs.x * 0.22f, cs.y }, { x + cs.x * 0.1f, cs.y } };
-    cw_color sc = mixc(rgba(1, 1, 0.95f, 1), comp, 0.75f);
-    sc.a = 0.07f + 0.02f * sinf(t * 0.3f + (float)k);
-    cw_r2d_polygon(q, 4, sc);
-  }
   /* parallax: three depths of the region's own shapes (far ridges, then its family of arches, trees, crystals,
    * machinery or hanging growth), each a value step darker than the one behind, the haze of its depth baked in.
    * One unlit layer: no fog pass, no extra full-screen layers. */
   par_layer L[3];
   par_layout(s, region, L);
   for (int k = 0; k < 3; k++) {
+    if (k == 1 && par_only == -2) distant_beacon(cs, region, haze, g_cam.position.x * zoom * .083f);
     const par_layer *l = &L[k];
     if (par_only != -2 && par_only != k) continue;
     cw_vec2 pos[4] = { { 0, l->y0 }, { cs.x, l->y0 }, { cs.x, l->y0 + l->h }, { 0, l->y0 + l->h } };
@@ -342,11 +404,15 @@ static void draw_sky(const sim *s, float t, int region) {
       cw_r2d_triangles(A.par[l->tex], fv, 4, fidx, 6);
     }
   }
+  if (region == R_FORGE && par_only == -2) {
+    /* Furnace light rises into the mill's cold steel. */
+    glow(cs.x*.63f, cs.y*.71f, cs.y*.49f, rgba(1.85f,1.1f,.36f,.53f));
+  }
+  if (par_only == -2) draw_shafts(cs, region, t, g_cam.position.x * zoom * .13f);
 }
 
 /* the hazy depth's colour (draw_sky's gradient at the bottom, before the accent): the air the rock's edges sit in */
 static cw_color sky_haze(int region) {
-  static const int8_t EXPO[NREGIONS] = { [R_FORGE] = 34, [R_CLOCK] = 10, [R_ROOTWAY] = 4, [R_FROST] = -4, [R_SKY] = -8, [R_GATE] = 16, [R_GLASS] = -8 };
   return toluma(mixc(hexc(REGIONS[region].sky, 1), comp_accent(region), 0.2f), VAL(V_HAZE + EXPO[region] - 40));
 }
 
@@ -2070,7 +2136,7 @@ void view_draw(const sim *s, float t) {
   cw_color accent = hexc(g->accent, 1);
   static cw_r2d_post post;
   post = (cw_r2d_post){ .hud_layer = L_HUD, .bloom = true, .bloom_threshold = 1.0f, .bloom_intensity = 0.55f, .bloom_levels = 4, .tone_knee = 0.78f,
-                        .saturation = 1.12f, .contrast = 1.06f, .gain = mixc(rgba(1, 1, 1, 1), accent, 0.06f), .vignette = 0.22f };
+                        .saturation = 1.12f, .contrast = region == R_FORGE ? 1.11f : 1.06f, .gain = mixc(rgba(1, 1, 1, 1), accent, 0.06f), .vignette = 0.22f };
   /* (an eighth of the canvas: from engine v0.38 its source pass is the cheap one again; the bench frame costs 0.2 ms
    * less on GL and 0.6 less on WebGPU than at the engine's High quarter, and 2% of its pixels differ by more than 6%) */
   static cw_r2d_gi gi = { .intensity = 0.8f, .resolution = 0.125f };

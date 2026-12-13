@@ -8,6 +8,7 @@
 //   - the camera never turns more than 3 degrees in a frame (no jerk the eye cannot follow) and sits 3 to 8 m from the
 //     rider (the pad run)
 //   - the feet stay on the deck while it rolls or grinds (2 cm at worst: IK reaches them)
+//   - on at least 12 fully planted frames the ball of the pushing foot stays within 6 mm of its pavement contact
 //   - the feet stand where a skater's feet go, in every state (rolling, pushing, carving, the crouch, the air, a grab,
 //     a landing, a manual, a grind): each sole's middle, measured on the posed skeleton in the board's frame as drawn,
 //     over the front truck's bolts to the nose's kick (front) or the back bolts to the tail (back), within 8 cm of the
@@ -61,6 +62,8 @@ function judgePad(s) {
   if (tricks < 6) why.push(`${tricks} tricks (6 at least)`);
   if (!(turn <= 3)) why.push(`the camera turned ${turn.toFixed(2)} degrees in a frame`);
   if (!(dist >= 3 && dist <= 8)) why.push(`the camera ${dist.toFixed(2)} m from the rider`);
+  if (!(field(s, 'view.push_samples') >= 12)) why.push('too few planted push frames');
+  if (!(field(s, 'view.push_err_max') <= .006)) why.push('pushing shoe slipped');
   feet(s, why);
   return why;
 }
@@ -74,7 +77,7 @@ const judgeBot = (need) => (s) => {
   return why;
 };
 const feetDesc = (s) => `feet ${(field(s, 'view.foot_err_max') * 100).toFixed(1)} cm off at worst, ${(field(s, 'view.foot_place_max') * 100).toFixed(1)} cm out of place at worst`;
-const descPad = (s) => s.error ? s.error : `${field(s, 'skater.tricks')[0]} tricks, ${field(s, 'skater.bails')[0]} bails, score ${field(s, 'skater.score')[0]}, camera turn ${field(s, 'view.cam_turn_max').toFixed(2)} deg/frame at most, ${field(s, 'view.cam_dist').toFixed(2)} m back, ${feetDesc(s)}`;
+const descPad = (s) => s.error ? s.error : `${field(s, 'skater.tricks')[0]} tricks, ${field(s, 'skater.bails')[0]} bails, score ${field(s, 'skater.score')[0]}, camera turn ${field(s, 'view.cam_turn_max').toFixed(2)} deg/frame at most, ${field(s, 'view.cam_dist').toFixed(2)} m back, ${field(s, 'view.push_samples')} push frames with ${(1000*field(s, 'view.push_err_max')).toFixed(2)} mm slip, ${feetDesc(s)}`;
 const descBot = (s) => s.error ? s.error : `${field(s, 'skater.grinds')[0]} grinds, highest air ${field(s, 'skater.max_air')[0].toFixed(2)} m, ${field(s, 'skater.bails')[0]} bails, ${feetDesc(s)}`;
 
 const BOT = { app: 'skate_auto', frames: 1500, env: { SKATE_PLAYERS: '1', SKATE_MODE: '0' } };
@@ -84,8 +87,8 @@ const runs = [
   { name: 'quarter', run: { ...BOT, env: { ...BOT.env, SKATE_LINE: '2' } }, judge: judgeBot('air'), desc: descBot },
 ];
 const controls = [
-  { name: 'control', what: 'the late flip', run: { script: 'skate-feel-control.json' }, judge: judgePad, desc: descPad, must: /bails/ },
-  { name: 'control-feet', what: 'the feet in the middle', run: { script: 'skate-feel.json', env: { SKATE_FEET_CONTROL: '1' } }, judge: judgePad, desc: descPad, must: /outside where/ },
+  { name: 'control', what: 'the late flip', run: { script: 'skate-feel-control.json' }, judge: judgePad, desc: descPad, must: [/bails/] },
+  { name: 'control-feet', what: 'the feet in the middle', run: { script: 'skate-feel.json', env: { SKATE_FEET_CONTROL: '1' } }, judge: judgePad, desc: descPad, must: [/outside where/, /pushing shoe slipped/] },
 ];
 let bad = 0;
 for (const c of runs) {
@@ -94,7 +97,7 @@ for (const c of runs) {
 }
 for (const c of controls) {
   const s = play(c.name, c.run), why = c.judge(s);
-  if (why.some((w) => c.must.test(w))) console.log(`ok   control (${c.what}) fails as it must: ${c.desc(s)}\n     ${why.join('; ')}`);
+  if (c.must.every(pattern => why.some(w => pattern.test(w)))) console.log(`ok   control (${c.what}) fails as it must: ${c.desc(s)}\n     ${why.join('; ')}`);
   else { bad++; console.log(`CONTROL PASSED (a failure): ${c.what}: ${c.desc(s)}${why.length ? `\n     failed only on: ${why.join('; ')}` : ''}`); }
 }
 process.exit(bad ? 1 : 0);

@@ -19,7 +19,7 @@ void tex_apply(t3_material *m, int kind, float normal_scale, float ao_intensity)
 #define DITHER_K 0.03f /* the sky dither's depth: its mean is 1 - DITHER_K, its spread twice that (a pixel blends a few texels: about half that) */
 t3_texture *tex_dither(void); /* the sky's dither noise (gfx.c) */
 /* the scenery's own texture sets, after the park's (scenery.c) */
-enum { TEX_SAND = MAT_KINDS, TEX_FACADE, TEX_FACADE_LIT, TEX_CURTAIN, TEX_CORRUGATED, TEX_LUMBER, TEX_GROUND, TEX_WATER, TEX_SKYLINE, TEX_DECALS, TEX_FOLIAGE, TEX_PINECARD, TEX_CLOUD, TEX_KINDS };
+enum { TEX_SAND = MAT_KINDS, TEX_FACADE, TEX_FACADE_LIT, TEX_CURTAIN, TEX_CORRUGATED, TEX_LUMBER, TEX_GROUND, TEX_WATER, TEX_SKYLINE, TEX_DECALS, TEX_FOLIAGE, TEX_PINECARD, TEX_CLOUD, TEX_MURAL, TEX_SANDSTONE, TEX_KINDS };
 extern const float MAT_TILE_M[TEX_KINDS];
 extern uint32_t tex_hash;
 t3_color lin(float r, float g, float b);
@@ -60,7 +60,7 @@ void view_title_camera(const park *k, float t);           /* behind the menus: a
 cw_node view_camera(int i);
 extern int g_view_shadow_size;
 /* what the frames show, measured (debug fields: the feel gate) */
-typedef struct view_metrics { float cam_turn_max, cam_dist, foot_err_max, foot_place_max; int32_t foot_err_state, foot_place_state; float hair_tip[MAXP], hair_tip_max; } view_metrics;
+typedef struct view_metrics { float cam_turn_max, cam_dist, foot_err_max, foot_place_max, push_err_max; int32_t push_samples, foot_err_state, foot_place_state; float hair_tip[MAXP], hair_tip_max; } view_metrics;
 extern view_metrics g_view_metrics;
 extern float g_cam_k, g_cam_side;
 
@@ -75,7 +75,10 @@ typedef struct scenery_mood {
 
 } scenery_mood;
 const scenery_mood *scenery_mood_of(int park);
+void scenery_palm_crown(mesh_build *b, t3_vec3 crown);
 void scenery_build(cw_node parent, const park *k, int park_index);
+void scenery_pier_build(cw_node parent);
+void scenery_pier_pose(float seconds);
 
 /* ── pose.c: the rider's body from the board's state ───────────────────── */
 typedef struct rider_pose {
@@ -83,7 +86,7 @@ typedef struct rider_pose {
   float knee, hx, hz, open, pitch, chest, look, head_pitch;     /* the body: knee bend, the hips, the turn toward the nose, the lean */
   float front_x, front_z, front_yaw, back_x, back_z, back_yaw;  /* the feet on the deck, in the board's frame */
   float arm_out, arm_fwd, arm_back, elbow;
-  float push_phase, push_w, manual, grind_w, bal, grab_w, flip_w, lean, tuck, air_w, drop_air, support;
+  float trail, push_phase, push_w, brake_w, manual, grind_w, bal, grab_w, lean, tuck, air_w, drop_air, support;
   float board_pitch, tail_drop;                                 /* the ollie's pop, on the board */
   int grab;
 } rider_pose;
@@ -97,10 +100,11 @@ typedef struct rig {
   int hips, spine, chest, neck, head, ua_l, la_l, h_l, ua_r, la_r, h_r, ul_l, ll_l, f_l, ul_r, ll_r, f_r;
   t3_vec3 foot_rest_l, foot_rest_r, hip_rest;
   t3_quat foot_rot_l, foot_rot_r; /* the feet's rest rotations (model space) */
-  float leg_len, thigh, shin, ankle_h, last_yaw, foot_err;
+  float leg_len, thigh, shin, ankle_h, last_yaw, foot_err, push_err;
   t3_vec3 last_u, air_v;
-  int last_st;
-  bool popped, from_grind;
+  int last_st, pose_tick;
+  bool popped, from_grind, on_bar;
+  float bar_entry, bar_exit, bar_pitch;
   float air_time, land_time, impact;
   float free_l, free_r; /* a foot lifted off the deck on purpose (a flip's flick) */
   /* the board under the rider (root space): as drawn (with a flip's turn), and the deck the feet stand on */
@@ -116,10 +120,14 @@ typedef struct rig {
   t3_vec3 rest_mpos[RIG_MAXB];
   /* a run-out (a near miss landed on foot): the stride's phase */
   float run_ph;
+  /* Render-space contact and the isolated toe-off pose for recovery. */
+  v3 anchor, step, off;
+  float toe, release, off_toe;
+  bool planted;
 } rig;
 bool rig_bind(rig *r, t3_object *model);
 /* the body, and the board's placement under it (board_q, board_p), from the board's state */
-void rig_pose(rig *r, const skater *k, float dt, float t);
+void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward, v3 normal);
 /* how far a foot's sole is outside where a skater's foot goes on the deck (metres, 0 inside); *which 1 front, 2 back */
 float rig_foot_place(const rig *r, int *which);
 float deck_top(float x); /* the deck's top over the trucks' plane at x along it */
@@ -141,6 +149,13 @@ int rag_live(void);
 #define DECK_Y 0.105f
 #define BOARD_AXLE_X 0.21f
 #define BOARD_WHEEL_R 0.0265f
+#define BOARD_HALF_LENGTH .405f
+#define BOARD_HALF_WIDTH .1015f
+#define BOARD_CONCAVE .004f
+#define BOARD_THICKNESS .011f
+#define HANGER_DROP .0078f
+#define HANGER_HALF .0093f
+#define BAR_CATCH 7
 void rag_step(void); /* one step of the ragdolls' world (a tick) */
 
 /* ── hud.c ─────────────────────────────────────────────────────────────── */

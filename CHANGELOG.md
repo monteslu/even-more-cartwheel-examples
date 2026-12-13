@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.0
+
+- **Lanternfall** gives both lamplighters new hood, boot and cape details. Their feet plant as they turn, the scarf follows each stride, and the lantern swings with the staff. Behind them the old city rises through layered forests, vaulted aqueducts and broken shafts of light. Ledges now show their material in the grain, metalwork and chipped edges.
+- **Skate** gives all four riders new silhouettes and carries each push through the toe, shoulders and chest. Rider shadows now cover both halves of the parks. Civic Plaza has autumn trees, Big Sky hosts a sunset festival and trains pass through the rain over Rooftops.
+
 ## 0.81.2
 
 - **Ember Throne**: darker silt breaks up the gravel on the willow crossing. Softer sunlight preserves the marble detail above the temple steps, and reflected light lifts the shadows below. The temple paving stays clear of grass. Smaller groups of willows let the far bank render at lower detail.

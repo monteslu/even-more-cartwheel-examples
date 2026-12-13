@@ -36,74 +36,131 @@ static float par_ground_luma(float fx, float fy, float g, int seed) {
 static void par_pixel(int k, float fx, float fy, float *a, float *l) {
   *a = 0, *l = 0.85f + 0.15f * (1 - fy);
   switch (k) {
-  case PAR_RIDGE: { /* ragged far ridges, a few spires and mesas, a lit rim along the crest */
-    float r = 0.42f + 0.22f * fbm(fx * 5, 0.5f, 101, 5, 5) + 0.05f * fbm(fx * 23, 1.5f, 102, 3, 23);
+  case PAR_RIDGE: {
+    /* A distant cirque in mist, then a darker broken escarpment. Fold the
+     * stone along diagonal faults so its striations follow the lit faces. */
+    if (fy < 0.15f) break;
+    float valley = fbm(fx * 4, 2, 101, 4, 4);
+    float cut = fbm(fx * 32, 4, 102, 4, 32);
+    float far = 0.145f + 0.27f * valley + 0.13f * cut + 0.11f * fabsf(sinf(fx * 15.708f));
+    if (fy < far - 0.17f) break;
+    float crest = 0.501f + 0.21f * valley + 0.09f * cut;
     for (int s = 0; s < 6; s++) {
-      float cx = ((float)s + hash2(s, 1, 103)) / 6, w = 0.006f + 0.01f * hash2(s, 2, 104), h = 0.1f + 0.15f * hash2(s, 3, 105);
-      float d = wrapd(fx, cx);
-      if (d < w * 3) r -= h * sstep(w * 3, 0, d);
+      float cx = ((float)s + hash2(s, 1, 103)) / 6;
+      float dx = wrapdx(fx, cx), w = 0.035f + 0.06f * hash2(s, 2, 104);
+      float slope = fabsf(dx) / w * (dx > 0 ? 0.8f : 1.35f);
+      crest -= (0.14f + 0.14f * hash2(s, 3, 105)) * fmaxf(0, 1 - slope);
     }
-    *a = sstep(r - 0.004f, r + 0.004f, fy);
-    *l = 0.78f + 0.22f * sstep(r + 0.06f, r, fy);
+    float grain = vnoise(fx * 360, fy * 210, 404, 360);
+    crest += 0.014f * grain;
+    float z = fy - crest, seam = fx * 36 + fy * 3 + cut * 0.4f;
+    float fault = fbm(seam, fy * 3, 401, 3, 36);
+    if (z < 0) {
+      *a = 0.45f * sstep(far, far + 0.008f, fy) * sstep(far + 0.4f, far + 0.06f, fy);
+      *l = 0.8f + 0.18f * fault;
+    } else {
+      float face = sstep(0.29f, 0.6f, fault);
+      float scree = sstep(0.075f, 0, z + 0.07f * (grain - fault));
+      *a = 1.0f - 0.10f * sstep(0.025f, 0.28f, z);
+      *l = 0.68f + 0.22f * face + 0.19f * scree + 0.055f * grain;
+    }
     break;
   }
-  case PAR_ARCH: { /* a colonnade: piers, round arches, broken tops and fallen bays, a plinth */
-    const int nb = 7;
-    float u = fx * (float)nb, bay = floorf(u), f = u - bay;
-    int b = (int)bay % nb;
-    float top = 0.2f + 0.2f * hash2(b, 4, 106) + 0.03f * fbm(fx * 40, 0.3f, 107, 2, 40);
-    float pier = fminf(f, 1 - f);
-    float spring = 0.52f + 0.06f * hash2(b, 5, 108), rad = 0.36f, ox = (f - 0.5f) / rad;
-    bool solid = fy > top;
-    bool open = pier > 0.13f && fy > spring - rad * 0.9f * sqrtf(fmaxf(0, 1 - ox * ox)) && fy < 0.88f;
-    if (hash2(b, 6, 109) < 0.3f && pier > 0.13f && fy < 0.6f) solid = false;
-    *a = solid && !open ? 1 : 0;
-    *l = pier < 0.13f ? 0.78f + 0.22f * sstep(0.13f, 0.02f, pier) : 0.68f;
-    { /* masonry: courses of blocks, joints a shade darker, each block its own value, chips off the edges */
-      float course = fy * 40, row = floorf(course), cu = fx * 220 + (((int)row) & 1) * 0.5f, blk = floorf(cu);
-      float jy = fabsf(course - row - 0.5f), jx = fabsf(cu - blk - 0.5f);
-      *l *= (0.92f + 0.1f * hash2((int)blk, (int)row, 144)) * (jy > 0.42f || jx > 0.46f ? 0.82f : 1);
-      if (*a > 0 && fy > top && fy < top + 0.03f && hash2((int)(fx * 300), 0, 145) < 0.3f) *a = 0; /* (chipped tops) */
-      float ivy = fbm(fx * 60, fy * 8, 146, 3, 60);
-      if (*a > 0 && fy < top + 0.18f * ivy && ivy > 0.5f) *l = 0.6f + 0.2f * vnoise(fx * 800, fy * 400, 147, 800); /* (ivy over the tops) */
+  case PAR_ARCH: {
+    /* Fragments of a viaduct. Adjacent piers share a pointed vault,
+     * except where just the springers and trailing ivy survive. */
+    const int bays = 7;
+    float u = fx * bays;
+    int bay = (int)u, tower = (int)(u + 0.5f) % bays;
+    float f = u - bay, x = f < 0.5f ? f : f - 1, d = fabsf(x);
+    float top = 0.2f + 0.2f * hash2(tower, 4, 106);
+    float age = hash2(tower, 2, 345), y = fy - top;
+    float chips = vnoise(fx * 270, fy * 72, 316, 270);
+    float stone = vnoise(fx * 54, fy * 18, 317, 54);
+    float arch = 0.39f + 0.16f * (1 - sqrtf(fmaxf(0, 1 - 4 * (d - 0.5f) * (d - 0.5f))));
+    float crown = 0.41f + 0.16f * (1 - sqrtf(fmaxf(0, 1 - 7.2f * (d - 0.5f) * (d - 0.5f))));
+    float span = (bay == 0 || bay == 3 || bay == 4) ? 0.51f : 0.17f + 0.07f * hash2(bay, 1, 324) + chips * 0.06f;
+    float deck = 0.355f + 0.015f * chips;
+    float moss = vnoise(fx * 381 + stone, fy * 13, 323, 381);
+    bool bridge = d < span && fy > deck;
+    if (bridge && fy < crown) {
+      *a = 1;
+      *l = fy > arch ? 0.64f + 0.21f * chips : 0.71f;
+      if (fy < deck + 0.014f) *l = 0.97f;
+      if (fy > crown - 0.008f) *l = 0.52f;
+    } else if (bridge && fy < crown + 0.124f * moss * moss * moss && moss + 0.34f * chips > 0.91f) {
+      *a = 0.9f; *l = 0.65f;
     }
-    if (fy > 0.88f) *a = 1, *l = 0.72f + 0.1f * (fy < 0.9f);
+    float buttress = 0.119f + 0.022f * age + 0.044f * sstep(0.66f, 0.83f, fy);
+    bool ledge = fabsf(y - 0.127f) < 0.011f || fabsf(fy - 0.543f) < 0.014f || fabsf(fy - 0.798f) < 0.018f;
+    float width = buttress + (ledge ? 0.038f : 0) + 0.008f * chips;
+    /* Weathered belfries, with paired openings and steep flanking finials. */
+    float roof = age < 0.45f ? 0.035f * chips + x * 0.26f : -0.144f * sstep(0.103f, 0, d);
+    if (d > 0.084f) roof = -0.058f * sstep(0.04f, 0, fabsf(d - 0.108f));
+    if (d < width && y > roof) {
+      float slit = fabsf(d - 0.042f);
+      bool opening = slit < 0.026f && y > 0.034f + slit * 1.35f && y < 0.109f;
+      *a = opening ? 0 : 1;
+      *l = 0.86f - 0.16f * sstep(-0.04f, 0.09f, x);
+      if (d > 0.082f) *l += d < 0.10f ? -0.21f : 0.1f;
+      if (y < 0 && d < 0.085f) *l = x < 0 ? 0.83f : 0.49f;
+      if (ledge) *l = (y < 0.127f || (fy > 0.5f && fy < 0.543f) || (fy > 0.7f && fy < 0.798f)) ? 1 : 0.51f;
+      if (d < 0.048f && fy > 0.59f + d && fy < 0.77f) *l -= d < 0.036f ? 0.19f : -0.09f;
+      if (!ledge && moss > 0.68f && y < 0.34f * moss) *l -= 0.1f;
+    }
+    float course = fy * 43;
+    *l += 0.18f * (stone - 0.5f) + 0.09f * (chips - 0.5f);
+    if (course - floorf(course) < 0.07f) *l *= 0.87f;
+    if (fy > PAR_GROUND_ARCH) *a = 1, *l = par_ground_luma(fx, fy, PAR_GROUND_ARCH, 320);
     break;
   }
-  case PAR_TREES: { /* trees of every size: a leaning trunk with bark and roots, branches forking up into a crown of
-                     * leaf clusters (scalloped edges, each cluster lit from above with its own value, gaps between them) */
-    float lv = 0.8f;
-    float bark = 0.5f + 0.5f * sinf(fx * 2400 + fbm(fx * 300, fy * 12, 141, 2, 300) * 6); /* (vertical bark grain) */
+  case PAR_TREES: {
+    if (fy > PAR_GROUND_TREES) { *a = 1; *l = par_ground_luma(fx, fy, PAR_GROUND_TREES, 148); break; }
+    /* Offset fans of foliage with trailing lichen. Sample bark, leaf
+     * clusters and individual leaf edges once per position, not per bough. */
+    float leaf = vnoise(fx * 500 + fy * 62, fy * 230, 143, 500);
+    float tuft = fbm(fx * 56 - fy * 9, fy * 38, 137, 3, 56);
+    float rag = 0.6f * tuft + 0.4f * leaf;
+    float trail = vnoise(fx * 200 + tuft, fy * 9, 234, 200);
+    float bark = vnoise(fx * 390 + 2 * trail, fy * 11, 231, 390);
     for (int t = 0; t < 9; t++) {
       float cx = ((float)t + 0.2f + 0.6f * hash2(t, 7, 110)) / 9, h = 0.35f + 0.45f * hash2(t, 8, 111), tw = 0.004f + 0.006f * hash2(t, 9, 112);
       float ctop = 1 - h, dx = wrapdx(fx, cx), lean = (hash2(t, 10, 113) - 0.5f) * 0.03f;
-      float tx = dx - lean * (1 - fy) / h;
-      float flare = 1.0f + 1.5f * (fy - ctop) / h + 3 * sstep(PAR_GROUND_TREES - 0.08f, PAR_GROUND_TREES, fy); /* (the roots spread where they meet the ground) */
-      bool foot = fy > ctop + h * 0.3f && (t != PAR_LIFT_TREE || !par_lift_rows || fy < PAR_GROUND_TREES - (float)par_lift_rows / 512);
-      if (foot && fabsf(tx) < tw * flare) *a = 1, lv = 0.6f + 0.1f * bark + 0.12f * sstep(tw * flare, -tw * flare, tx * 1.5f);
-      for (int c = 0; c < 6; c++) {
-        float ccx = (hash2(t, 20 + c, 114) - 0.5f) * 0.18f * h + lean, ccy = ctop + h * (0.08f + 0.28f * hash2(t, 30 + c, 115));
-        float r = h * (0.1f + 0.13f * hash2(t, 40 + c, 116));
-        /* a branch from the trunk up to the cluster */
-        float bx0 = lean * 0.6f, by0 = ctop + h * 0.45f, ux = ccx - bx0, uy = ccy - by0, ul = sqrtf(ux * ux * 4 + uy * uy) + 1e-5f;
-        float pu = fmaxf(0, fminf(1, ((dx - bx0) * 2 * ux * 2 + (fy - by0) * uy) / (ul * ul)));
-        float qx = (dx - bx0 - ux * pu) * 2, qy = fy - by0 - uy * pu, bw = tw * (1.1f - 0.7f * pu);
-        if (qx * qx + qy * qy < bw * bw) *a = 1, lv = 0.62f + 0.08f * bark;
-        float ddx = (dx - ccx) * 2.0f, ddy = fy - ccy, d = sqrtf(ddx * ddx + ddy * ddy);
-        /* leaf clusters: the edge scalloped by small cells, a ragged fringe of leaves */
-        float f1, f2, id;
-        pcells(fx * 1024 * 0.5f, fy * 512 * 0.5f, 142 + t, 48, &f1, &f2, &id);
-        float leafy = vnoise(fx * 900, fy * 450, 143, 900);
-        float edge = r * (0.8f + 0.14f * vnoise(fx * 300, fy * 150, 117, 300) + 0.12f * leafy);
-        if (d < edge) {
+      if (fabsf(dx) > 0.25f * h + 0.02f || fy < ctop - h * 0.12f) continue;
+      float height = (fy - ctop) / h;
+      float bend = (hash2(t, 0, 230) - 0.5f) * 0.045f;
+      float tx = dx - lean * (1 - height) - bend * sstep(0.15f, 0.46f, height) * sstep(PAR_GROUND_TREES, ctop + 0.46f * h, fy);
+      float flare = 1 + 1.5f * height + 3 * sstep(PAR_GROUND_TREES - 0.08f, PAR_GROUND_TREES, fy);
+      bool foot = t != PAR_LIFT_TREE || !par_lift_rows || fy < PAR_GROUND_TREES - (float)par_lift_rows / 512;
+      if (height > 0.14f && foot && fabsf(tx) < tw * (flare + 0.38f * (trail - 0.5f))) {
+        *a = 1;
+        *l = 0.51f + 0.15f * bark + 0.25f * sstep(tw * flare, -tw * flare, tx * 1.5f);
+      }
+      if (height > 0.65f) continue;
+      for (int c = 0; c < 8; c++) {
+        float side = c % 2 ? 1 : -1;
+        float reach = h * (0.024f + 0.091f * hash2(t, 20 + c, 114));
+        float cy = 0.073f + 0.035f * c + 0.088f * hash2(t, 30 + c, 115);
+        float bx = lean * (1 - cy) + bend * 0.7f;
+        float rx = (dx - bx) * side, ry = height - cy;
+        if (rx < -0.06f * h || rx > reach + 0.11f * h) continue;
+        float u = rx / reach;
+        if (u > -0.12f && u < 1 && fabsf(ry - 0.18f * (1 - u) * (1 - 0.56f * u)) * h < tw * (2 - u * 1.7f)) {
+          *a = 1; *l = 0.59f + 0.18f * bark;
+        }
+        float radius = 0.053f + 0.05f * hash2(t, 40 + c, 116);
+        float x = (rx - reach) / (h * radius);
+        float y = ry / radius + 0.15f * x;
+        float fringe = 1.32f * (rag - 0.48f);
+        float edge = 0.88f + fringe - x * x;
+        if (edge <= 0 || y < -edge) continue;
+        float tassel = 2.1f * sstep(0.56f, 0.95f, trail) * edge;
+        if (y < edge + tassel && leaf + tuft > 0.29f) {
           *a = 1;
-          float lit = sstep(edge, -edge, ddy + ddx * 0.3f), clump = 0.94f + 0.08f * id - 0.12f * sstep(0.35f, 0.0f, f2 - f1) * (d / edge);
-          lv = (0.66f + 0.34f * lit) * clump + 0.05f * (leafy - 0.5f);
+          *l = 0.55f + 0.30f * sstep(edge, -edge, y) + 0.38f * (rag - 0.25f) + 0.10f * tuft;
         }
       }
     }
-    if (fy > PAR_GROUND_TREES) *a = 1, lv = par_ground_luma(fx, fy, PAR_GROUND_TREES, 148); /* the earth the trunks stand in */
-    *l = lv;
     break;
   }
   case PAR_CRYSTAL: { /* spires of crystal, leaning, each with a lit face and a shaded one, out of a floor of rock */
@@ -112,7 +169,16 @@ static void par_pixel(int k, float fx, float fy, float *a, float *l) {
       float lean = (hash2(s, 14, 121) - 0.5f) * 0.6f, top = 1 - h;
       if (fy < top) continue;
       float t = (fy - top) / h, dx = wrapdx(fx, cx) - lean * w * (1 - t) * 3, half = w * fminf(1, t * 4);
-      if (fabsf(dx) < half) *a = 1, *l = dx < 0 ? 0.97f : 0.66f;
+      if (fabsf(dx) < half) {
+        float face = dx / half + 0.22f * (1 - t);
+        float stria = vnoise(face * 12, t * 5, 390 + s, 0);
+        float crack = vnoise(face * 1.5f + t * 15, t * 18, 355 + s, 0);
+        *a = 1;
+        *l = face < -0.66f ? 0.77f : face < 0 ? 0.91f : face < 0.68f ? 0.61f : 0.72f;
+        *l += 0.13f * (stria - 0.5f) + 0.21f * sstep(0.09f, 0, fabsf(face)) + 0.12f * sstep(0.28f, 0, t);
+        if (crack > 0.72f) *l += crack > 0.76f ? -0.07f : 0.15f;
+        if (fabsf(dx) > half - 0.001f) *l += 0.16f;
+      }
     }
     if (fy > PAR_GROUND_CRYSTAL) *a = 1, *l = par_ground_luma(fx, fy, PAR_GROUND_CRYSTAL, 149) - 0.04f;
     break;
@@ -129,9 +195,24 @@ static void par_pixel(int k, float fx, float fy, float *a, float *l) {
     }
     for (int p = 0; p < 4; p++) {
       float py = 0.3f + 0.5f * hash2(p, 19, 126), pw = 0.012f + 0.01f * hash2(p, 20, 127);
-      if (fabsf(fy - py) < pw) *a = 1, lv = 0.68f + 0.3f * sstep(pw, -pw, fy - py);
+      /* Ribbed collars and a narrow reflection down each brass pipe. */
+      float joint = fabsf(fmodf(fx * (7 + p) + 0.21f * p, 1) - 0.5f);
+      float dy = (fy - py) / pw;
+      if (fabsf(dy) < (joint < 0.04f ? 1.35f : 1)) {
+        *a = 1;
+        lv = 0.59f + 0.27f * sstep(0.65f, -0.4f, dy) + 0.21f * sstep(0.45f, 0, fabsf(dy + 0.44f));
+        if (joint < 0.04f) lv += joint < 0.026f ? 0.08f : -0.2f;
+      }
       float sx = ((float)p + hash2(p, 21, 128)) / 4, sw = 0.01f + 0.012f * hash2(p, 22, 129), st = 0.1f + 0.3f * hash2(p, 23, 130);
-      if (fy > st && wrapd(fx, sx) < sw * (fy < st + 0.03f ? 1.5f : 1)) *a = 1, lv = 0.8f;
+      float x = wrapdx(fx, sx) / sw, y = fy - st;
+      float row = fmodf(y, 0.09f);
+      bool ring = y < 0.03f || row < 0.012f;
+      if (y > 0 && fabsf(x) < (y < 0.03f ? 1.5f : ring ? 1.16f : 1)) {
+        *a = 1;
+        lv = 0.6f + 0.28f * sstep(0.8f, -0.65f, x) + 0.13f * sstep(0.38f, 0, fabsf(x + 0.47f));
+        if (ring) lv += row < 0.006f ? 0.2f : -0.15f;
+        else if (fabsf(x - 0.28f) < 0.18f && row > 0.03f && row < 0.073f) lv *= 0.59f;
+      }
     }
     if (fy > 0.82f && fy < 0.84f && fmodf(fx * 60, 1) > 0.15f) *a = 1, lv = 0.82f;
     if (fy > 0.9f) *a = 1, lv = 0.7f;

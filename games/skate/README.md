@@ -12,7 +12,7 @@ high score, and score battles.
 | `skate_bench` | four bots in a four-way split on the mega ramp park (the perf gate's scene) |
 | `skate_check` | native only: the ramp physics check, the park check, the soak |
 
-Controls (pad, keyboard): steer and push on the stick or the d-pad (WASD, arrows); south pops (K, Space), west flips
+Controls (pad, keyboard): steer with the stick or d-pad (WASD, arrows). Press forward to push and back to brake. South pops (K, Space), west flips
 (J), east grabs (L), north grinds (I), either shoulder is a manual (U, O), back goes to a start point (R). The stick
 picks which flip or grab, and spins in the air.
 

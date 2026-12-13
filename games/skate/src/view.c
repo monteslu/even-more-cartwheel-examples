@@ -37,6 +37,8 @@ typedef struct seat {
   cw_node root, board, rider, sparks;
   cw_node hair; /* the hair spring chain (hair_spring) */
   bool sparking;
+  float slide_yaw;
+  v3 drawn_f;
   t3_object *model;
   rig rig;
   int skin;
@@ -88,18 +90,22 @@ static t3_material *park_material(int kind) {
   if (kind == MAT_METAL) m->metalness = 0.85f, ns = 0.4f;
   if (kind == MAT_GLASS) m->roughness = 0.35f, ns = 0.6f;
   if (kind == MAT_PAINT) ns = 0.5f;
-  if (kind == MAT_LEAF) m->side = T3_DOUBLE_SIDE;
-  tex_apply(m, kind, ns, ao);
+  if (kind == MAT_LEAF) {
+    m->side = T3_DOUBLE_SIDE;
+    m->alpha_test = .46f;
+    t3_material_set_texture(m, T3_MAP, tex_get(kind)->map);
+  } else tex_apply(m, kind == MAT_PAINT ? TEX_MURAL : kind, ns, ao);
   return m;
 }
 
 /* ── the board ────────────────────────────────────────────────────────── */
 
 /* a box into a builder (centre, half sizes along x y z), its own colour */
-static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
+static void board_box(mesh_build *b, v3 c, v3 h, const float col[3], bool open_top) {
   static const float N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
   for (int f = 0; f < 6; f++) {
     v3 n = V(N[f][0], N[f][1], N[f][2]);
+    if (open_top && n.y > .5f) continue;
     v3 a = fabsf(n.y) > 0.5f ? V(1, 0, 0) : V(0, 1, 0), bb = vcross(n, a);
     float ha = fabsf(a.x) * h.x + fabsf(a.y) * h.y + fabsf(a.z) * h.z, hb = fabsf(bb.x) * h.x + fabsf(bb.y) * h.y + fabsf(bb.z) * h.z;
     float hn = fabsf(n.x) * h.x + fabsf(n.y) * h.y + fabsf(n.z) * h.z;
@@ -113,6 +119,9 @@ static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
     }
     mb_quad(b, v[0], v[1], v[2], v[3]);
   }
+}
+static void bx(mesh_build *b, v3 c, v3 h, const float col[3]) {
+  board_box(b,c,h,col,false);
 }
 /* a box along z with no ends (an axle: an end cap would lie a few millimetres inside the wheel's face, the two in
    one plane at a distance) */
@@ -334,7 +343,7 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
-  const float L = 0.405f, W = 0.1015f, T = 0.011f, CONC = 0.004f;
+  const float L = BOARD_HALF_LENGTH, W = BOARD_HALF_WIDTH, T = BOARD_THICKNESS, CONC = BOARD_CONCAVE;
   /* the top's height at (x, z) and its normal */
 #define DECK_H(x, z, w) (DECK_Y + deck_rise((x), NULL) + CONC * ((z) / W) * ((z) / W))
   t3_color gc = lin(col[0], col[1], col[2]), wc = lin(0.95f, 0.93f, 0.88f), ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
@@ -383,17 +392,21 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
   const float R = BOARD_WHEEL_R, AX = BOARD_AXLE_X, under = DECK_Y - T; /* the deck's underside between the trucks */
   /* (the parts stack without overlapping: each one's top is the face under it, so no two faces lie in one plane inside
      another part, where the depth test would pick between them at a distance) */
-  const float hang_top = R + 0.0262f, plate_lo = under - 0.009f, house_lo = 0.0645f;
+  /* Include a 6 mm riser in the baseplate. At Big Sky's far starting
+   * platform the deck and plate need over 12 mm of depth separation. */
+  const float plate_h = .015f;
+  const float hang_top = R + 0.0262f, plate_lo = under - plate_h, house_lo = 0.0645f;
   for (int t = -1; t <= 1; t += 2) {
     float x = AX * (float)t, in = -(float)t; /* in: toward the deck's middle, where the kingpin leans */
-    bx(&hw, V(x, under - 0.0045f, 0), V(0.0315f, 0.0045f, 0.0295f), plate);                      /* the baseplate */
+    /* Seat the riser in the curved maple and omit its hidden top face. */
+    board_box(&hw, V(x, under - plate_h*.5f + .0005f, 0), V(.0315f, plate_h*.5f + .0005f, .0295f), plate, true);
     bx(&hw, V(x + in * 0.007f, 0.5f * (plate_lo + house_lo), 0), V(0.0165f, 0.5f * (plate_lo - house_lo), 0.0135f), plate); /* the kingpin's housing */
     bx(&hw, V(x + in * 0.012f, 0.5f * (house_lo + hang_top), 0), V(0.0072f, 0.5f * (house_lo - hang_top), 0.0098f), bush); /* the bushing */
     /* the hanger, seen from behind a flat triangle: deep at the pivot, tapering out to the axle */
-    static const float HG[6][2] = { { -0.066f, -0.0078f }, { 0.066f, -0.0078f }, { 0.066f, 0.0074f }, { 0.019f, 0.0262f }, { -0.019f, 0.0262f }, { -0.066f, 0.0074f } };
+    static const float HG[6][2] = { { -0.066f, -HANGER_DROP }, { 0.066f, -HANGER_DROP }, { 0.066f, 0.0074f }, { 0.019f, 0.0262f }, { -0.019f, 0.0262f }, { -0.066f, 0.0074f } };
     float hg[6][2];
     for (int k = 0; k < 6; k++) hg[k][0] = HG[k][0], hg[k][1] = HG[k][1] + R;
-    prism(&hw, (const float (*)[2])hg, 6, x - 0.0093f, x + 0.0093f, cast);
+    prism(&hw, (const float (*)[2])hg, 6, x - HANGER_HALF, x + HANGER_HALF, cast);
     /* the axle, out of the hanger into the wheel's hub (no nut: its face would lie a few millimetres over the wheel's) */
     for (int sd = -1; sd <= 1; sd += 2) rod_z(&hw, V(x, R, 0.0842f * (float)sd), V(0.0031f, 0.0031f, 0.0182f), steel);
   }
@@ -555,6 +568,12 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
  * view's sky dome round its own camera, and a token gone from the view of each player who has taken it. views: how
  * many the frame draws (1 when one camera fills the screen: a mask means nothing there, visible says it all). */
 static void view_masks(int views) {
+  /* The depth camera looks along the light's -Z axis. Starting it
+   * inside the park cuts away the half facing the sun. Give all views
+   * one stable projection with the park midway through its 260 m depth. */
+  cw_sky_state sky;
+  cw_sky_get_state(cw_scene_app_tree(), &sky);
+  if (sky.active) cw_node3d_set_position(VW.sun, vmad(VW.park_c, sky.sun_direction, 130));
   if (views < 1) views = 1;
   /* the one-pass gate's controls (tests/skate-onepass.mjs): SKATE_VIEWS_CONTROL=masks gives each view the next one's
      dome and tokens, =tokens the next one's tokens only */
@@ -605,7 +624,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
     cw_node_set(VW.sun, "shadow_size", cw_val_int(g_view_shadow_size));
     cw_node_set(VW.sun, "shadow_extent", cw_val_float(60));
     cw_node_set(VW.sun, "shadow_far", cw_val_float(260));
-    cw_node_set(VW.sun, "shadow_bias", cw_val_float(-0.0004f));
+    cw_node_set(VW.sun, "shadow_bias", cw_val_float(-0.00018f));
     cw_node_set(VW.sun, "shadow_normal_bias", cw_val_float(0.03f));
     VW.sky = cw_node_new("ProceduralSky", "Sky");
     cw_node_add_child(root, VW.sky);
@@ -690,15 +709,39 @@ bool view_init_step(cw_node root, int *done, int *total) {
 
 /* ── the park ─────────────────────────────────────────────────────────── */
 
+/* Cut a triangular opening through each face. The outer gold edge and
+ * its inner return remain visible as the pickup spins, all in one mesh. */
+static void gem_face(mesh_build *b, v3 a, v3 c, v3 d) {
+  v3 n = vnorm(vcross(vsub(c,a),vsub(d,a)));
+  int i = mb_vert(b,a,n,0,0);
+  mb_vert(b,c,n,1,0);
+  mb_vert(b,d,n,0,1);
+  mb_tri(b,i,i+1,i+2);
+}
 static t3_geometry *token_geo(void) {
-  /* a gold gem standing on its point */
-  t3_geometry *g = t3_octahedron_geometry_new(0.42f, 0);
-  t3_geometry_apply_matrix4(g, &(t3_mat4){ { 1, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } }); /* a tall gem: it reads from every side */
-  return g;
+  mesh_build b = {0};
+  static const v3 ring[] = {{.42f,0,0},{0,0,.42f},{-.42f,0,0},{0,0,-.42f}};
+  for (int side=-1; side<=1; side+=2) {
+    for (int j=0; j<4; j++) {
+      v3 p[3] = {V(0,side*.63f,0),ring[j],ring[(j+4-side)%4]};
+      v3 center = vmul(vadd(p[0],vadd(p[1],p[2])),1.f/3);
+      for (int i=0; i<3; i++) {
+        v3 a = p[i], c = p[(i+1)%3];
+        v3 d = vmul(vlerp(center,c,.57f),.94f), e = vmul(vlerp(center,a,.57f),.94f);
+        v3 f = vmul(d,.85f), g = vmul(e,.85f);
+        gem_face(&b,a,c,d); gem_face(&b,a,d,e);
+        gem_face(&b,e,d,f); gem_face(&b,e,f,g);
+        gem_face(&b,g,f,vmul(c,.8f)); gem_face(&b,g,vmul(c,.8f),vmul(a,.8f));
+      }
+      gem_face(&b,vmul(p[0],.29f),vmul(p[1],.29f),vmul(p[2],.29f));
+    }
+  }
+  return mb_finish(&b);
 }
 
 /* the park's light and air: its sky, sun, haze and exposure (scenery.c's moods) */
 static void apply_mood(const scenery_mood *md) {
+  if (!getenv("SKATE_NO_GRADE")) cw_node_set(VW.post, "lut", cw_val_string(md == scenery_mood_of(PARK_PLAZA) ? "plaza.cube" : "grade.cube"));
   cw_node_set(VW.sky, "time_of_day", cw_val_float(md->time));
   cw_node_set(VW.sky, "north", cw_val_float(md->north));
   cw_node_set(VW.sky, "sun_energy", cw_val_float(md->sun_energy));
@@ -712,6 +755,8 @@ static void apply_mood(const scenery_mood *md) {
   cw_node_set(VW.env, "sky_color", cw_val_color(md->zenith[0] * 0.6f + 0.3f, md->zenith[1] * 0.6f + 0.3f, md->zenith[2] * 0.6f + 0.35f, 1));
   cw_node_set(VW.fog, "color", cw_val_color(md->fog[0], md->fog[1], md->fog[2], 1));
   cw_node_set(VW.fog, "density", cw_val_float(md->fog_density));
+  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : .06f));
+  cw_node_set(VW.fog, "start_distance", cw_val_float(md == scenery_mood_of(PARK_PLAZA) ? 60 : 90));
   sky_dome(VW.root, md);
 }
 
@@ -850,27 +895,48 @@ static void view_park_begin(const park *k) {
   apply_mood(md);
   for (int m = 0; m < MAT_KINDS; m++) {
     mesh_build b = { 0 };
+    int last_palm = -1;
     float inv = 1.0f / MAT_TILE_M[m];
     for (int i = 0; i < k->nt; i++) {
       const ptri *t = &k->t[i];
       if (t->mat != m) continue;
+      /* The first leaf of each palm starts at the trunk tip. Expand
+       * that proxy only for rendering, preserving the park and its bake. */
+      if (m == MAT_LEAF && k->theme == PARK_SUNNY) {
+        if (last_palm != t->piece) scenery_palm_crown(&b,t->a);
+        last_palm = t->piece;
+        continue;
+      }
       t3_color c = lin(t->col[0], t->col[1], t->col[2]);
+      if (m == MAT_PAINT && t->surf == SURF_WALL)
+        c = (t3_color){ .69f + .31f*c.r, .69f + .31f*c.g, .69f + .31f*c.b };
       const v3 *P[3] = { &t->a, &t->b, &t->c }, *N[3] = { &t->na, &t->nb, &t->nc };
-      int v[3];
+      int indices[3];
       for (int j = 0; j < 3; j++) {
         /* walls and sides keep the face's own normal: only ride surfaces are smooth (their curves) */
         v3 n = t->surf == SURF_RIDE ? *N[j] : t->n;
         if (t->surf == SURF_NONE) n = *N[j];
-        v[j] = mb_vert(&b, *P[j], n, t->uvs[j * 2] * inv, t->uvs[j * 2 + 1] * inv);
-        mb_color(&b, v[j], c.r, c.g, c.b);
+        float u = t->uvs[j * 2] * inv, v = t->uvs[j * 2 + 1] * inv;
+        if (m == MAT_PAINT) {
+          if (t->surf == SURF_WALL) {
+            u = t->uvs[2*j];
+            v = .15f + .83f * t->uvs[2*j+1];
+          } else {
+            /* Reserve the bottom eighth for neutral floor paint. */
+            u += .43f * v;
+            v = .0625f + .0004f * P[j]->z;
+          }
+        }
+        indices[j] = mb_vert(&b, *P[j], n, u, v);
+        mb_color(&b, indices[j], c.r, c.g, c.b);
       }
-      mb_tri(&b, v[0], v[1], v[2]);
+      mb_tri(&b, indices[0], indices[1], indices[2]);
     }
     if (!b.nv) { mb_free(&b); continue; }
     t3_geometry *g = mb_finish(&b);
     t3_mesh *me = t3_mesh_new(g, VW.mat[m]);
     me->base.cast_shadow = m != MAT_GLASS;
-    me->base.receive_shadow = true;
+    me->base.receive_shadow = m != MAT_LEAF;
     /* the park's own surfaces are baked (sky light, its occlusion, the sun's bounce): one lightmap each */
     char nm[16];
     snprintf(nm, sizeof nm, "S%d", m);
@@ -879,7 +945,7 @@ static void view_park_begin(const park *k) {
     bool baked = m != MAT_LEAF && m != MAT_GLASS;
     cw_node_set(n, "gi_mode", cw_val_enum(baked ? "STATIC" : "DYNAMIC"));
     cw_node_set(n, "cast_shadow", cw_val_bool(m != MAT_GLASS));
-    cw_node_set(n, "receive_shadow", cw_val_bool(true));
+    cw_node_set(n, "receive_shadow", cw_val_bool(me->base.receive_shadow));
     cw_mesh3d_set_procedural(n, me);
     t3_release(me), t3_release(g);
   }
@@ -902,12 +968,13 @@ static void view_park_begin(const park *k) {
 }
 #define PARK_COP_EPS 0.005f
 static void view_park_end(const park *k, int moved, int left) {
+  if (k->theme == PARK_SUNNY && !getenv("SKATE_NO_SCENERY")) scenery_pier_build(VW.park);
   const scenery_mood *md = scenery_mood_of(k->theme);
   cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
   /* the tokens */
   t3_material *tm = t3_mesh_standard_material_new(0xffc020);
   tm->emissive = lin(1.0f, 0.62f, 0.1f);
-  tm->emissive_intensity = 2.2f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
+  tm->emissive_intensity = 1.37f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
   tm->metalness = 0.7f, tm->roughness = 0.25f;
   t3_geometry *tg = token_geo();
   VW.ntoken = k->ntoken;
@@ -1056,16 +1123,16 @@ void view_rigs(const int skin[MAXP], int players) {
     s->sparks = cw_node_new("GPUParticles3D", "Sparks");
     cw_node_add_child(VW.world, s->sparks);
     cw_node_set(s->sparks, "emitting", cw_val_bool(false));
-    cw_node_set(s->sparks, "amount", cw_val_int(48));
-    cw_node_set(s->sparks, "lifetime", cw_val_float(0.35f));
+    cw_node_set(s->sparks, "amount", cw_val_int(32));
+    cw_node_set(s->sparks, "lifetime", cw_val_float(.23f));
     cw_node_set(s->sparks, "lifetime_random", cw_val_float(0.5f));
     cw_node_set(s->sparks, "spread", cw_val_float(35));
     cw_node_set(s->sparks, "speed_min", cw_val_float(1.5f));
     cw_node_set(s->sparks, "speed_max", cw_val_float(4.0f));
     cw_node_set(s->sparks, "draw_mode", cw_val_enum("STRETCHED"));
-    cw_node_set(s->sparks, "stretch", cw_val_float(0.04f));
-    cw_node_set(s->sparks, "size", cw_val_float(0.025f));
-    cw_node_set(s->sparks, "color", cw_val_color(1.0f, 0.75f, 0.35f, 1));
+    cw_node_set(s->sparks, "stretch", cw_val_float(.022f));
+    cw_node_set(s->sparks, "size", cw_val_float(.009f));
+    cw_node_set(s->sparks, "color", cw_val_color(1, .45f, .095f, 1));
     cw_node_set(s->sparks, "energy", cw_val_float(6));
     cw_node_set(s->sparks, "blend", cw_val_enum("ADD"));
     if (!cw_node_valid(VW.dust[i])) {
@@ -1086,9 +1153,9 @@ void view_rigs(const int skin[MAXP], int players) {
       cw_node_set(*d, "speed_max", cw_val_float(1.8f));
       cw_node_set(*d, "gravity", cw_val_vec3(0, -0.6f, 0));
       cw_node_set(*d, "damping", cw_val_float(2.5f));
-      cw_node_set(*d, "size", cw_val_float(0.16f));
+      cw_node_set(*d, "size", cw_val_float(0.085f));
       cw_node_set(*d, "size_random", cw_val_float(0.5f));
-      cw_node_set(*d, "color", cw_val_color(0.72f, 0.68f, 0.6f, 0.3f));
+      cw_node_set(*d, "color", cw_val_color(0.52f, 0.48f, 0.43f, 0.16f));
       cw_node_set(*d, "blend", cw_val_enum("ALPHA"));
     }
     s->rider = cw_node_new("Node3D", "Rider");
@@ -1204,8 +1271,8 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   /* low and close at a roll, further back and wider with speed (the ground rushes past under it) */
   float fast = clampf((sp - 3.0f) / 9.0f, 0, 1);
   v3 at = vadd(p, V(0, 1.05f, 0));
-  float back = (3.9f + 1.9f * fast) * g_cam_k, up = (1.15f + 0.25f * fast) * g_cam_k;
-  float want_fov = 62 + 14 * fast;
+  float back = (3.45f + 1.72f * fast) * g_cam_k, up = (0.89f + 0.38f * fast) * g_cam_k;
+  float want_fov = 58 + 13 * fast;
   /* vert air: the camera stays down at the coping's height and looks up at the rider, so the height shows */
   if (k->st == SK_AIR && s->last_st != SK_AIR) s->air_y0 = p.y;
   s->last_st = k->st;
@@ -1355,15 +1422,34 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       }
     }
     s->rig.goofy = g_view_goofy[i];
-    if (s->rig.bound) rig_pose(&s->rig, k, dt, t); /* the body, and the board's own placement under it */
+    /* The same tick can be drawn repeatedly while paused or capturing
+     * frames. Only advance the rider and wheels when the board moves. */
+    int ticks = S->tick - s->rig.pose_tick;
+    float pose_dt = dt > 0 ? TICK_DT*clampf((float)ticks,0,4) : 0;
+    s->rig.pose_tick = S->tick;
+    /* Turn across the bar during the catch and unwind on the way out.
+     * The camera still follows the line of travel. */
+    bool bar = k->st == SK_GRIND && VW.k && VW.k->e[k->edge].kind == EDGE_RAIL;
+    if (k->grind_kind == 3 && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
+      int age = bar ? k->grind_t : k->air_t;
+      if (age < BAR_CATCH && s->rig.last_st != k->st) {
+        v3 old = vlen(s->drawn_f) > .5f ? s->drawn_f : prev[i].f;
+        s->slide_yaw = cw_atan2(vdot(vcross(k->f,old),u),vdot(k->f,old));
+      }
+      if (age < BAR_CATCH)
+        f = vnorm(vperp(vrot(k->f,u,s->slide_yaw*(1-sstep_v(0,BAR_CATCH,age+alpha))),u));
+    }
+    s->drawn_f = f;
+    if (k->st != SK_AIR) s->rig.on_bar = bar;
+    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
     /* the wheels turn with the speed (53 mm across); a landing kicks up a puff of dust */
-    if (k->st != SK_BAIL || k->runout) VW.wheel_a[i] += vlen(k->v) * dt / BOARD_WHEEL_R;
+    if (k->st != SK_BAIL || k->runout) VW.wheel_a[i] += vlen(k->v) * pose_dt / BOARD_WHEEL_R;
     VW.wheel_a[i] = fmodf(VW.wheel_a[i], 2 * PI_F);
     for (int w = 0; w < 4; w++)
       if (s->wheel[w]) s->wheel[w]->quaternion = qaxis(V(0, 0, 1), -VW.wheel_a[i]), s->wheel[w]->matrix_world_needs_update = true;
-    if (cw_node_valid(VW.dust[i]) && VW.landed[i] == SK_AIR && (k->st == SK_ROLL || k->st == SK_GRIND)) {
+    if (!bar && cw_node_valid(VW.dust[i]) && VW.landed[i] == SK_AIR && (k->st == SK_ROLL || k->st == SK_GRIND)) {
       cw_node3d_set_position(VW.dust[i], vadd(p, V(0, 0.05f, 0)));
       cw_node_set(VW.dust[i], "emitting", cw_val_bool(false));
       cw_node_set(VW.dust[i], "emitting", cw_val_bool(true));
@@ -1377,6 +1463,10 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     cw_node3d_set_position(s->rider, rp);
     cw_node3d_set_quaternion(s->rider, q);
     if (s->rig.bound) {
+      if (i == 0 && s->rig.push_err >= 0) {
+        g_view_metrics.push_samples++;
+        g_view_metrics.push_err_max = fmaxf(g_view_metrics.push_err_max,s->rig.push_err);
+      }
       if (i == 0 && (k->st == SK_ROLL || k->st == SK_GRIND) && s->rig.foot_err > g_view_metrics.foot_err_max) g_view_metrics.foot_err_max = s->rig.foot_err, g_view_metrics.foot_err_state = k->st * 10 + (k->push_t > 0) + 2 * k->manual;
       /* where the feet stand on the deck (over the trucks, across the middle, on top): the feel gate's measure */
       int which;
@@ -1391,14 +1481,23 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       g_view_metrics.hair_tip[i] = cw_node_valid(s->hair) && cw_node_get_prop(s->hair, "tip_distance", &tv) ? (float)tv.f : 0;
       if (g_view_metrics.hair_tip[i] > g_view_metrics.hair_tip_max) g_view_metrics.hair_tip_max = g_view_metrics.hair_tip[i];
     }
-    /* sparks off the trucks while it grinds */
-    bool grinding = k->st == SK_GRIND;
+    /* Only steel hangers throw sparks. Start at the loaded axle. */
+    bool grinding = k->st == SK_GRIND && k->grind_kind != 3 && (!bar || k->grind_t >= BAR_CATCH);
     if (grinding != s->sparking) cw_node_set(s->sparks, "emitting", cw_val_bool(grinding)), s->sparking = grinding;
     if (grinding) {
-      cw_node3d_set_position(s->sparks, vadd(p, V(0, 0.03f, 0)));
+      float axle = k->grind_kind == 1 ? 1 : k->grind_kind == 2 ? -1 : k->fakie ? 1 : -1;
+      cw_node3d_set_position(s->sparks, vmad(p,f,axle*BOARD_AXLE_X));
       v3 back = vnorm(vadd(vmul(k->v, -1.0f / fmaxf(vlen(k->v), 0.1f)), V(0, 0.6f, 0)));
       cw_node_set(s->sparks, "direction", cw_val_vec3(back.x, back.y, back.z));
     }
+#ifdef SKATE_AUTOPILOT
+    if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
+      rig *r = &s->rig;
+      fprintf(stderr,"rail-pose %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d\n",
+              S->tick,k->grind_kind,bar ? k->grind_t : -1-k->air_t,r->board_p.y,r->board_q.z,r->board_q.w,
+              r->foot_err,r->pose.pos[r->hips].y,r->s.hx,f.x,s->sparking);
+    }
+#endif
     if (i < players) {
       camera(i, k, p, dt);
       VW.token_seen[i] = (uint32_t)k->tokens;

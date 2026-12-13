@@ -162,6 +162,7 @@ static void start(int players, void *u) {
   G.ui.park = env_int("SKATE_PARK", SKATE_BENCH ? PARK_MEGA : PARK_SUNNY) % PARK_COUNT;
   /* the bots: the second and fourth ride goofy (SKATE_GOOFY=<bits> sets the seats) */
   for (int i = 0; i < MAXP; i++) G.ui.skin[i] = i % NSKINS, G.ui.goofy[i] = (env_int("SKATE_GOOFY", 0xA) >> i) & 1;
+  G.ui.skin[0] = (unsigned)env_int("SKATE_SKIN", 0) % NSKINS;
   begin_run();
 #else
   G.phase = PH_SETUP;
@@ -284,6 +285,8 @@ static void init(void *u) {
   cw_debug_i32("rag.live", &G.d_rag);
   cw_debug_f32("view.cam_turn_max", &g_view_metrics.cam_turn_max); /* degrees a frame, the most the view turned */
   cw_debug_f32("view.cam_dist", &g_view_metrics.cam_dist);
+  cw_debug_f32("view.push_err_max", &g_view_metrics.push_err_max);
+  cw_debug_i32("view.push_samples", &g_view_metrics.push_samples);
   cw_debug_f32("view.foot_err_max", &g_view_metrics.foot_err_max); /* metres, the feet off the deck at worst */
   cw_debug_i32("view.foot_err_state", &g_view_metrics.foot_err_state); /* what it was doing then: state * 10 + 1 pushing + 2 manual */
   cw_debug_f32("view.foot_place_max", &g_view_metrics.foot_place_max); /* metres, a sole outside where a skater's foot goes on the deck, at worst */
@@ -334,6 +337,12 @@ static void read_input(input in[MAXP]) {
     if (i == 0 && getenv("SKATE_IDLE")) continue; /* development: the first skater coasts (the camera check) */
     if (i == 0 && getenv("SKATE_PAD") && pad_script(G.S.tick, &in[0])) continue;
     bot_tick(&G.bots[i], &G.S, i, &in[i]);
+    /* Replay a bot's approach with each grind input on the same bar. */
+    if (!i && in[i].grind && getenv("SKATE_GRIND_DIR")) {
+      int dir = atoi(getenv("SKATE_GRIND_DIR"));
+      in[i].sx = dir == 3;
+      in[i].sy = (dir == 1) - (dir == 2);
+    }
 #else
     if (!cw_shell_seat_taken(i)) continue;
     cw_vec2 m = cw_input_vector(i, G.steer[0], G.steer[1], G.steer[2], G.steer[3], CW_DEADZONE_SCALED_RADIAL, 0.18f);
@@ -481,6 +490,10 @@ static void render(void *u, double alpha) {
     double t0 = wall();
     for (int i = 0; i < MAXP; i++) g_view_goofy[i] = G.ui.goofy[i];
     bool view = !g_park_pending; /* (a park put in play this frame: its view builds from the next, under the loading screen) */
+    if (view && G.S.k.theme == PARK_SUNNY) {
+      bool run = G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS);
+      scenery_pier_pose(run ? G.S.tick*TICK_DT : G.t);
+    }
     if (G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS)) {
       if (view) view_frame(&G.S, G.prev, sc == CW_SHELL_PLAY ? (float)alpha : 1.0f, G.players, sc == CW_SHELL_PLAY ? dt : 0);
       audio_roll(&G.S, G.players, sc == CW_SHELL_PLAY && G.phase == PH_RUN);

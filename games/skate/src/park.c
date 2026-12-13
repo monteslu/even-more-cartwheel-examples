@@ -131,12 +131,31 @@ static v3 dir(const frame *f, float r, float u, float y) { return vnorm(vadd(vad
 
 /* ── simple pieces ───────────────────────────────────────────────────── */
 
+/* Centre the print on each wall, including rotated and elevated pieces.
+ * Use one vertical scale across all the segments of a curved side. */
+static void panel_uv(kit *b, int first, v3 centre, float height) {
+  if (height <= 0) return;
+  centre.y += b->lift;
+  float repeat = CW_MAX(3.5f, 2.4f * height);
+  for (int i = first; i < b->k->nt; i++) {
+    ptri *t = &b->k->t[i];
+    v3 along = V(t->n.z, 0, -t->n.x);
+    v3 p[] = { t->a, t->b, t->c };
+    for (int j = 0; j < 3; j++) {
+      v3 delta = vsub(p[j], centre);
+      t->uvs[2*j] = .5f + vdot(delta, along) / repeat;
+      t->uvs[2*j+1] = delta.y / height;
+    }
+  }
+}
+
 void kit_box(kit *b, float cx, float cz, float yaw, float w, float d, float y0, float y1, int mat_top, int mat_side, const float top[3], const float side[3]) {
   frame f = frame_of(cx, 0, cz, yaw);
   float hw = w * 0.5f, hd = d * 0.5f;
   v3 c0[4] = { at(&f, -hw, -hd, y0), at(&f, hw, -hd, y0), at(&f, hw, hd, y0), at(&f, -hw, hd, y0) };
   v3 c1[4] = { at(&f, -hw, -hd, y1), at(&f, hw, -hd, y1), at(&f, hw, hd, y1), at(&f, -hw, hd, y1) };
   quad_n(b, c1[0], c1[1], c1[2], c1[3], V(0, 1, 0), SURF_RIDE, mat_top, top);
+  int sides = b->k->nt;
   v3 out[4] = { vmul(f.F, -1), f.R, f.F, vmul(f.R, -1) };
   for (int i = 0; i < 4; i++) {
     int j = (i + 1) % 4;
@@ -146,6 +165,7 @@ void kit_box(kit *b, float cx, float cz, float yaw, float w, float d, float y0, 
     (void)out;
     quad_n(b, c0[i], c0[j], c1[j], c1[i], n, SURF_WALL, mat_side, side);
   }
+  if (mat_side == MAT_PAINT) panel_uv(b, sides, V(cx, y0, cz), y1 - y0);
   for (int i = 0; i < 4; i++) kit_rest(b, c0[i]);
   kit_rest(b, V(cx, y0, cz));
 }
@@ -227,15 +247,31 @@ void kit_ramp(kit *b, float x, float z, float yaw, float w, const profile *pr, c
   float utop = pr->u[n - 1], ytop = pr->y[n - 1];
   /* the face: rows across, cut every 2 m so the lighting has vertices to vary across */
   int cuts = CW_MAX(1, (int)(w / 2.0f + 0.5f));
-  for (int i = 0; i + 1 < n; i++)
+  float travel = 0;
+  for (int i = 0; i + 1 < n; i++) {
+    v3 step = vadd(vmul(f.F, pr->u[i+1] - pr->u[i]), V(0, pr->y[i+1] - pr->y[i], 0));
+    v3 tangent = vnorm(step);
     for (int c = 0; c < cuts; c++) {
+      int first = b->k->nt;
       float r0 = -hw + w * (float)c / (float)cuts, r1 = -hw + w * (float)(c + 1) / (float)cuts;
       v3 a = at(&f, r0, pr->u[i], y0 + pr->y[i]), bb = at(&f, r1, pr->u[i], y0 + pr->y[i]);
       v3 cc = at(&f, r1, pr->u[i + 1], y0 + pr->y[i + 1]), d = at(&f, r0, pr->u[i + 1], y0 + pr->y[i + 1]);
       v3 n0 = dir(&f, 0, pr->nu[i], pr->ny[i]), n1 = dir(&f, 0, pr->nu[i + 1], pr->ny[i + 1]);
       kit_tri(b, a, bb, cc, n0, n0, n1, SURF_RIDE, o->mat_face, o->face);
       kit_tri(b, a, cc, d, n0, n1, n1, SURF_RIDE, o->mat_face, o->face);
+      /* Unroll the surface by arc length so grain follows the transition. */
+      for (int j = first; j < b->k->nt; j++) {
+        ptri *t = &b->k->t[j];
+        v3 p[] = { t->a, t->b, t->c };
+        for (int k = 0; k < 3; k++) {
+          v3 offset = vsub(p[k], t->a);
+          t->uvs[2*k] = r0 + hw + vdot(offset, f.R);
+          t->uvs[2*k+1] = travel + vdot(offset, tangent);
+        }
+      }
     }
+    travel += vlen(step);
+  }
   float uend = utop + o->deck;
   if (o->deck > 0.01f) { /* the deck behind the top */
     for (int c = 0; c < cuts; c++) {
@@ -243,6 +279,7 @@ void kit_ramp(kit *b, float x, float z, float yaw, float w, const profile *pr, c
       quad_n(b, at(&f, r0, utop, y0 + ytop), at(&f, r1, utop, y0 + ytop), at(&f, r1, uend, y0 + ytop), at(&f, r0, uend, y0 + ytop), V(0, 1, 0), SURF_RIDE, MAT_CONCRETE, o->deck_col);
     }
   }
+  int sides = b->k->nt;
   if (!o->no_back) /* the back, down to the ground */
     quad_n(b, at(&f, -hw, uend, y0), at(&f, hw, uend, y0), at(&f, hw, uend, y0 + ytop), at(&f, -hw, uend, y0 + ytop), f.F, SURF_WALL, o->mat_side, o->side);
   if (!o->no_sides)
@@ -255,6 +292,7 @@ void kit_ramp(kit *b, float x, float z, float yaw, float w, const profile *pr, c
       if (o->deck > 0.01f)
         quad_n(b, at(&f, r, utop, y0), at(&f, r, uend, y0), at(&f, r, uend, y0 + ytop), at(&f, r, utop, y0 + ytop), nn, SURF_WALL, o->mat_side, o->side);
     }
+  if (o->mat_side == MAT_PAINT) panel_uv(b, sides, at(&f, 0, uend * .5f, y0), ytop);
   if (o->coping) { /* steel coping on the lip: grindable */
     static const float steel[3] = { 0.78f, 0.8f, 0.84f };
     v3 a = at(&f, -hw, utop + 0.0f, y0 + ytop + 0.02f), c = at(&f, hw, utop, y0 + ytop + 0.02f);

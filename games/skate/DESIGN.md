@@ -101,11 +101,16 @@ Each park has a setting out to the horizon and a light of its own (src/scenery.c
 
 | park | setting | light |
 |---|---|---|
-| Sunnyside | a beach town: a boardwalk with palms along the east fence, sand with huts, umbrellas and lifeguard towers, a pier into the sea; pastel two-storey streets to the west, wooded hills behind | golden hour: the sun low, long shadows, warm haze |
-| Civic Plaza | a city block: a ring road with lanes, crossings and parked cars, sidewalks with lamps and street trees, mid-rise facades with shopfronts and awnings, towers further out, a skyline | a bright hazy morning |
-| Big Sky | an event in the open: golden grassland, a gravel car park of cars and vans, tents and bleachers by the mega ramp, banners; mesas and mountains far off | clear noon under a deep blue sky |
-| Rooftops | downtown at sunset: the street runs on past both fences, taller buildings close in with lit windows and neon blade signs, a skyline all round | sunset, the windows and the signs coming on |
-| Timber Yard | a lumber yard: board stacks on bearers, log piles, a sawmill shed of corrugated sheet; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
+| Sunnyside | a beach town: a boardwalk with palms and slatted shade shelters along the east fence, sand with huts, umbrellas and lifeguard towers, a pier into the sea; pastel two-storey streets to the west, wooded hills behind | golden hour: the sun low, long shadows, warm haze |
+| Civic Plaza | autumn street trees and stepped towers around a square of staggered limestone flags | morning light reflected in damp stone |
+| Big Sky | a desert festival with a sunburst truss over the vert wall, shaded grandstands, runway markings and mesas beyond the paddock | low amber sunlight through canyon dust |
+| Rooftops | downtown with elevated trains, construction cranes and air conditioners on the roof | last light on wet tar, windows lit along the tracks |
+| Timber Yard | a lumber yard: board stacks on bearers, log piles, a corrugated mill with a travelling hoist; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
+
+Sunnyside’s pier wheel turns once every 84 seconds. One mesh carries the twin rims, trusses and suspension pins.
+The 16 cabins share an instanced mesh. Each cabin follows its pin while its axes stay vertical. The run clock stops
+the wheel during pause. Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs pier node tests/skate-pier.mjs`
+from the repository root to track a cabin in OpenGL and WebGPU and check a park reload.
 
 How it is drawn: the near scenery is merged into one mesh per surface (its colour map only: it is seen from tens of
 metres off, and nothing out there casts into or takes from the sun's map) (facades, brick, glass, roofs, trim, paint, steel,
@@ -123,7 +128,8 @@ gradient over a few levels would otherwise band.
 The park itself is lightmapped: its surfaces are baked (`SKATE_BAKE=<dir>` on a native build writes
 `assets/lightmaps/park<n>.cwlm`): the sky's light with its occlusion (the dark under a coping's lip, the corner where a
 ramp meets the ground, the inside of a bowl) and the sun's bounce. The sun's direct light stays real time, so the
-skaters cast their shadows on the park and the ramps on each other. The surfaces are procedural PBR sets (src/gfx.c):
+skaters cast their shadows on the park and the ramps on each other. The shadow camera sits 130 m up the sun vector
+from the park centre, halfway through its depth range, so riders on the sunny side still cast shadows. The surfaces are procedural PBR sets (src/gfx.c):
 trowelled concrete with joints, hairline cracks, water stains and worn wheel paths; asphalt with sealed cracks and
 patches; plywood with seams, screw rows and scuffs; painted steel with chipped flakes and scratches; pavers; brick
 with windows. Decals on top: wax along every ledge and coping (dark and glossy), our own tags and stickers on the
@@ -148,8 +154,12 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   down on the stick for the others. Goofy is posed as regular and mirrored, every bone taking its partner's turn
   reflected across the body (src/pose.c rig_mirror), so every trick has its goofy twin, a kickflip turning the other way.
 - **Push**: the front foot turns along the board and the body with it; the back foot steps down beside the deck on
-  the toe side, drives back past the tail while the front knee bends to 80 degrees, lifts and swings forward; arms
-  swing against the legs; after the last push the back foot comes back over the deck onto the tail.
+  the toe side, drives back past the tail while the front knee bends, rolls off the toe and swings forward. Arms
+  swing against the legs. As speed rises, the shoe spends less time on the ground and more in recovery.
+  The chest turns against the stride and the wrists trail the shoulders. The last push returns the foot to the tail.
+- **Foot brake** on gentle grades. The front foot pivots over the truck and carries the rider while the back
+  sole slides along the pavement. The trailing leg draws in as speed drops. Switching between a push and
+  braking keeps the shoe beside the deck. Riding tail first, charging a pop or entering a manual keeps it aboard.
 - **Carve and pump**: the body leans as far as the turn asks (atan(v w / g)), knees over the toes for a toe side turn,
   hips back over the heels for a heel side one, the chest and head leading; a transition's curve bends the legs.
 - **Ollie**: the crouch winds up (knees to 100 degrees, the back foot onto the tail, the front foot back toward the
@@ -175,7 +185,7 @@ The wheels turn with the speed. A landing kicks up a puff of dust; a grind throw
 tools/strips.sh lays frames of every state side by side (tools/strip.mjs: the native app paused and stepped on its
 debug channel, a scripted pad from tools/pads/ or a bot, SKATE_VIEWCAM to set the camera round the rider).
 
-The cameras ride low behind each skater along its run, pull back and widen the lens with speed (62 to 76 degrees),
+The cameras ride low behind each skater along its run, pull back and widen the lens with speed (58 to 71 degrees),
 and in vert air stay down at the coping's height and look up at the rider, so the height shows. When the run turns
 right about (down out of vert air, rolling back from a wall) the camera swings round the rider at up to 2.2 radians a
 second, to the side it last swung to. They pull in when a wall is in the way. No camera ever shakes.
@@ -187,6 +197,7 @@ second, to the side it last swung to. They pull in when a wall is in the way. No
 | tests/skate-physics.mjs | the board against ramp physics; the naive solver as the control |
 | tests/skate-parks.mjs | nothing floats, every line skateable, the bots' routes between lines hold; four controls (a straight-line planner among them) and each park's bake made for its shape (a lifted piece as the control) |
 | tests/skate-soak.mjs | 30 game minutes at 1 to 4 players, every park; a NaN control |
+| tests/skate-brake.mjs | checks rear sole height, clearance, weight shift and direct push reversals in regular and goofy stances |
 | tests/skate-feel.mjs | a person's twelve seconds on a pad, and a bot on a rail and on a quarter pipe: every trick lands, the camera never jerks, the feet stay on the deck and stand where a skater's do in every state (each sole over the front bolts to the nose or the back bolts to the tail, across the deck's middle, on its top: measured on the posed skeleton); a mistimed flip and the feet together in the deck's middle as the controls |
 | tests/skate-gates.json | the auto cart on every host, frames and simulation state exact |
 | tests/skate-perf.mjs | the 890M at 1080p High, four-way split |

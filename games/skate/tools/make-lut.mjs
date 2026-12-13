@@ -17,3 +17,20 @@ for (let b = 0; b < N; b++)
       lines.push(c.map((x) => x.toFixed(6)).join(' '));
     }
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'grade.cube'), lines.join('\n') + '\n');
+
+// Civic Plaza catches the same morning sky in the stone and windows.
+// Give that compressed middle range a steeper curve while preserving
+// both extremes. Ease the blues back into the shaded concrete.
+const plaza = lines.slice(0, 4);
+plaza[0] = 'TITLE "Civic Plaza"';
+for (let b = 0; b < N; b++)
+  for (let g = 0; g < N; g++)
+    for (let r = 0; r < N; r++) {
+      const c = [r, g, b].map((x, i) => {
+        const v = x / (N - 1);
+        const bend = v * v / (v * v + (1 - v) * (1 - v));
+        return .21 * v + .79 * bend + [0, .008, .025][i] * (1 - bend);
+      });
+      plaza.push(c.map((x) => x.toFixed(6)).join(' '));
+    }
+writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'plaza.cube'), plaza.join('\n') + '\n');

@@ -59,7 +59,7 @@ export function faceParams(f = {}) {
   };
   // the character sheets give a narrower face's numbers: a real eye is a sixth of the head's width and shows about a third of its
   // height, and a mouth reaches the pupils' inner edge, so they all open up from the sheet's values
-  o.mw *= 1.16; o.prot += 0.07; o.lidUp += 0.055; o.socket *= 1.03;
+  o.mw *= 1.16; o.prot += 0.045; o.lidUp += 0.023; o.socket *= 1.03;
   return o;
 }
 
@@ -289,16 +289,16 @@ export function buildHead(m, M, BI, o = {}) {
       m.ellipsoid('teeth', [x, Sm[1] + dy * (h * 0.5 - 0.012 * R), z], wdt * 0.5, h * 0.5, 0.032 * R, { bone, steps: 3, n: 8, e: 3.2 });
     }
   }
-  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - 0.2 * R];
+  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - 0.26 * R];
   m.ellipsoid('mouth', mc, 0.3 * R, 0.24 * R, 0.2 * R, { steps: 6, n: 14, flip: true, weights: (k, P) => { const t = ss(Sm[1] + 0.03 * R, Sm[1] - 0.05 * R, P[1]); return [[BI.Head, 1 - t], [BI.Jaw, t]]; } });
-  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - 0.15 * R], 0.17 * R, 0.05 * R, 0.15 * R, { steps: 5, n: 12, bone: BI.Jaw });
+  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - 0.26 * R], 0.17 * R, 0.05 * R, 0.12 * R, { steps: 5, n: 12, bone: BI.Jaw });
 
   // ears: a cupped plate with a rim (helix) and a lobe, tilted back and standing off the head
   for (const sx of [1, -1]) {
     const t0 = -0.1, aE = sx > 0 ? -PI / 2 - 0.12 : PI / 2 + 0.12;
     const S = point(aE, t0).P, out = [sx, 0, 0], tb = 0.22, up = [0, Math.cos(tb), -Math.sin(tb)], back = [0, -Math.sin(tb), -Math.cos(tb)];
     const ang = 0.32 * F.earOut, O = norm(add(mul(out, Math.cos(ang)), mul(back, -Math.sin(ang) * 0.4))), Bk = norm(cross(O, up)), Bb = dot(Bk, back) < 0 ? mul(Bk, -1) : Bk;
-    const sz = F.ear * (1 + 0.15 * F.cauli), ry = 0.29 * HY * sz, rz = 0.19 * R * sz;
+    const sz = F.ear * (1 + 0.15 * F.cauli), ry = 0.255 * HY * sz, rz = 0.174 * R * sz;
     const cen = add(add(S, mul(O, 0.02 * R)), mul(Bb, 0.07 * R));
     const lumpy = (a) => 1 + 0.12 * F.cauli * Math.sin(a * 5 + sx) * Math.sin(a * 3);
     m.ellipsoid('face', cen, 0.07 * R * (1 + F.cauli), ry, rz, { axis: up, U: O, V: Bb, steps: 7, n: 14, bone: BI.Head, mod: lumpy, uvFn: projUV });
@@ -456,7 +456,7 @@ export function paintFace(M, P, N = 512) {
       if (P.chinstrap) { const cz = fm * G1(yn + 0.78 + 0.22 * Math.pow(ax, 2) - 0.1 * ax, 0.05) * ss(1.0, 0.8, ax); if (hash2(Math.floor(mu * 1700), Math.floor(mv * 1700), seed + 9) < clamp(cz)) { mix(c, P.hair, 0.85); h += 0.4; } }
       // lips: colour, the vermilion edge, vertical lines, gloss on lipstick
       if (lipM > 0) {
-        const lipC = P.lipstick ?? [skin[0] * 0.9, skin[1] * 0.58, skin[2] * 0.6];
+        const lipC = P.lipstick ?? [skin[0] * 0.91, skin[1] * 0.67, skin[2] * 0.73];
         mix(c, lipC, lipM * (P.lipstick ? 0.9 : 0.75));
         h += lipM * (0.019 * Math.sin(xn * 160 + 3 * n2) - 0.2 * G1(yn - tm, 0.008));
         ro = lerp(ro, P.lipstick ? 0.32 : 0.42, lipM);
@@ -526,7 +526,7 @@ export function paintEye(iris, N = 128, seed = 3, glow = false) {
     let c = [0.79, 0.75, 0.70], h = 0, ro = 0.2;
     const vein = Math.pow(1 - Math.abs(2 * vn(a * 9, r * 6, seed) - 1), 14) * ss(0.6, 0.95, r);
     c = [lerp(c[0], 0.78, vein * 0.6 + 0.2 * ss(0.7, 1.0, r)), lerp(c[1], 0.48, vein * 0.6 + 0.15 * ss(0.7, 1.0, r)), lerp(c[2], 0.46, vein * 0.6 + 0.15 * ss(0.7, 1.0, r))];
-    const IR = 0.495, PR = 0.194;
+    const IR = 0.55, PR = 0.225;
     if (r < IR + 0.03) {
       const fib = vn(a * 40 / PI, r * 3, seed + 1), k = ss(IR + 0.03, IR - 0.02, r);
       const ic = [iris[0] * (0.5 + 0.45 * fib), iris[1] * (0.5 + 0.45 * fib), iris[2] * (0.5 + 0.45 * fib)];

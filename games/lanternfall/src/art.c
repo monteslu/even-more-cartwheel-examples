@@ -295,17 +295,49 @@ static void make_ledge(int m) {
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       int piece = x / TILE_PX, lx = x % TILE_PX;
-      float e = (float)(y < H - 1 - y ? y : H - 1 - y);
-      float ends = piece == 0 ? (float)lx : piece == 2 ? (float)(TILE_PX - 1 - lx) : 99;
-      float a = sstep(0, 2, fminf(ends + 2, 99)) * (y < 22 ? 1 : sstep(28, 22, (float)y) * (fmodf((float)x, 16) < 5 ? 1 : 0.0f));
-      float grain = fbm((float)x * 0.05f, (float)y * 0.5f, 81 + m, 3, 0);
-      float h = sstep(0, 3, e) * (0.6f + 0.4f * grain);
-      float l = 0.65f + 0.3f * grain - (y > 16 ? 0.15f : 0);
-      if (m == MAT_BRASS || m == MAT_CRYSTAL) l = 0.7f + 0.25f * grain;
+      /* A continuous highlight at the playable edge, then a recessed
+       * fascia and a broken underside. End straps follow the hangers. */
+      float u = (float)lx, v = (float)y;
+      float ends = piece == 0 ? u : piece == 2 ? TILE_PX - 1 - u : 99;
+      float grain = fbm(x*.074f, v*.44f, 81 + m, 3, 0);
+      float hem = 21 + grain*5;
+      float l = .48f + .32f*grain, h = .32f + .16f*grain;
+      if (m == MAT_CRYSTAL || m == MAT_CLOUD) {
+        float cut = fmodf(u + .63f*v, 16);
+        l = cut < 6 ? .89f : cut < 9 ? .5f : .68f;
+        h = .3f + .44f*fabsf(cut - 8)/8;
+        hem = 21 + fabsf(fmodf(u,16)-8)*.81f;
+      } else if (m == MAT_BRASS) {
+        float bolt = hypotf(fmodf(u,32)-16, v-12);
+        l = bolt < 3 ? 1 : bolt < 4 ? .21f : .53f + .22f*cosf(v*.48f);
+        h = bolt < 4 ? .92f : .37f;
+        hem = 24;
+      } else if (m == MAT_CORAL) {
+        l += .18f*cosf(u*.31f+v*.43f);
+        hem += 2*sinf(u*.56f);
+      } else {
+        float ring = sinf(v*1.26f + 2*grain + 1.8f*sinf(u*.098f));
+        l += .13f*ring;
+        h += .09f*ring;
+        hem += 2*hash2(x/3, m, 82);
+      }
+      if (y < 5) h = .84f, l = y < 2 ? 1 : .86f;
+      if (y == 5 || y == 18) h = .13f, l = .27f;
+      if (y > 18) h *= .75f, l *= y < 21 ? 1.14f : .54f;
+      bool strap = ends >= 5 && ends < 18;
+      if (strap && y > 1) {
+        float stud = hypotf(ends-11, v-11);
+        l = stud < 3 ? 1 : stud < 4 ? .25f : ends < 8 ? .98f : ends > 15 ? .36f : .7f;
+        h = stud < 3 ? 1 : .74f;
+        hem = 26;
+      }
+      float a = sstep(hem, hem-1, v) * sstep(-1, 1, ends - fmaxf(0,v-17)*.55f);
       int i = y * W + x;
-      hf[i] = h;
-      col[4 * i] = col[4 * i + 1] = col[4 * i + 2] = u8(l);
-      col[4 * i + 3] = u8(a);
+      hf[i] = h*a;
+      col[4*i] = u8(l);
+      col[4*i+1] = u8(l*(strap ? .88f : 1));
+      col[4*i+2] = u8(l*(strap ? .6f : 1));
+      col[4*i+3] = u8(a);
     }
   normals(hf, W, H, 3, false, nrm);
   A.ledge[m] = cw_texture_from_pixels(W, H, col, NULL);

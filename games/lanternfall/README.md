@@ -7,6 +7,14 @@ give a charm, rooms shaped by hand in every region (a landmark to steer by, rewa
 ability reaches, challenges, ambushes), hidden alcoves with the old city's story, shrines to rest at and travel
 between, and a map that fills in as you go and marks what you have seen but not yet reached. A second player can drop in on a pad. `DESIGN.md` has the design.
 
+## How the scene is drawn
+
+The distant beacons move slowly behind the three painted layers in `src/art_par.h`. Their copper rings, stair-stepped roofs and mill gears give the skyline a recognizable shape as the player moves between rooms. `src/view.c` draws the shafts as strips of triangles that widen and fade toward the floor. They use the existing sky layer.
+
+`src/art.c` makes each ledge from a color texture and a height field. The brass rivets, timber grain and ice facets react to the light while the top edge stays level with the collision surface. `src/creatures.c` positions the boots, bends the knees to reach them and draws the robe, scarf and lantern around that pose.
+
+Run `games/lanternfall/tools/make-art.sh` with the project GPU suite lock after building the carts. The capture waits 120 frames before sending the room command so the world can finish loading.
+
 ## Controls
 
 | | pad |
