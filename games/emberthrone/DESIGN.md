@@ -315,8 +315,8 @@ region's colours (the outfit's material tinted per kind and region).
   to 125), has real contrast (luma deviation 55 or more, local contrast 13 or more), a complementary accent and a
   saturation in range. Control: the frames flattened halfway to their mean must fail.
 - `tests/emberthrone-text.json` (the engine's tools/check-text.mjs): the HUD at the readable floor on three screens.
-- `tests/emberthrone-perf.mjs`: 1080p High on the 890M, GL and WebGPU, eight places (the marsh boss fight, the meadow,
-  the Thornwarden, the glowcap wood, the heights, the underway, the spire, the Ember King) against 4.5 ms. Controls: 4K
+- `tests/emberthrone-perf.mjs`: 1080p High on the test GPU, GL and WebGPU, nine places (the marsh boss fight, the meadow,
+  the Thornwarden, the willow crossing, the glowcap wood, the heights, the underway, the spire, the Ember King) against 4.5 ms. Controls: 4K
   GL and an impossible 1 ms bound must fail. `tests/emberthrone-perf-probe.mjs` takes parts out (ADV_PROBE_*) and compares
   medians of interleaved runs. What moved the frame: the terrain no longer casts the sun's shadow (about a quarter of the
   WebGPU frame), a depth pass first (the heights from 5.7 to 3.7 ms on WebGPU), the marsh water drawn only near the
