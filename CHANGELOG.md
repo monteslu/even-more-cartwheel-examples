@@ -1,8 +1,12 @@
 # Changelog
 
+## 0.81.1
+
+- **Ember Throne**: softer bright foliage and cooler shade in the woodland, with the ferns under tall glowcaps lit. The Tidecaller is framed against stone with her violet robe restored in the court light, and her robe follows her legs on stairs and turns. The Lancer's coat settles faster after a stop. Both shortcut doors are framed in oak and gold trim.
+
 ## 0.81.0
 
-- **Ember Throne**: The Wanderer relaxes her guard and follows the Guide with her eyes during the opening conversation. A new close-up shows her reaction before the player chooses a reply. The woodland keeps its rocky skyline with lighter distant meshes. The Tidecaller’s robe follows her legs on stairs and turns, and the Lancer’s coat settles faster after a stop.
+- **Ember Throne**: The Wanderer relaxes her guard and follows the Guide with her eyes during the opening conversation. A new close-up shows her reaction before the player chooses a reply. The woodland keeps its rocky skyline with lighter distant meshes.
 - **Skate**: All four riders have new faces, proportions, clothing and stances. Their shoulders roll through turns and landings, and fingers curl on grabs.
 
 ## 0.80.0
