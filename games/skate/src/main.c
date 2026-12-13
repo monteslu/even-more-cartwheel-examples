@@ -284,6 +284,8 @@ static void init(void *u) {
   cw_debug_i32("rag.live", &G.d_rag);
   cw_debug_f32("view.cam_turn_max", &g_view_metrics.cam_turn_max); /* degrees a frame, the most the view turned */
   cw_debug_f32("view.cam_dist", &g_view_metrics.cam_dist);
+  cw_debug_f32("view.push_err_max", &g_view_metrics.push_err_max);
+  cw_debug_i32("view.push_samples", &g_view_metrics.push_samples);
   cw_debug_f32("view.foot_err_max", &g_view_metrics.foot_err_max); /* metres, the feet off the deck at worst */
   cw_debug_i32("view.foot_err_state", &g_view_metrics.foot_err_state); /* what it was doing then: state * 10 + 1 pushing + 2 manual */
   cw_debug_f32("view.foot_place_max", &g_view_metrics.foot_place_max); /* metres, a sole outside where a skater's foot goes on the deck, at worst */

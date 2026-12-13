@@ -60,7 +60,7 @@ void view_title_camera(const park *k, float t);           /* behind the menus: a
 cw_node view_camera(int i);
 extern int g_view_shadow_size;
 /* what the frames show, measured (debug fields: the feel gate) */
-typedef struct view_metrics { float cam_turn_max, cam_dist, foot_err_max, foot_place_max; int32_t foot_err_state, foot_place_state; float hair_tip[MAXP], hair_tip_max; } view_metrics;
+typedef struct view_metrics { float cam_turn_max, cam_dist, foot_err_max, foot_place_max, push_err_max; int32_t push_samples, foot_err_state, foot_place_state; float hair_tip[MAXP], hair_tip_max; } view_metrics;
 extern view_metrics g_view_metrics;
 extern float g_cam_k, g_cam_side;
 
@@ -98,7 +98,7 @@ typedef struct rig {
   int hips, spine, chest, neck, head, ua_l, la_l, h_l, ua_r, la_r, h_r, ul_l, ll_l, f_l, ul_r, ll_r, f_r;
   t3_vec3 foot_rest_l, foot_rest_r, hip_rest;
   t3_quat foot_rot_l, foot_rot_r; /* the feet's rest rotations (model space) */
-  float leg_len, thigh, shin, ankle_h, last_yaw, foot_err;
+  float leg_len, thigh, shin, ankle_h, last_yaw, foot_err, push_err;
   t3_vec3 last_u, air_v;
   int last_st;
   bool popped, from_grind;
@@ -117,10 +117,14 @@ typedef struct rig {
   t3_vec3 rest_mpos[RIG_MAXB];
   /* a run-out (a near miss landed on foot): the stride's phase */
   float run_ph;
+  /* Render-space contact and the isolated toe-off pose for recovery. */
+  v3 anchor, step, off;
+  float toe, release, off_toe;
+  bool planted;
 } rig;
 bool rig_bind(rig *r, t3_object *model);
 /* the body, and the board's placement under it (board_q, board_p), from the board's state */
-void rig_pose(rig *r, const skater *k, float dt, float t);
+void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward, v3 normal);
 /* how far a foot's sole is outside where a skater's foot goes on the deck (metres, 0 inside); *which 1 front, 2 back */
 float rig_foot_place(const rig *r, int *which);
 float deck_top(float x); /* the deck's top over the trucks' plane at x along it */

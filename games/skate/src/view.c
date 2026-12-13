@@ -1419,7 +1419,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       }
     }
     s->rig.goofy = g_view_goofy[i];
-    if (s->rig.bound) rig_pose(&s->rig, k, dt, t); /* the body, and the board's own placement under it */
+    if (s->rig.bound) rig_pose(&s->rig, k, dt, t, p, f, u); /* the body, and the board's own placement under it */
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
     /* the wheels turn with the speed (53 mm across); a landing kicks up a puff of dust */
@@ -1441,6 +1441,10 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     cw_node3d_set_position(s->rider, rp);
     cw_node3d_set_quaternion(s->rider, q);
     if (s->rig.bound) {
+      if (i == 0 && s->rig.push_err >= 0) {
+        g_view_metrics.push_samples++;
+        g_view_metrics.push_err_max = fmaxf(g_view_metrics.push_err_max,s->rig.push_err);
+      }
       if (i == 0 && (k->st == SK_ROLL || k->st == SK_GRIND) && s->rig.foot_err > g_view_metrics.foot_err_max) g_view_metrics.foot_err_max = s->rig.foot_err, g_view_metrics.foot_err_state = k->st * 10 + (k->push_t > 0) + 2 * k->manual;
       /* where the feet stand on the deck (over the trucks, across the middle, on top): the feel gate's measure */
       int which;
