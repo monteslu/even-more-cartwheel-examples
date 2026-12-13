@@ -968,6 +968,7 @@ static void view_park_begin(const park *k) {
 }
 #define PARK_COP_EPS 0.005f
 static void view_park_end(const park *k, int moved, int left) {
+  if (k->theme == PARK_SUNNY && !getenv("SKATE_NO_SCENERY")) scenery_pier_build(VW.park);
   const scenery_mood *md = scenery_mood_of(k->theme);
   cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
   /* the tokens */

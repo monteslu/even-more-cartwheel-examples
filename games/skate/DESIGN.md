@@ -107,6 +107,11 @@ Each park has a setting out to the horizon and a light of its own (src/scenery.c
 | Rooftops | downtown with elevated trains, construction cranes and air conditioners on the roof | last light on wet tar, windows lit along the tracks |
 | Timber Yard | a lumber yard: board stacks on bearers, log piles, a corrugated mill with a travelling hoist; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
 
+Sunnyside’s pier wheel turns once every 84 seconds. One mesh carries the twin rims, trusses and suspension pins.
+The 16 cabins share an instanced mesh. Each cabin follows its pin while its axes stay vertical. The run clock stops
+the wheel during pause. Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs pier node tests/skate-pier.mjs`
+from the repository root to track a cabin in OpenGL and WebGPU and check a park reload.
+
 How it is drawn: the near scenery is merged into one mesh per surface (its colour map only: it is seen from tens of
 metres off, and nothing out there casts into or takes from the sun's map) (facades, brick, glass, roofs, trim, paint, steel,
 wood, sheet metal, lumber, car paint, the lamps' glow), each a procedural texture with world-scaled coordinates, so a

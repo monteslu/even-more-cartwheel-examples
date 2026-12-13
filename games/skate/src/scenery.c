@@ -1113,34 +1113,115 @@ static void sun_band(float cx, float z, float r, float width, int steps, int ski
   }
 }
 
-/* The observation wheel stands astride the pier. The two rims, spokes
- * and hanging cabins share the boardwalk's existing material batches. */
+/* The two frames are fixed to the pier. The rim and the suspended
+ * cabins move independently about a common axle. */
+enum { PIER_SEATS = 16 };
+static const float enamel[] = {.98f,.42f,.19f}, tide_blue[] = {.13f,.38f,.45f};
+static struct {
+  v3 hub, pin[PIER_SEATS];
+  cw_node rim, cars;
+  float last;
+} pier;
+
 static void pier_wheel(float x, float z) {
-  const float enamel[3] = {.98f, .42f, .19f}, steel[3] = {.19f, .35f, .41f};
-  float y = 20, radius = 15;
-  for (int side = -1; side <= 1; side += 2) {
-    float xx = x + side*1.2f;
-    for (int s = -1; s <= 1; s += 2)
-      cyl(SB_PAINT, V(x+side*1.95f,1.6f,z+s*6), V(x+side*2.2f,y,z), .4f, 6, steel, false);
-    v3 prev = V(xx,y,z+radius);
-    for (int i=1; i<=48; i++) {
-      float sa, ca;
-      cw_sincos(i*PI_F/24, &sa, &ca);
-      v3 p = V(xx,y+sa*radius,z+ca*radius);
-      cyl(SB_PAINT, prev, p, .18f, 4, WHITE, false);
-      if (i%3==0) {
-        cyl(SB_PAINT, V(xx,y,z), p, .10f, 4, steel, false);
-        if (side < 0) {
-          cyl(SB_PAINT,p,V(x+1.2f,p.y,p.z),.12f,4,WHITE,false);
-          wbox(SB_CURTAIN,V(x,p.y-1.25f,p.z),0,V(.97f,.7f,.82f),WHITE,0,false,false);
-          wbox(SB_PAINT,V(x,p.y-1.95f,p.z),0,V(1,.39f,.87f),i%2?enamel:steel,0,true,true);
-          wbox(SB_PAINT,V(x,p.y-.46f,p.z),0,V(1.06f,.14f,.97f),enamel,0,true,true);
-        }
+  pier.hub = V(x,20,z);
+  for (int side=-1;side<=1;side+=2) {
+    for (int s=-1;s<=1;s+=2) {
+      cyl(SB_PAINT,V(x+side*2.95f,1.6f,z+s*6),V(x+side*2.2f,20,z),.4f,8,tide_blue,false);
+      wbox(SB_PAINT,V(x+side*2.95f,2.1f,z+s*6),0,V(.81f,.5f,.84f),enamel,0,true,false);
+    }
+    cyl(SB_PAINT,V(x+side*2.7f,7,z-4.27f),V(x+side*2.7f,7,z+4.27f),.21f,6,WHITE,false);
+  }
+  cyl(SB_PAINT,V(x-2.6f,20,z),V(x+2.6f,20,z),1.44f,24,enamel,true);
+  cyl(SB_PAINT,V(x-2.73f,20,z),V(x+2.73f,20,z),.86f,20,WHITE,true);
+}
+
+void scenery_pier_pose(float seconds) {
+  if (!cw_node_valid(pier.rim) || seconds == pier.last) return;
+  pier.last=seconds;
+  float a=fmodf(seconds,84.f)*(2*PI_F/84.f), sn,cs;
+  cw_sincos(a,&sn,&cs);
+  cw_node3d_set_quaternion(pier.rim,(t3_quat){-cw_sin(.5f*a),0,0,cw_cos(.5f*a)});
+  t3_instanced_mesh *cars=(t3_instanced_mesh *)cw_node3d_object(pier.cars);
+  for(int i=0;i<PIER_SEATS;i++){
+    /* Rotate the suspension point only. Keeping the cabin axes in
+     * world space cancels the rim's rotation under gravity. */
+    v3 p=pier.pin[i];
+    v3 at=V(0,p.y*cs+p.z*sn,p.z*cs-p.y*sn);
+    t3_mat4 matrix;
+    t3_mat4_compose(&matrix,at,(t3_quat){0,0,0,1},V(1,1,1));
+    t3_instanced_mesh_set_matrix_at(cars,i,&matrix);
+  }
+  cars->instance_matrix->version++;
+}
+
+/* After the static batches have been flushed and separated, reuse the
+ * paint builder for two meshes local to the hub. */
+void scenery_pier_build(cw_node parent) {
+  const float gold[]={1,.72f,.2f}, pane[]={.14f,.31f,.39f};
+  for(int i=0;i<PIER_SEATS;i++){
+    float sn,cs;
+    cw_sincos(i*2*PI_F/PIER_SEATS,&sn,&cs);
+    pier.pin[i]=V(0,15*sn,15*cs);
+  }
+  for(int side=-1;side<=1;side+=2){
+    float x=side*1.31f;
+    v3 prev=V(x,0,15),inner=V(x,0,13.57f);
+    for(int i=1;i<=PIER_SEATS*4;i++){
+      float sn,cs;
+      cw_sincos(i*2*PI_F/(PIER_SEATS*4),&sn,&cs);
+      v3 p=V(x,15*sn,15*cs), q=V(x,13.57f*sn,13.57f*cs);
+      cyl(SB_PAINT,prev,p,.173f,5,WHITE,false);
+      cyl(SB_PAINT,inner,q,.105f,4,enamel,false);
+      cyl(SB_PAINT,i%2 ? prev : inner,i%2 ? q : p,.065f,4,gold,false);
+      if(i%4==0){
+        cyl(SB_PAINT,V(x,0,0),p,.112f,5,tide_blue,false);
+        if(side<0) cyl(SB_PAINT,p,V(-x,p.y,p.z),.126f,6,WHITE,false);
       }
-      prev = p;
+      prev=p;
+      inner=q;
     }
   }
-  cyl(SB_PAINT,V(x-2.6f,y,z),V(x+2.6f,y,z),1.44f,12,enamel,true);
+  t3_material *m=sb_material(SB_PAINT);
+  t3_geometry *rim=mb_finish(&SB[SB_PAINT]);
+  t3_mesh *wheel=t3_mesh_new(rim,m);
+  pier.rim=cw_node_new("Node3D","PierRim");
+  cw_node_add_child(parent,pier.rim);
+  cw_node3d_set_object(pier.rim,&wheel->base);
+  cw_node3d_set_position(pier.rim,pier.hub);
+  t3_release(wheel);
+  t3_release(rim);
+
+  wbox(SB_PAINT,V(0,-.23f,0),0,V(.61f,.23f,.19f),tide_blue,0,false,false);
+  wbox(SB_PAINT,V(0,-.52f,0),0,V(1.09f,.12f,.98f),gold,0,true,true);
+  wbox(SB_PAINT,V(0,-1.13f,0),0,V(.96f,.52f,.82f),pane,0,false,false);
+  for(int side=-1;side<=1;side+=2)
+    for(int i=-1;i<=1;i++)
+      wbox(SB_PAINT,V(side*.96f,-1.13f,i*.81f),0,V(.041f,.52f,.051f),WHITE,0,false,false);
+  wbox(SB_PAINT,V(0,-1.66f,0),0,V(1.04f,.075f,.907f),WHITE,0,true,false);
+  wbox(SB_PAINT,V(0,-2.03f,0),0,V(1,.31f,.87f),WHITE,0,false,true);
+  t3_release(m);
+  m=t3_mesh_standard_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->roughness=.56f;
+  t3_geometry *cabin=mb_finish(&SB[SB_PAINT]);
+  t3_instanced_mesh *cars=t3_instanced_mesh_new(cabin,m,PIER_SEATS);
+  /* Use the same instanced vertex-colour programs as the tree stands. */
+  for(int i=0;i<PIER_SEATS;i++){
+    t3_color tint=i%2 ? lin(.99f,.48f,.24f) : lin(.25f,.76f,.84f);
+    t3_instanced_mesh_set_color_at(cars,i,tint);
+  }
+  t3_sphere bounds={V(0,-1,0),18};
+  t3_instanced_mesh_set_bounding_sphere(cars,&bounds);
+  pier.cars=cw_node_new("Node3D","PierCabins");
+  cw_node_add_child(parent,pier.cars);
+  cw_node3d_set_object(pier.cars,&cars->mesh.base);
+  cw_node3d_set_position(pier.cars,pier.hub);
+  pier.last=-1;
+  scenery_pier_pose(0);
+  t3_release(cars);
+  t3_release(cabin);
+  t3_release(m);
 }
 
 /* The middle spawn faces along X. Paint a setting sun and curling
