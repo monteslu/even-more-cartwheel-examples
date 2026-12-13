@@ -4619,6 +4619,18 @@ void world_colour(float x, float y, float z, float dt) {
   t.expo *= 1-.20f*gravel+.155f*pool;
   t.hemi *= 1+.21f*pool;
   t.sun_e *= 1-.34f*gravel;
+  /* At the stairs the marble catches full sun while the player is
+   * still beneath the canopy. Soften direct light and let the pool
+   * bounce cool light into the shadowed steps. */
+  float stairs = smooth01(207,222,z)*(1-smooth01(242,262,z))*w[RG_MARSH]/sum;
+  t.sun_e *= 1-.61f*stairs;
+  t.expo *= 1-.14f*stairs;
+  t.hemi *= 1+.42f*stairs;
+  t.gnd[0] += .12f*stairs;
+  t.gnd[1] += .16f*stairs;
+  t.gnd[2] += .14f*stairs;
+  t.fog[0] *= 1-.25f*stairs;
+  t.fog[1] *= 1-.12f*stairs;
   /* Snow bounces light into the shaded side of the trail. */
   float snow = w[RG_HEIGHTS]/sum;
   t.amb_e *= 1+.16f*snow;
