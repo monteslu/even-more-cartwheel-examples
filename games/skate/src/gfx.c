@@ -97,12 +97,12 @@ static void g_asphalt(float u, float v, texel *t) {
   uint32_t eid;
   cells(u + 0.015f * fbm(u, v, 8, 2, 34), v, 4, 35, &e1, &e2, &eid);
   float seal = (1 - clamp01((e2 - e1) * 40)) * clamp01((fbm(u, v, 3, 2, 36) - 0.45f) * 4);
-  float c = 0.6f + 0.22f * tone * stone + 0.1f * (fbm(u, v, 8, 3, 33) - 0.5f);
+  float c = 0.56f + 0.19f * tone * stone + 0.16f * (fbm(u, v, 8, 3, 33) - 0.5f);
   c = mixf(c, 0.48f, patch);
   c = mixf(c, 0.22f, seal);
   rgb(t, c, c, c * 1.02f);
-  t->h = 0.3f + 0.4f * stone * (1 - seal);
-  t->rough = 0.88f - 0.1f * stone - 0.3f * seal;
+  t->h = 0.31f + 0.14f * stone * (1 - seal);
+  t->rough = 0.74f - 0.1f * stone - 0.25f * seal - .25f*patch;
   t->ao = 0.75f + 0.25f * stone;
 }
 /* ramp plywood (a 2.4 m tile, sheets 1.2 x 2.4): grain, seams, screw rows, wheel polish down the middle */
@@ -197,11 +197,11 @@ static void g_roof(float u, float v, texel *t) {
   float tar = clamp01(1-24*joint), ridge = clamp01(1-76*fabsf(joint-.022f));
   float grain = fbm(u,v,64,2,91)-.5f;
   float patch = fbm(u,v,3,4,92);
-  float pool = clamp01((patch-.51f)*6);
-  float c = .55f + .11f*grain + .13f*(patch-.5f) - .082f*pool - .13f*tar;
-  rgb(t,c*.87f,c*.94f,c);
+  float pool = clamp01((patch-.52f)*8);
+  float c = .52f + .08f*grain + .18f*(patch-.5f) - .14f*pool - .13f*tar;
+  rgb(t,c*.88f,c*.90f,c*1.06f);
   t->h = .5f + grain*.065f + .032f*ridge - .04f*tar;
-  t->rough = .82f - .21f*pool - .13f*tar;
+  t->rough = .68f - .39f*pool - .10f*tar;
   t->ao = 1-.12f*tar;
 }
 /* Staggered 1.2 x .6 m limestone flags. Fine bedding seams and the

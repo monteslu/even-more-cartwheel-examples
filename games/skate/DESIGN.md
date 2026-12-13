@@ -103,8 +103,8 @@ Each park has a setting out to the horizon and a light of its own (src/scenery.c
 |---|---|---|
 | Sunnyside | a beach town: a boardwalk with palms and slatted shade shelters along the east fence, sand with huts, umbrellas and lifeguard towers, a pier into the sea; pastel two-storey streets to the west, wooded hills behind | golden hour: the sun low, long shadows, warm haze |
 | Civic Plaza | autumn street trees and stepped towers around a square of staggered limestone flags | morning light reflected in damp stone |
-| Big Sky | an event in the open: golden grassland, a gravel car park of cars and vans, tents and bleachers by the mega ramp, banners; mesas and mountains far off | clear noon under a deep blue sky |
-| Rooftops | downtown at sunset: the street runs on past both fences, taller buildings close in with lit windows and neon blade signs, a skyline all round | sunset, the windows and the signs coming on |
+| Big Sky | a desert festival with a sunburst truss over the vert wall, shaded grandstands, runway markings and mesas beyond the paddock | low amber sunlight through canyon dust |
+| Rooftops | downtown with elevated trains, construction cranes and air conditioners on the roof | last light on wet tar, windows lit along the tracks |
 | Timber Yard | a lumber yard: board stacks on bearers, log piles, a corrugated mill with a travelling hoist; pine forest on the hills round it, mountains behind | an early morning: gold light through cool air |
 
 How it is drawn: the near scenery is merged into one mesh per surface (its colour map only: it is seen from tens of

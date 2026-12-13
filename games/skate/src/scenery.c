@@ -1357,7 +1357,112 @@ static void floodlights(float x, float z, float yaw) {
   }
 }
 
+/* The event stage sits behind the far fence. Steel passes behind the
+ * wheel so there is a clear view of the quarter pipe from the roll-in. */
+static void festival_stage(void) {
+  static const float iron[] = { .19f,.24f,.27f }, panel[] = { .075f,.28f,.32f };
+  static const float flame[] = { .97f,.32f,.11f }, gold[] = { 1,.79f,.36f };
+  float z = 77;
+  for (int s=-1; s<=1; s+=2) {
+    float x = 12*s;
+    wbox(SB_CONC,V(x,.5f,z),0,V(2,.76f,2),POLE,0,true,false);
+    for (int j=-1;j<=1;j+=2) {
+      cyl(SB_METAL,V(x+j,1,z),V(x+j,18,z),.18f,7,iron,false);
+      for (int i=1;i<17;i+=2)
+        cyl(SB_METAL,V(x+j,i,z),V(x-j,i+2,z),.095f,5,STEEL,false);
+    }
+    wbox(SB_PAINT,V(x,10,z-.34f),0,V(1.42f,6.4f,.12f),panel,0,true,true);
+    for (int k=0;k<4;k++) {
+      float y = 5+2.65f*k;
+      for (int j=-1;j<=1;j+=2)
+        cyl(SB_GLOW,V(x,y+1,z-.55f),V(x+j*1.1f,y,z-.55f),.17f,5,k%2 ? gold : flame,true);
+    }
+  }
+  for (int j=0;j<=1;j++) {
+    float y = 16+2*j;
+    wbox(SB_METAL,V(0,y,z),0,V(14,.21f,.29f),iron,0,true,true);
+    for (int i=-12;i<12;i+=2)
+      cyl(SB_METAL,V(i,y,z),V(i+2,34-y,z),.11f,5,STEEL,false);
+  }
+  /* A halo of lamps around the festival sun, with the sandstone
+   * visible through the steel. Each ray joins the outer hoop. */
+  for (int i=0;i<40;i++) {
+    float a = PI_F*i/20, b = PI_F*(i+1)/20;
+    v3 c = V(0,18,z-.9f), u = V(cw_cos(a),cw_sin(a),0), v = V(cw_cos(b),cw_sin(b),0);
+    cyl(SB_METAL,vmad(c,u,6),vmad(c,v,6),.38f,6,iron,true);
+    c.z -= .35f;
+    cyl(SB_GLOW,vmad(c,u,6),vmad(c,v,6),.18f,6,gold,true);
+    if (!(i%2)) cyl(SB_PAINT,vmad(c,u,6),vmad(c,u,i%4 ? 7.2f : 8.1f),.22f,5,flame,true);
+  }
+  for (int j=-4;j<=4;j++) {
+    float width = sqrtf(5.1f*5.1f-j*j);
+    wbox(SB_PAINT,V(0,18+j,z-.85f),0,V(width,.37f,.64f),iron,0,true,true);
+    wbox(SB_GLOW,V(0,18+j,z-1.51f),0,V(width,.34f,.06f),j>0 ? gold : flame,0,true,true);
+  }
+  for (int j=-1;j<=1;j+=2)
+    cyl(SB_METAL,V(1.55f*j,12,z-.62f),V(1.55f*j,24,z-.62f),.14f,6,iron,false);
+
+  /* Two shaded grandstands flank the stage. Tiered seats, struts and
+   * panelled canopies read as separate layers on the descent. */
+  for (int side=-1;side<=1;side+=2) {
+    float x=side*33;
+    for (int j=0;j<10;j++) {
+      float y=.75f+.61f*j, row=73+1.1f*j;
+      wbox(SB_CONC,V(x,y*.5f-.12f,row),0,V(14,y*.5f+.12f,.55f),POLE,0,true,false);
+      for (int k=0;k<3;k++)
+        wbox(SB_PAINT,V(x+9.2f*(k-1),y+.23f,row),0,V(3.96f,.26f,.36f),(j+k)%4 ? panel : flame,0,true,true);
+    }
+    for (int j=-2;j<=2;j++) {
+      float px=x+7*j;
+      cyl(SB_METAL,V(px,-.3f,85),V(px,14,85),.22f,6,iron,true);
+      cyl(SB_METAL,V(px,6,85),V(px,11,76),.18f,6,iron,true);
+      cyl(SB_METAL,V(px,11,85),V(px,11,72),.20f,6,iron,true);
+      cyl(SB_METAL,V(px,14,85),V(px,11,72),.07f,5,STEEL,false);
+      if (j<2) {
+        wbox(SB_PAINT,V(px+3.5f,11.2f,78.5f),0,V(3.49f,.13f,6.65f),j%2 ? OFFWHITE : flame,0,true,true);
+        wbox(SB_PAINT,V(px+3.5f,10.94f,71.81f),0,V(3.49f,.38f,.09f),panel,0,true,true);
+        wbox(SB_GLOW,V(px+3.5f,10.9f,71.68f),0,V(3.0f,.071f,.06f),gold,0,true,true);
+      }
+    }
+  }
+}
+
+/* Painted edges of the runway and the two practice bays. Keep the
+ * 8 m board line clear. The markings point down the landing lane. */
+static void runway(void) {
+  static const float teal[] = { .06f,.46f,.48f }, rust[] = { .84f,.25f,.13f }, bone[] = { .93f,.78f,.54f };
+  for (int s=-1;s<=1;s+=2) {
+    float x = 6.45f*s;
+    flat(SB_PAINT,x-.33f,-61,x+.33f,43,.006f,teal);
+    for (int i=0;i<13;i++) {
+      float z = -59+i*8;
+      flat(SB_PAINT,x-.33f,z,x+.33f,z+1.36f,.013f,rust);
+      for (int k=0;k<3;k++) {
+        float a=x-s*(.68f+.28f*k);
+        flat(SB_PAINT,a-.09f,z+1,a+.09f,z+2.48f-k*.34f,.006f,bone);
+      }
+    }
+    /* Outside the practice ramps, weathered staging lot stripes. */
+    for (int i=0;i<8;i++) {
+      float z=-60+i*5;
+      flat(SB_PAINT,s<0?-29:15,z,s<0?-14:39,z+.13f,.006f,bone);
+    }
+  }
+  for (int s=-1;s<=1;s+=2) {
+    float x=26+s*6.3f;
+    flat(SB_PAINT,x-.24f,-15,x+.24f,9,.006f,teal);
+    flat(SB_PAINT,x+.4f,-15,x+.51f,9,.006f,bone);
+  }
+  for (int i=0;i<16;i++) {
+    float x=-4+i*.5f, z=13+(i%2)*.5f;
+    if (i==7 || i==8) continue;
+    flat(SB_PAINT,x,z,x+.49f,z+.49f,.006f,bone);
+  }
+}
+
 static void set_mega(void) {
+  festival_stage();
+  runway();
   /* White distance marks with a longer tick every ten metres. */
   static const float chalk[] = { .86f, .83f, .73f }, ember[] = { 1, .39f, .13f };
   for (int s=-1; s<=1; s+=2) {
@@ -1367,7 +1472,7 @@ static void set_mega(void) {
       float end = x + s*(z%10 ? .66f : 1.4f);
       flat(SB_PAINT,fminf(x+.09f*s,end),z,fmaxf(x+.09f*s,end),z+.24f,.006f,z%10 ? chalk : ember);
     }
-    floodlights(21*s,76,.27f*s);
+    floodlights(16*s,73,.27f*s);
     floodlights(45,42*s,PI_F*.5f);
   }
 
@@ -1417,7 +1522,123 @@ static void set_mega(void) {
   }
 }
 
+/* Elevated rail on the far side of the fence. Put all four abutments
+ * clear of the street traffic, and leave the roof-to-roof gaps alone. */
+static void skytrain(float x, float z, float yaw, int spans, float h, int train) {
+  static const float steel[] = {.19f,.26f,.32f}, rust[] = {.48f,.21f,.12f};
+  static const float glass[] = {.08f,.14f,.20f}, lamp[] = {1,.66f,.35f}, trim[] = {.07f,.43f,.53f};
+  float sn,cs;
+  cw_sincos(yaw,&sn,&cs);
+  v3 right=V(cs,0,-sn),front=V(sn,0,cs);
+  float r=spans*7;
+  wbox(SB_METAL,V(x,h,z),yaw,V(r,.34f,2.2f),steel,0,true,true);
+  for (int s=-1;s<=1;s+=2) {
+    v3 p=vmad(V(x,h,z),front,s*2.1f);
+    wbox(SB_PAINT,p,yaw,V(r,.7f,.15f),rust,0,true,true);
+    for (int j=-1;j<=1;j+=2)
+      wbox(SB_METAL,vadd(p,V(0,j*.71f,0)),yaw,V(r,.075f,.29f),steel,0,true,true);
+    for (int i=0;i<spans*7;i++)
+      wbox(SB_METAL,vmad(p,right,2*i+1-r),yaw,V(.055f,.66f,.22f),steel,0,true,true);
+  }
+  for (int i=0;i<=spans;i++) {
+    v3 p=vmad(V(x,0,z),right,14*i-r);
+    wbox(SB_CONC,vadd(p,V(0,.48f*h-.13f,0)),yaw,V(.71f,.48f*h+.21f,1.02f),STEEL,0,true,false);
+    wbox(SB_CONC,vadd(p,V(0,h-1,0)),yaw,V(2.46f,.36f,2.25f),POLE,0,true,true);
+    for (int j=-1;j<=1;j+=2)
+      cyl(SB_METAL,vadd(p,V(0,h-3.3f,0)),vmad(vadd(p,V(0,h-1,0)),right,j*2.3f),.28f,6,steel,false);
+    if (i==spans) break;
+    for (int j=-1;j<=1;j+=2) {
+      v3 q=vmad(vadd(p,V(0,h-.82f,0)),front,j*2);
+      wbox(SB_GLOW,vmad(q,right,7),yaw,V(1.35f,.08f,.13f),lamp,0,true,true);
+    }
+  }
+  /* Stagger the lit carriage windows. */
+  for (int i=train;i<train+3;i++) {
+    v3 p=vmad(V(x,h+2.17f,z),right,14*i+7-r);
+    wbox(SB_METAL,vadd(p,V(0,-1.71f,0)),yaw,V(6.6f,.22f,1.34f),steel,0,true,true);
+    wbox(SB_METAL,p,yaw,V(6.85f,1.58f,1.68f),STEEL,0,true,true);
+    wbox(SB_METAL,vadd(p,V(0,1.66f,0)),yaw,V(6.6f,.14f,1.47f),POLE,0,true,true);
+    for (int j=-1;j<=1;j+=2) {
+      v3 q=vmad(p,front,j*1.705f);
+      wbox(SB_PAINT,vadd(q,V(0,-.64f,0)),yaw,V(6.84f,.27f,.05f),trim,0,true,true);
+      wbox(SB_PAINT,vadd(q,V(0,.47f,0)),yaw,V(6.82f,.70f,.04f),glass,0,true,true);
+      for (int k=-4;k<=4;k++) {
+        v3 a=vmad(vmad(vadd(q,V(0,.47f,0)),front,j*.056f),right,k*1.46f);
+        bool lit=sh01(i,k,722)>.28f;
+        wbox(lit?SB_GLOW:SB_CURTAIN,a,yaw,V(.58f,.49f,.022f),lit?lamp:STEEL,0,true,true);
+        if (lit)
+          wbox(SB_PAINT,vmad(a,front,j*.035f),yaw,V(.029f,.51f,.018f),glass,0,true,true);
+      }
+    }
+  }
+}
+
+/* Lattice mast, cantilever, hoist and warning beacons. */
+static void tower_crane(float x, float z, float h, float yaw) {
+  static const float paint[] = {.81f,.38f,.063f}, beacon[] = {1,.055f,.022f};
+  v3 r=V(cw_cos(yaw),0,-cw_sin(yaw)), p=V(x,h,z);
+  wbox(SB_CONC,V(x,1,z),yaw,V(1.7f,1.3f,1.7f),STEEL,0,true,false);
+  for (int j=0;j<4;j++) {
+    v3 a=V(x+(j&1?1:-1),0,z+(j&2?1:-1));
+    v3 b=V(0,0,j&2?-2:2);
+    if (j==0 || j==3) b=V(j==0?2:-2,0,0);
+    cyl(SB_PAINT,a,vadd(a,V(0,h,0)),.155f,5,paint,true);
+    for (int y=2;y<h-2;y+=2)
+      cyl(SB_PAINT,vadd(a,V(0,y,0)),vadd(vadd(a,b),V(0,y+2,0)),.085f,4,paint,false);
+  }
+  wbox(SB_METAL,p,yaw,V(2.2f,.64f,1.93f),POLE,0,true,true);
+  for (int j=0;j<2;j++)
+    wbox(SB_PAINT,vmad(vadd(p,V(0,.66f+j*1.85f,0)),r,10),yaw,V(21,.14f,.52f),paint,0,true,true);
+  for (int i=-11;i<31;i+=2)
+    cyl(SB_PAINT,vmad(vadd(p,V(0,(i&2)?.66f:2.51f,0)),r,i),vmad(vadd(p,V(0,(i&2)?2.51f:.66f,0)),r,i+2),.14f,5,paint,true);
+  wbox(SB_CONC,vmad(vadd(p,V(0,-.42f,0)),r,-9),yaw,V(1.62f,1.07f,1.48f),POLE,0,true,true);
+  wbox(SB_CURTAIN,vmad(vadd(p,V(0,-.48f,0)),r,3.16f),yaw,V(1.28f,1.05f,1.4f),STEEL,0,true,true);
+  v3 apex=vadd(p,V(0,8,0));
+  for (int i=-1;i<=1;i+=2) {
+    cyl(SB_PAINT,apex,vmad(p,r,i*1.35f),.14f,6,paint,false);
+    cyl(SB_METAL,apex,vmad(vadd(p,V(0,2.6f,0)),r,i>0?29:-10),.056f,5,POLE,false);
+  }
+  wbox(SB_GLOW,apex,0,V(.23f,.28f,.22f),beacon,0,true,true);
+  v3 end=vmad(vadd(p,V(0,2.55f,0)),r,31);
+  wbox(SB_GLOW,end,0,V(.21f,.26f,.24f),beacon,0,true,true);
+  for (int j=0;j<2;j++) {
+    v3 hook=vmad(p,r,22+.39f*j);
+    cyl(SB_METAL,vadd(hook,V(0,.63f,0)),vadd(hook,V(0,-10,0)),.045f,4,POLE,false);
+    wbox(SB_PAINT,vadd(hook,V(0,-10,0)),yaw,V(.22f,.48f,.34f),paint,0,true,true);
+  }
+}
+
+/* Sheet-metal faces fitted over the two rideable service boxes.
+ * The grilles and caps stay flush with the existing grind surfaces. */
+static void condenser(float x,float z,float yaw,int fans) {
+  static const float rim[] = {.18f,.23f,.29f}, blue[] = {.21f,.45f,.51f};
+  v3 run=V(cw_cos(yaw),0,-cw_sin(yaw)), across=V(-run.z,0,run.x);
+  for (int k=0;k<fans;k++) {
+    v3 p=vmad(V(x,10.4f,z),run,2*k+1-fans);
+    for (int s=-1;s<=1;s+=2) {
+      v3 face=vmad(p,across,s*.706f);
+      wbox(SB_PAINT,face,yaw,V(.973f,.384f,.014f),rim,0,true,false);
+      for (int j=-2;j<=2;j++)
+        wbox(SB_METAL,vadd(face,V(0,.121f*j,0)),yaw,V(.86f,.031f,.023f),STEEL,0,true,true);
+    }
+    v3 top=vadd(p,V(0,.411f,0));
+    cyl(SB_METAL,top,vadd(top,V(0,.012f,0)),.56f,18,rim,true);
+    for (int i=0;i<6;i++) {
+      float angle=PI_F*i/3;
+      v3 v=V(cw_cos(angle),0,cw_sin(angle));
+      wbox(SB_METAL,vmad(vadd(top,V(0,.016f,0)),v,.28f),-angle,V(.17f,.006f,.047f),blue,0,true,true);
+    }
+  }
+}
+
 static void set_roofs(cw_node parent) {
+  skytrain(9,-39,0,10,10.8f,2);
+  skytrain(90,0,PI_F*.5f,5,8.6f,0);
+  tower_crane(85,39,41,PI_F-.42f);
+  tower_crane(-69,-29,34,-.17f);
+  tower_crane(66,-42.9f,38,-.26f);
+  condenser(-36,7,0,3);
+  condenser(-26,-8,PI_F*.5f,2);
   city(14, 40, 12, 330, 20, 80, true, true);
   static const float tint[3] = { 0.5f, 0.52f, 0.66f };
   skyline(parent, 190, tint);
@@ -1581,13 +1802,13 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.45f, 0.62f, 0.32f }, .ground_far = { 0.5f, 0.58f, 0.42f }, .rock = { 0.6f, 0.58f, 0.55f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 1.0f, .glow = 1.2f },
   /* Big Sky: a late afternoon in red rock country */
-  { .time = 16.0f, .north = 324, .sun_energy = 5.1f, .sky_energy = 1.7f, .mie = 0.35f, .rayleigh = 1.3f, .exposure = -0.42f, .hemi = 0.31f, .lm_gain = 0.6f,
-    .zenith = { 0.10f, 0.45f, 0.81f }, .horizon = { 1.0f, 0.84f, 0.66f }, .cloud = { 1.0f, 0.92f, 0.85f }, .fog = { 0.64f, 0.68f, 0.87f }, .fog_density = 0.00185f,
+  { .time = 17.55f, .north = 278, .sun_energy = 7.4f, .sky_energy = 1.9f, .mie = 0.48f, .rayleigh = 1.4f, .exposure = 0.02f, .hemi = 0.27f, .lm_gain = 0.64f,
+    .zenith = { 0.045f, 0.28f, 0.65f }, .horizon = { 1.0f, 0.58f, 0.32f }, .cloud = { 1.0f, 0.65f, 0.46f }, .fog = { 0.95f, 0.52f, 0.28f }, .fog_density = 0.0027f,
     .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
-  { .time = 18.1f, .north = 103, .sun_energy = 3.5f, .sky_energy = 2.35f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.71f, .hemi = 0.56f, .lm_gain = 1.7f,
-    .zenith = { 0.10f, 0.25f, 0.65f }, .horizon = { 1.0f, 0.78f, 0.55f }, .cloud = { 1.0f, 0.57f, 0.46f }, .fog = { 0.84f, 0.55f, 0.60f }, .fog_density = 0.0026f,
+  { .time = 18.34f, .north = 154, .sun_energy = 3.7f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.76f, .hemi = 0.53f, .lm_gain = 1.16f,
+    .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.0034f,
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
   /* Timber Yard: early morning, gold light through cool air */
