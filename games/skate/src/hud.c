@@ -10,11 +10,14 @@
 #include "cartwheel/shell.h"
 #include "view.h"
 
-static cw_font F;
+static cw_font F, display;
 typedef struct popup { char text[48]; int points, kind, t; } popup;
 static popup POP[MAXP][4];
 
-void hud_init(cw_font font) { F = font; }
+void hud_init(cw_font font) {
+  F = font;
+  display = cw_font_load("fonts/Bungee-Regular.ttf", &(cw_font_desc){ .mode = CW_FONT_SDF, .sdf_padding = 10 });
+}
 
 static cw_color rgba(float r, float g, float b, float a) { return (cw_color){ r, g, b, a }; }
 static cw_text_style tstyle(float size, cw_color c) { return (cw_text_style){ .size = size, .color = c, .outline_width = size * 0.1f, .outline_color = rgba(0, 0, 0, 0.85f) }; }
@@ -67,21 +70,101 @@ void hud_popup(int player, const char *t, int points, int kind) {
 static cw_color pcol(int i, float a) { return rgba(0.55f + 0.45f * PLAYER_COL[i][0], 0.55f + 0.45f * PLAYER_COL[i][1], 0.55f + 0.45f * PLAYER_COL[i][2], a); }
 static const cw_color BG = { 0.03f, 0.04f, 0.08f, 0.62f };
 
-/* a balance meter: across (a grind) or up and down (a manual), the needle at v (-1..1) */
+/* Sloped tags echo the paint marks on the ramps. */
+static void tag(float x,float y,float w,float h,float rake,cw_color color) {
+  cw_vec2 v[] = {{x+rake,y},{x+w+rake,y},{x+w,y+h},{x,y+h}};
+  cw_r2d_polygon(v,4,color);
+}
+
+static cw_text_metrics digits(const char *s,float size) {
+  return cw_font_measure(display,s,&(cw_text_style){.size=size});
+}
+static void number(const char *s,float x,float y,float size,cw_color c) {
+  cw_text_style style = {.size=size,.color=c};
+  cw_r2d_text(display,s,cw_v2(x,y),&style);
+}
+
+/* Mirror the scale for manuals so a positive balance moves up the screen.
+ * The centre notch and the end marks stay legible without colour. */
 static void meter(float cx, float cy, float len, float th, float v, bool vertical, float u) {
   float a = fabsf(v);
-  cw_color nc = a < 0.5f ? rgba(0.4f, 1, 0.45f, 1) : a < 0.8f ? rgba(1, 0.85f, 0.25f, 1) : rgba(1, 0.3f, 0.25f, 1);
-  if (vertical) {
-    cw_r2d_round_rect(cw_rect_make(cx - th * 0.5f, cy - len * 0.5f, th, len), th * 0.5f, 6, BG);
-    cw_r2d_rect(cw_rect_make(cx - th * 0.5f, cy - 1.5f * u, th, 3 * u), rgba(1, 1, 1, 0.5f));
-    float y = cy - v * len * 0.46f;
-    cw_r2d_circle(cw_v2(cx, y), th * 0.7f, 16, nc);
-  } else {
-    cw_r2d_round_rect(cw_rect_make(cx - len * 0.5f, cy - th * 0.5f, len, th), th * 0.5f, 6, BG);
-    cw_r2d_rect(cw_rect_make(cx - 1.5f * u, cy - th * 0.5f, 3 * u, th), rgba(1, 1, 1, 0.5f));
-    float x = cx + v * len * 0.46f;
-    cw_r2d_circle(cw_v2(x, cy), th * 0.7f, 16, nc);
+  cw_color safe=rgba(.36f,.96f,.77f,1), warn=rgba(1,.74f,.16f,1), danger=rgba(1,.26f,.22f,1);
+  cw_color ink=rgba(.034f,.041f,.08f,.94f);
+  float w=vertical ? th : len, h=vertical ? len : th;
+  cw_r2d_round_rect(cw_rect_make(cx-w*.5f-3*u,cy-h*.5f-3*u,w+6*u,h+6*u),th*.5f,6,ink);
+  float step=len*.046f;
+  for(int k=-10;k<=10;k++){
+    float x=cx+(vertical ? 0 : k*step), y=cy-(vertical ? k*step : 0);
+    int d=k<0 ? -k : k;
+    float thickness=d==0 ? 1.55f*th : d>=8 ? th : th*.64f;
+    float span=step*.78f;
+    w=vertical ? thickness : span;
+    h=vertical ? span : thickness;
+    cw_color c=d==0 ? rgba(1,1,1,1) : d>=8 ? danger : d>=5 ? warn : safe;
+    cw_r2d_rect(cw_rect_make(x-w*.5f,y-h*.5f,w,h),c);
   }
+  cw_vec2 p=cw_v2(cx+(vertical ? 0 : v*10*step),cy-(vertical ? v*10*step : 0));
+  cw_r2d_circle(p,th,20,ink);
+  cw_r2d_circle(p,th*.78f,20,rgba(1,1,1,1));
+  cw_r2d_circle(p,th*.55f,20,a<.5f ? safe : a<.8f ? warn : danger);
+}
+
+static void goal_mark(float x,float y,float size,bool done,cw_color color) {
+  float r=size*.23f;
+  cw_vec2 center=cw_v2(x+r,y);
+  cw_r2d_circle(center,r,12,done ? color : rgba(.7f,.76f,.85f,1));
+  if(done){
+    cw_vec2 corner=cw_v2(x+.84f*r,y+.44f*r);
+    cw_r2d_line(cw_v2(x+.38f*r,y),corner,.32f*r,BG);
+    cw_r2d_line(corner,cw_v2(x+1.66f*r,y-.45f*r),.32f*r,BG);
+  } else cw_r2d_circle(center,.69f*r,12,rgba(.04f,.055f,.095f,1));
+}
+
+/* A shared score row leaves the course goals clear of the rider. Keep
+ * each threshold independently ticked and show the current token count. */
+static cw_rect goals_panel(const sim *S,int i,float x,float y,float width,float u) {
+  float size=26*u, row=measure("Score",size).height;
+  float inset=row*.67f;
+  cw_color col=pcol(i,1), white=rgba(1,1,1,.96f);
+  char scores[3][24], label[GOAL_COUNT][80];
+  float score_w=measure("Score",size).width, longest=0;
+  for(int j=0;j<3;j++){
+    commas(S->goal_score[j],scores[j],sizeof scores[j]);
+    score_w+=inset+measure(scores[j],size).width+row*.36f;
+  }
+  for(int g=GOAL_TOKENS;g<GOAL_COUNT;g++){
+    if(g==GOAL_TOKENS){
+      int found=0;
+      for(int k=0;k<S->k.ntoken;k++) found+=(S->s[i].tokens>>k)&1;
+      snprintf(label[g],sizeof label[g],"Tokens  %d / %d",found,S->k.ntoken);
+    } else sim_goal_text(S,g,label[g],sizeof label[g]);
+    longest=fmaxf(longest,measure(label[g],size).width+inset);
+  }
+  /* Stack score thresholds if the player's text setting needs it. */
+  bool stack=score_w>width;
+  float panel_w=fminf(width,fmaxf(longest,stack ? 0 : score_w));
+  float panel_h=row*(GOAL_COUNT-(stack ? 0 : 2));
+  cw_rect bounds=cw_rect_make(x,y,panel_w+18*u,panel_h+12*u);
+  cw_r2d_round_rect(bounds,6*u,4,rgba(.018f,.026f,.055f,.68f));
+  x+=9*u; y+=6*u;
+  float sx=x;
+  if(!stack) sx+=text("Score",x,y,size,white,CW_ALIGN_LEFT).width;
+  for(int j=0;j<3;j++){
+    bool done=S->goals[i] & (1u<<(GOAL_SCORE1+j));
+    if(!stack) sx+=row*.36f;
+    goal_mark(sx,y+row*.5f,row,done,col);
+    if(stack) sx+=text("Score ",sx+inset,y,size,white,CW_ALIGN_LEFT).width;
+    sx+=inset+text(scores[j],sx+inset,y,size,done ? col : white,CW_ALIGN_LEFT).width;
+    if(stack) { y+=row; sx=x; }
+  }
+  if(!stack) y+=row;
+  for(int g=GOAL_TOKENS;g<GOAL_COUNT;g++){
+    bool done=S->goals[i] & (1u<<g);
+    goal_mark(x,y+row*.5f,row,done,col);
+    text(label[g],x+inset,y,size,done ? col : white,CW_ALIGN_LEFT);
+    y+=row;
+  }
+  return bounds;
 }
 
 static void player_hud(const sim *S, int i, cw_rect R, float u, int players, float t) {
@@ -92,39 +175,40 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   /* the score: P1 and the points */
   commas(s->score, n, sizeof n);
   snprintf(b, sizeof b, "P%d", i + 1);
-  cw_text_metrics pm = measure(b, body), sm = measure(n, big);
-  float w = pm.width + sm.width + 40 * u, h = sm.height + 10 * u;
-  cw_r2d_round_rect(cw_rect_make(x, y, w, h), 10 * u, 6, BG);
-  cw_r2d_rect(cw_rect_make(x, y + 6 * u, 6 * u, h - 12 * u), pcol(i, 1));
-  text(b, x + 16 * u, y + (h - pm.height) * 0.5f, body, pcol(i, 1), CW_ALIGN_LEFT);
-  text(n, x + 26 * u + pm.width, y + 5 * u, big, rgba(1, 0.96f, 0.85f, 1), CW_ALIGN_LEFT);
+  cw_text_metrics pm = digits(b,body), sm = digits(n,big);
+  float h=sm.height+10*u, rake=h*.16f, seat=pm.width+24*u;
+  float w=seat+sm.width+32*u;
+  cw_color ink=rgba(.026f,.032f,.068f,.92f);
+  cw_color paint=rgba(PLAYER_COL[i][0],PLAYER_COL[i][1],PLAYER_COL[i][2],1);
+  tag(x,y,w,h,rake,ink);
+  tag(x,y,seat,h,rake,paint);
+  number(b,x+12*u+rake*.5f,y+(h-pm.height)*.5f,body,ink);
+  number(n,x+seat+16*u+rake*.5f,y+5*u,big,rgba(1,.98f,.92f,1));
   y += h + 6 * u;
-  /* the clock (timed modes): over the view's top middle */
+  /* Let the clock slide right when a long score or larger type needs room. */
   if (S->mode != MODE_FREE) {
     int secs = (S->clock + TPS - 1) / TPS;
     snprintf(b, sizeof b, "%d:%02d", secs / 60, secs % 60);
-    bool low = secs <= 10 && S->state == RUN_PLAY;
-    cw_text_metrics cm = measure(b, big);
-    float cx = R.x + R.w * 0.5f;
-    cw_r2d_round_rect(cw_rect_make(cx - cm.width * 0.5f - 14 * u, R.y + pad, cm.width + 28 * u, cm.height + 8 * u), 10 * u, 6, BG);
-    text(b, cx, R.y + pad + 4 * u, big, low && (S->tick / 15) % 2 ? rgba(1, 0.35f, 0.3f, 1) : rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
+    cw_text_metrics cm=digits(b,big);
+    float tw=cm.width+32*u;
+    float left=fmaxf(R.x+(R.w-tw-rake)*.5f,x+w+rake+12*u);
+    left=fminf(left,R.x+R.w-pad-tw-rake);
+    cw_color time=secs<=10 ? rgba(1,.43f,.29f,1) : rgba(1,1,1,1);
+    tag(left,R.y+pad,tw,h,rake,ink);
+    number(b,left+16*u+rake*.5f,R.y+pad+5*u,big,time);
+    float remain=clampf((float)S->clock/RUN_TICKS,0,1);
+    if(remain>0) tag(left,R.y+pad+h-4*u,tw*remain,4*u,0,secs<=10 ? time : paint);
   }
   /* the best combo, under the score */
   if (s->best_combo > 0) {
     commas(s->best_combo, n, sizeof n);
     snprintf(b, sizeof b, "best combo %s", n);
-    text(b, x + 4 * u, y, body * 0.9f, rgba(0.85f, 0.9f, 1, 0.9f), CW_ALIGN_LEFT);
-    y += body * 1.2f;
+    y += text(b, x + 4 * u, y, body * .9f, rgba(.92f,.95f,1,1), CW_ALIGN_LEFT).height;
   }
   /* the goals (score attack): ticked off as they go */
+  cw_rect goals={0};
   if (S->mode == MODE_ATTACK && players <= 2) {
-    float gy = y + 6 * u;
-    for (int g = 0; g < GOAL_COUNT; g++) {
-      bool done = S->goals[i] & (1u << g);
-      sim_goal_text(S, g, n, sizeof n);
-      snprintf(b, sizeof b, "%s %s", done ? "+" : "-", n);
-      gy += text(b, x + 4 * u, gy, 26 * u, done ? rgba(0.55f, 1, 0.55f, 1) : rgba(1, 1, 1, 0.85f), CW_ALIGN_LEFT).height;
-    }
+    goals=goals_panel(S,i,x,y+6*u,R.w-2*pad-18*u,u);
   } else if (S->mode == MODE_ATTACK) {
     int k = 0;
     for (int g = 0; g < GOAL_COUNT; g++) k += (S->goals[i] >> g) & 1;
@@ -146,37 +230,77 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
     cy -= help.y + 6*u;
   }
+  /* Quarter views reserve the middle for the rider, even at 200% type. */
+  bool compact=players>=3;
+  float meter_y=cy-32*u;
   if (s->cb.n > 0 && s->st != SK_BAIL) {
     int base = 0;
     for (int k = 0; k < s->cb.n; k++) base += s->cb.it[k].points;
     commas(base, n, sizeof n);
     snprintf(b, sizeof b, "%s x %d", n, s->cb.n);
-    cw_text_metrics m = measure(b, big);
-    cy -= m.height;
-    text(b, cx, cy, big, rgba(1, 0.85f, 0.3f, 1), CW_ALIGN_CENTER);
-    char line[400];
-    sk_combo_text(s, line, sizeof line);
-    /* the newest tricks (the line keeps its end) */
-    const char *show = line;
-    while (strlen(show) > 90) { const char *p = strstr(show + 1, " + "); if (!p) break; show = p + 3; }
-    cw_text_style st = tstyle(body, rgba(1, 1, 1, 1));
-    st.wrap_width = R.w - pad * 4;
-    cw_text_metrics lm = cw_font_measure(F, show, &st);
-    cy -= lm.height + 2 * u;
-    text_wrap(show, R.x + pad * 2, cy, R.w - pad * 4, body, rgba(1, 1, 1, 1));
+    float amount=compact ? 32*u : big;
+    cw_text_metrics m = digits(b,amount);
+    cy -= m.height+6*u;
+    float nx=compact ? x+20*u : cx-m.width*.5f;
+    tag(nx-20*u,cy,m.width+30*u,m.height+6*u,10*u,ink);
+    number(b,nx,cy+3*u,amount,rgba(1,.82f,.22f,1));
+    if(compact) {
+      meter_y=cy+m.height*.5f;
+      const char *latest=s->cb.it[s->cb.n-1].name;
+      cy-=measure(latest,26*u).height+2*u;
+      text(latest,x+4*u,cy,26*u,rgba(1,1,1,1),CW_ALIGN_LEFT);
+    } else {
+      char line[400];
+      sk_combo_text(s, line, sizeof line);
+      /* the newest tricks (the line keeps its end) */
+      const char *show = line;
+      while (strlen(show) > 90) { const char *p = strstr(show + 1, " + "); if (!p) break; show = p + 3; }
+      cw_text_style st = tstyle(body, rgba(1, 1, 1, 1));
+      st.wrap_width = R.w - pad * 4;
+      cw_text_metrics lm = cw_font_measure(F, show, &st);
+      cy -= lm.height + 2 * u;
+      text_wrap(show, R.x + pad * 2, cy, R.w - pad * 4, body, rgba(1, 1, 1, 1));
+    }
   }
   /* the balance meter */
-  if (s->st == SK_GRIND) meter(cx, cy - 40 * u, fminf(R.w * 0.4f, 360 * u), 16 * u, clampf(s->bal, -1, 1), false, u);
+  if (s->st == SK_GRIND) {
+    /* Keep the rail contact and both feet visible in the chase view. */
+    float span=fminf(R.w*(compact ? .4f : .31f),360*u);
+    float mid=compact ? R.x+R.w-pad-span*.5f-12*u : cx+R.w*.255f;
+    meter(mid,compact ? meter_y : fminf(cy-40*u,R.y+R.h*.74f),
+          span,16*u,clampf(s->bal,-1,1),false,u);
+  }
   else if (s->manual) meter(cx + fminf(R.w * 0.22f, 220 * u), R.y + R.h * 0.55f, fminf(R.h * 0.35f, 260 * u), 16 * u, clampf(s->mbal, -1, 1), true, u);
   /* what a combo left when it banked, or the bail */
+  float next_y=R.y+R.h, left_y=goals.y+goals.h+6*u;
+  float right_y=R.y+pad+h+6*u;
   for (int k = 0; k < 4; k++) {
     popup *p = &POP[i][k];
     if (p->t <= 0) continue;
     p->t--;
     float a = clampf((float)p->t / 30.0f, 0, 1), rise = (float)(110 - p->t) * 0.4f * u;
-    float py = R.y + R.h * 0.38f - rise - (float)k * 50 * u;
+    float size=p->kind==0 ? big : body*1.1f;
+    cw_text_metrics m=measure(p->text,size);
+    float py=fminf(R.y+R.h*.38f-rise,next_y-m.height-4*u);
+    float px=cx;
+    /* At large text sizes the goal card can span the popup lane.
+     * Stack awards at its lower left so they clear the rider. */
+    if(compact){
+      px=R.x+R.w-pad-m.width*.5f;
+      py=right_y;
+      if(py+m.height>R.y+R.h*.5f) continue;
+      right_y=py+m.height+4*u;
+    } else if(goals.w && cx-m.width*.5f<goals.x+goals.w && py<goals.y+goals.h){
+      px=x+m.width*.5f;
+      py=left_y;
+      left_y+=m.height+4*u;
+      if(py+m.height>=cy) continue;
+    } else {
+      if(py<y) continue;
+      next_y=py;
+    }
     cw_color c = p->kind == 1 ? rgba(1, 0.4f, 0.35f, a) : p->kind == 2 ? rgba(0.6f, 1, 0.7f, a) : rgba(1, 0.92f, 0.45f, a);
-    text(p->text, cx, py, p->kind == 0 ? big : body * 1.1f, c, CW_ALIGN_CENTER);
+    text(p->text,px,py,size,c,CW_ALIGN_CENTER);
   }
 
   (void)t;
@@ -194,13 +318,24 @@ void hud_draw(const sim *S, int players, int phase, float t) {
   if (players == 3) {
     cw_rect R = cw_shell_shared_rect();
     cw_r2d_rect(R, rgba(0.05f, 0.07f, 0.14f, 1));
-    float y = R.y + R.h * 0.18f;
-    y += text(S->mode == MODE_FREE ? PARK_NAMES[S->park_id] : MODE_NAMES[S->mode], R.x + R.w * 0.5f, y, 40 * u, rgba(1, 0.82f, 0.3f, 1), CW_ALIGN_CENTER).height + 16 * u;
-    for (int i = 0; i < 3; i++) {
-      char b[64], n[32];
-      commas(S->s[i].score, n, sizeof n);
-      snprintf(b, sizeof b, "P%d  %s", i + 1, n);
-      y += text(b, R.x + R.w * 0.5f, y, 40 * u, pcol(i, 1), CW_ALIGN_CENTER).height + 6 * u;
+    float cx=R.x+R.w*.5f, width=R.w*.76f, row=R.h*.195f;
+    const char *title=S->mode==MODE_FREE ? PARK_NAMES[S->park_id] : MODE_NAMES[S->mode];
+    float title_size=36*u;
+    title_size*=fminf(1,width/measure(title,title_size).width);
+    text(title,cx,R.y+R.h*.14f-measure(title,title_size).height*.5f,title_size,
+         rgba(1,.82f,.3f,1),CW_ALIGN_CENTER);
+    for(int i=0;i<3;i++){
+      char seat[8], score[24];
+      snprintf(seat,sizeof seat,"P%d",i+1);
+      commas(S->s[i].score,score,sizeof score);
+      float x=cx-width*.5f, y=R.y+R.h*.285f+row*i;
+      float size=32*u, h=row-10*u;
+      cw_text_metrics pm=digits(seat,size), sm=digits(score,size);
+      cw_color paint=rgba(PLAYER_COL[i][0],PLAYER_COL[i][1],PLAYER_COL[i][2],1);
+      tag(x,y,width,h,12*u,rgba(.025f,.032f,.065f,1));
+      tag(x,y,pm.width+36*u,h,12*u,paint);
+      number(seat,x+24*u,y+(h-pm.height)*.5f,size,BG);
+      number(score,x+width-sm.width-18*u,y+(h-sm.height)*.5f,size,rgba(1,.98f,.92f,1));
     }
   }
   /* split lines between the views */
