@@ -415,8 +415,18 @@ static void grind_leave(skater *s, const park *k, v3 extra) {
   s->gap_from = -1;
 }
 
+/* Use the same pre-step distance as the HUD. A seam in long coping
+ * never awards an exit, nor does hopping straight back onto the tip. */
+float sk_rail_exit(const skater *s, const park *k) {
+  if (s->st != SK_GRIND || fabsf(s->gv) < 2) return -1;
+  const pedge *e = &k->e[s->edge];
+  if (s->gv > 0) return e->next < 0 ? (e->len-s->es)/s->gv : -1;
+  return e->prev < 0 ? s->es/-s->gv : -1;
+}
+
 static void grind_step(skater *s, const park *k, const input *in, bool pop) {
   const pedge *e = &k->e[s->edge];
+  float left = pop ? sk_rail_exit(s,k) : -1;
   s->grind_t++;
   s->grind_total_s += TICK_DT;
   /* along the edge: gravity, friction */
@@ -437,8 +447,14 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
     return;
   }
   if (pop) { /* jump off: up, and a little to the side the stick says */
-    v3 side = vnorm(vcross(e->t, e->up));
-    grind_leave(s, k, vadd(V(0, 3.6f, 0), vmul(side, in->sx * 1.4f)));
+    bool timed = s->grind_t > 15 && left >= 0 && left <= RAIL_POP_WINDOW;
+    if (timed) {
+      combo_add(s, "Last Bolt", 180);
+      s->ev |= EV_TIMED;
+    }
+    v3 side = vmul(vnorm(vcross(e->t, e->up)), signf(s->gv));
+    s->buf_grind = 0; /* a buffered catch must not undo a deliberate exit */
+    grind_leave(s, k, vadd(V(0, timed ? 4.55f : 3.6f, 0), vmul(side, in->sx * 1.4f)));
     s->ev |= EV_POP;
     return;
   }
@@ -707,6 +723,31 @@ void sk_step(skater *s, const park *k, const input *in) {
   bool flip_p = in->flip && !s->prev_flip, grab_p = in->grab && !s->prev_grab, grind_p = in->grind && !s->prev_grind;
   bool manual_p = in->manual && !s->prev_manual, reset_p = in->reset && !s->prev_reset;
   s->prev_ollie = in->ollie, s->prev_flip = in->flip, s->prev_grab = in->grab, s->prev_grind = in->grind, s->prev_manual = in->manual, s->prev_reset = in->reset;
+  /* Free skate stores the approach only. Never rewind scores, tokens,
+   * balance RNG or another player's run when retrying a spot. */
+  if (reset_p && s->mark.enabled && (in->grab || in->grind)) {
+    practice_mark *m = &s->mark;
+    if (in->grab) {
+      if (s->st == SK_ROLL && s->tri >= 0 && s->u.y > .85f && !s->manual && !s->crouch_t) {
+        m->p=s->p; m->v=s->v; m->f=s->f; m->u=s->u;
+        m->tri=s->tri; m->fakie=s->fakie; m->saved=true;
+        s->ev |= EV_MARK;
+      } else s->ev |= EV_BAD_MARK;
+    } else if (m->saved) {
+      memset(&s->cb,0,sizeof s->cb);
+      sk_place(s,k,m->p,yaw_of(m->fakie ? vmul(m->f,-1) : m->f),0);
+      /* Preserve the exact triangle even on stacked roof decks. */
+      s->p=s->safe_p=m->p; s->v=m->v; s->f=m->f; s->u=m->u;
+      s->tri=m->tri; s->fakie=m->fakie;
+      s->buf_flip=s->buf_grind=s->buf_grab=s->buf_manual=0;
+      s->crouch_t=s->air_t=0;
+      s->push_t=0;
+      s->runout=s->ollie_armed=false;
+      s->ev=EV_RETRY;
+      return;
+    } else s->ev |= EV_BAD_MARK;
+    reset_p=grab_p=grind_p=false;
+  }
   int dir = dir_of(in->sx, in->sy);
   if (grind_p) s->buf_grind = 10, s->grind_dir = dir;
   else if (s->buf_grind > 0) s->buf_grind--;
@@ -731,7 +772,8 @@ void sk_step(skater *s, const park *k, const input *in) {
   case SK_GRIND: {
     bool popn = in->ollie && !s->ollie_held_grind;
     if (!in->ollie) s->ollie_held_grind = false;
-    grind_step(s, k, in, popn);
+    /* Flip already queues the directional trick for the second air tick. */
+    grind_step(s, k, in, popn || flip_p);
     if (popn) s->ollie_held_grind = true;
     break;
   }
@@ -857,7 +899,18 @@ void sk_step(skater *s, const park *k, const input *in) {
       if (s->p.y > s->peak_y) s->peak_y = s->p.y;
     }
     if (s->st == SK_ROLL && (s->buf_manual > 0 || in->manual) && s->u.y > 0.85f) { /* held (or pressed just before) into a landing on the flat: straight into a manual */
+      /* Holding is the easy link. A fresh press in the last six ticks
+       * pumps a clean landing, with no extra multiplier for the timing. */
+      float speed = vlen(s->v);
+      bool pump = s->buf_manual >= 3 && !s->land_kind && s->cb.n && speed > 1;
       manual_start(s, in->sy < -0.4f ? 1 : 0);
+      if (pump) {
+        if (speed < PUSH_MAX) s->v = vmul(s->v, fminf(PUSH_MAX, speed+1.25f)/speed);
+        combo_item *item = &s->cb.it[s->manual_item];
+        item->points += 90;
+        snprintf(item->name, sizeof item->name, "Pumped %s", MANUAL_NAMES[s->manual_kind]);
+        s->ev |= EV_TIMED;
+      }
       s->buf_manual = 0;
       s->link_t = 0;
     } else if (s->st == SK_ROLL && s->buf_grind > 0) {

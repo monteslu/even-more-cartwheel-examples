@@ -394,6 +394,20 @@ void bot_tick(bot *b, const sim *S, int i, input *in) {
     /* after the feature: into a manual to link it; a sharp bot pops out of the manual with a flip and manuals again,
        a link or two, before it lets the combo bank and picks again */
     if (b->t == 1) b->link_pops = 0, b->link_crouch = 0;
+    /* A completed rail puts us in PH_LINK while still grinding. Only
+     * take the high exit when there's a clear, level rollout ahead. */
+    if (s->st == SK_GRIND && b->skill == 2 && s->grind_t >= 15) {
+      float left = sk_rail_exit(s,k);
+      if (left >= 0 && left <= RAIL_POP_WINDOW*.75f && fabsf(s->v.y) < .2f) {
+        phit h;
+        v3 ahead = vmul(s->v,1.12f);
+        if (park_ground(k,vadd(s->p,ahead),.1f,1.5f,&h) && h.n.y > .97f &&
+            !park_cast(k,s->p,ahead,1u << SURF_WALL,&h)) {
+          in->flip = true;
+          in->sx = 0;
+        }
+      }
+    }
     bool flat = s->u.y > 0.9f;
     /* an edge ahead (a roof's, a deck's): brake before it */
     bool edge = false;
@@ -427,6 +441,14 @@ void bot_tick(bot *b, const sim *S, int i, input *in) {
       in->grab = false;
       if (s->air_t == 2 && b->link_pops > 0) in->flip = true, in->sx = 0;
       if (s->v.y < -0.5f && b->link_pops > 0) in->manual = true; /* held into the landing */
+      if (!b->link_pops && s->flip >= 0 && s->v.y < -1 && b->skill == 2) {
+        /* Pump a flip-out only with room to roll away on the flat. */
+        phit h, end;
+        v3 ahead = vmad(s->p,s->v,.06f);
+        if (park_ground(k,ahead,.12f,.08f,&h) && h.n.y>.97f &&
+            park_ground(k,vmad(h.p,V(s->v.x,0,s->v.z),.7f),.2f,.2f,&end) && end.n.y>.97f)
+          in->manual = true;
+      }
     }
     if (b->t > 70 && s->st != SK_GRIND && s->st != SK_AIR && !s->manual) b->phase = PH_PICK;
     if (b->t > 400) b->phase = PH_PICK;

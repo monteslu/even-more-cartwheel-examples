@@ -1311,7 +1311,7 @@ static float sstep_v(float a, float b, float x) {
   return t * t * (3 - 2 * t);
 }
 static void interp(const skater *a, const skater *b, float al, v3 *p, v3 *f, v3 *u) {
-  bool jump = vlen(vsub(a->p, b->p)) > 3.0f; /* a reset or a respawn: no slide across the park */
+  bool jump = (b->ev & EV_RETRY) || vlen(vsub(a->p, b->p)) > 3.0f; /* a reset or a respawn: no slide across the park */
   if (jump) al = 1;
   *p = vlerp(a->p, b->p, al);
   *f = vnorm(vlerp(a->f, b->f, al));
@@ -1394,7 +1394,7 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   v3 want_h = sp > 1.0f ? vmul(travel, 1.0f / sp) : (vlen(V(k->f.x, 0, k->f.z)) > 0.3f ? vnorm(V(k->f.x, 0, k->f.z)) : s->cam_h);
   if (k->fakie && sp <= 1.0f) want_h = vmul(want_h, -1);
   /* a jump (a start point, back on the board after a bail): a cut, not a slide across the park */
-  if (s->cam_init && vlen(vsub(p, s->last_p)) > 3.0f) s->cam_init = false, s->cam_fwd_ok = false;
+  if (s->cam_init && ((k->ev & EV_RETRY) || vlen(vsub(p, s->last_p)) > 3.0f)) s->cam_init = false, s->cam_fwd_ok = false;
   s->last_p = p;
   if (!s->cam_init) s->cam_h = want_h;
   bool hold = (k->st == SK_AIR && k->vert) || (k->st == SK_ROLL && k->u.y < 0.5f) || k->st == SK_BAIL;

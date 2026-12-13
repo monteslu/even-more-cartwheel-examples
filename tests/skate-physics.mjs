@@ -49,4 +49,7 @@ for (const s of lines.filter((s) => s.solver !== 'box3d')) {
   else { bad++; console.log(`CONTROL PASSED (a failure): ${line}`); }
 }
 if (lines.length !== 3) { console.log(`FAIL expected three solvers, got ${lines.length}`); bad++; }
+const links = spawnSync(exe, ['links'], { encoding: 'utf8' });
+process.stdout.write(links.stdout);
+if (links.status !== 0) { console.error('FAIL rail exits, pumps or practice starts', links.stderr); bad++; }
 process.exit(bad ? 1 : 0);

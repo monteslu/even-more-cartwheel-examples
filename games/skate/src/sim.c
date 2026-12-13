@@ -74,6 +74,7 @@ void sim_step(sim *S, const input in[MAXP]) {
   }
   S->tick++;
   for (int i = 0; i < S->players; i++) {
+    S->s[i].mark.enabled = S->mode == MODE_FREE;
     sk_step(&S->s[i], &S->k, &in[i]);
     goals(S, i);
   }

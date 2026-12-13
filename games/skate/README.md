@@ -16,6 +16,14 @@ Controls (pad, keyboard): steer with the stick or d-pad (WASD, arrows). Press fo
 (J), east grabs (L), north grinds (I), either shoulder is a manual (U, O), back goes to a start point (R). The stick
 picks which flip or grab, and spins in the air.
 
+**Try a rail line.** Jump toward a rail and press grind. Watch the thin strip under the balance meter.
+When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap manual just before landing
+to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
+Press manual again to finish the line and bank the score.
+
+In Free Skate, hold grab and tap back while rolling to save your approach. Hold grind and tap back to
+retry at the same speed, even after a fall. Each player has a separate start for the current run.
+
 `DESIGN.md` has the rules, the parks, how the board works, how the riders are posed and the tests. `tools/chars/make-skaters.mjs` makes the four
 skaters; `tools/make-art.sh` makes the launcher art from the game's own frames.
 

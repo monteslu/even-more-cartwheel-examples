@@ -219,12 +219,28 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   float cx = R.x + R.w * 0.5f, cy = R.y + R.h - pad;
   /* Teach the first push and jump, then the tricks. Keep one line below
    * the wheels, leaving the shoulders and feet clear in split screen. */
-  if (S->tick < TPS * 9 && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  bool rail = s->st == SK_GRIND;
+  bool link = s->st == SK_AIR && s->cb.n && !s->vert && S->tick < TPS*20;
+  bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
+  if ((S->tick < TPS * 9 || rail || link || practice) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
                                "{flip} flip   {grab} grab   {manual} manual   {reset} start point, hold: setup";
     float a = clampf(fabsf((float)S->tick - split) / 12, 0, 1) * clampf((float)(TPS * 9 - S->tick) / 40, 0, 1);
+    if (practice) {
+      line = "{grab} + {reset} save start    {grind} + {reset} retry";
+      a = clampf((TPS*15-S->tick)/24.f,0,1);
+    }
+    if (link) {
+      line = "{manual} tap just before landing to pump";
+      a = 1;
+    }
+    if (rail) {
+      line = sk_rail_exit(s,&S->k) < 0 ? "{flip} flip out   {ollie} pop" :
+          "{flip} flip out   {ollie} pop   Aim for gold";
+      a = 1;
+    }
     float size = 26 * u;
     float fit = (R.w - 2 * pad) / (cw_prompt_text_size(F,line,i,size).x + size*.6f);
     cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
@@ -267,8 +283,20 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     /* Keep the rail contact and both feet visible in the chase view. */
     float span=fminf(R.w*(compact ? .4f : .31f),360*u);
     float mid=compact ? R.x+R.w-pad-span*.5f-12*u : cx+R.w*.255f;
-    meter(mid,compact ? meter_y : fminf(cy-40*u,R.y+R.h*.74f),
-          span,16*u,clampf(s->bal,-1,1),false,u);
+    float y = compact ? meter_y : fminf(cy-40*u,R.y+R.h*.74f);
+    meter(mid,y,span,16*u,clampf(s->bal,-1,1),false,u);
+    /* The final second on a dead end. The white cursor enters the
+     * gold zone just as a pop can earn Last Bolt. */
+    float left = sk_rail_exit(s,&S->k);
+    if (left >= 0) {
+      float x0=mid-span*.5f, y0=y+22*u;
+      cw_r2d_rect(cw_rect_make(x0-2*u,y0-2*u,span+4*u,10*u),ink);
+      cw_r2d_rect(cw_rect_make(x0,y0,span,6*u),rgba(.38f,.49f,.59f,1));
+      if (s->grind_t >= 15)
+        cw_r2d_rect(cw_rect_make(x0+span*(1-RAIL_POP_WINDOW),y0-2*u,span*RAIL_POP_WINDOW,10*u),rgba(1,.72f,.07f,1));
+      float x1=x0+span*(1-fminf(1,left));
+      cw_r2d_rect(cw_rect_make(x1-3*u,y0-4*u,6*u,14*u),rgba(1,1,1,1));
+    }
   }
   else if (s->manual) meter(cx + fminf(R.w * 0.22f, 220 * u), R.y + R.h * 0.55f, fminf(R.h * 0.35f, 260 * u), 16 * u, clampf(s->mbal, -1, 1), true, u);
   /* what a combo left when it banked, or the bail */

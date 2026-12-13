@@ -418,6 +418,9 @@ static void run_update(void) {
       snprintf(b, sizeof b, "+%d", s->last_banked);
       hud_popup(i, b, s->last_banked, 0);
     }
+    if (s->ev & EV_MARK) hud_popup(i, "Start saved", 0, 2);
+    if (s->ev & EV_RETRY) hud_popup(i, "Retry", 0, 2);
+    if (s->ev & EV_BAD_MARK) hud_popup(i, in[i].grab ? "Save on flat ground" : "Save a start first", 0, 1);
     if (s->ev & EV_LOST) hud_popup(i, "BAIL", 0, 1);
     if (s->ev & EV_TOKEN) hud_popup(i, "TOKEN", 0, 2);
     if ((s->ev & EV_GAP) && !(s->ev & EV_COMBO)) hud_popup(i, "GAP", 0, 2);

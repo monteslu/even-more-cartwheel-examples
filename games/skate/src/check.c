@@ -1,5 +1,6 @@
 /* skate_check: the simulation's checks, native, no window and no GPU (tests/skate-*.mjs run it).
  *
+ *   skate_check links           rail exits, manual timing and Free Skate practice starts
  *   skate_check phys            the board controller against ramp physics: a quarter pipe's apex is v^2 / 2g and it
  *                               gives the speed back; no hop on a transition; vert air comes back down onto the ramp;
  *                               no shot passes through a landing slope at mega ramp speeds; a rail snaps the board within
@@ -134,6 +135,125 @@ static void slope_shots(int *through, int *total, int *bad_land) {
         if (s.bails) (*bad_land)++;
       }
   park_free(&k);
+}
+
+/* Approach the test bar from either end, lock on, flip out, land in
+ * a manual, then cash out. Replay the descent with different inputs. */
+static int cmd_links(void) {
+  park k = {0};
+  test_rail(&k);
+  int errors = 0;
+#define EXPECT(x) do { if (!(x)) { fprintf(stderr,"links line %d: %s\n",__LINE__,#x); errors++; } } while(0)
+  for (int dir=-1; dir<=1; dir+=2) {
+    skater ride = {0};
+    sk_place(&ride,&k,V(0,0,0),0,0);
+    ride.st = SK_AIR;
+    ride.p = ride.takeoff = V(0,1,0);
+    ride.v = V(0,-1,6*dir);
+    ride.f = V(0,0,dir);
+    ride.air_t = 5;
+    sk_step(&ride,&k,&(input){.grind=true});
+    EXPECT(ride.st==SK_GRIND);
+    for(int i=0; i<2*TPS && sk_rail_exit(&ride,&k)>.21f; i++) sk_step(&ride,&k,&NOIN);
+    EXPECT(sk_rail_exit(&ride,&k)>.20f && sk_rail_exit(&ride,&k)<.22f);
+    skater early=ride;
+    sk_step(&early,&k,&(input){.flip=true});
+    EXPECT(early.st==SK_AIR && !(early.ev&EV_TIMED));
+    sk_step(&ride,&k,&NOIN);
+    EXPECT(sk_rail_exit(&ride,&k)>0 && sk_rail_exit(&ride,&k)<=RAIL_POP_WINDOW);
+    if (ride.st!=SK_GRIND) continue;
+    pedge *e=&k.e[ride.edge];
+    int *join=ride.gv>0 ? &e->next : &e->prev;
+    *join=ride.edge;
+    EXPECT(sk_rail_exit(&ride,&k)<0);
+    *join=-1;
+    skater tip=ride;
+    tip.grind_t=3;
+    sk_step(&tip,&k,&(input){.flip=true});
+    EXPECT(tip.st==SK_AIR && !(tip.ev&EV_TIMED));
+    skater jump=ride;
+    sk_step(&jump,&k,&(input){.ollie=true});
+    EXPECT(jump.st==SK_AIR && (jump.ev&EV_TIMED) && jump.v.y>early.v.y+.8f);
+    skater late=ride;
+    for(int i=0;i<20 && late.st==SK_GRIND;i++) sk_step(&late,&k,&NOIN);
+    EXPECT(late.st==SK_AIR && late.cb.n==1);
+    sk_step(&ride,&k,&(input){.flip=true,.sy=1});
+    EXPECT(ride.st==SK_AIR && (ride.ev&EV_TIMED) && ride.cb.n==2);
+    skater coast=ride;
+    int air=0;
+    while(coast.st==SK_AIR && air<2*TPS) { sk_step(&coast,&k,&NOIN); air++; }
+    EXPECT(coast.st==SK_ROLL && coast.cb.n==3 && !strcmp(coast.cb.it[2].name,"Corkscrew"));
+    skater landing=ride;
+    for (int t=1;t<air;t++) sk_step(&landing,&k,&NOIN);
+    for (int speed=8;speed<=11;speed+=3) {
+      skater fast=landing;
+      fast.v.z=dir*speed;
+      sk_step(&fast,&k,&(input){.manual=true,.sy=-1});
+      EXPECT(fast.manual && fast.manual_kind==1 && (fast.ev&EV_TIMED));
+      EXPECT(fabsf(vlen(fast.v)-(speed==8 ? 9 : 11))<.02f);
+    }
+    skater sketch=landing;
+    sketch.f=V(.6f,0,dir*.8f);
+    sk_step(&sketch,&k,&(input){.manual=true});
+    EXPECT(sketch.manual && sketch.land_kind && !(sketch.ev&EV_TIMED));
+    for(int lead=0; lead<=7; lead++) {
+      skater s=ride;
+      for(int t=1;t<=air;t++) sk_step(&s,&k,&(input){.manual=t>=air-lead});
+      EXPECT(s.st==SK_ROLL && s.manual && s.cb.n==4);
+      EXPECT(!!(s.ev&EV_TIMED)==(lead<6));
+      EXPECT(fabsf(vlen(s.v)-vlen(coast.v)-(lead<6?1.25f:0))<.01f);
+      EXPECT(s.cb.it[3].points==(lead<6?150:60));
+      if(!lead) {
+        char line[256];
+        sk_combo_text(&s,line,sizeof line);
+        printf("%+d %s = %d, %.2f m/s\n",dir,line,sk_combo_value(&s.cb),vlen(s.v));
+        skater bail=s;
+        sk_force_bail(&bail);
+        EXPECT(bail.score==0 && bail.cb.n==0);
+      }
+      for(int t=0;t<24;t++) sk_step(&s,&k,&(input){.manual=t==12});
+      EXPECT(s.score>0 && !s.cb.n && !s.bails);
+    }
+  }
+  /* Mark a moving approach, then retry during a bail. Only the rider's
+   * position and motion should come back. A second player stays put. */
+  static sim run;
+  sim_init(&run, PARK_SUNNY, MODE_FREE, 2);
+  input pad[MAXP] = {0};
+  skater *p=&run.s[0];
+  pad[0].sy=1;
+  for (int i=0;i<40;i++) sim_step(&run,pad);
+  v3 start=p->p, speed=p->v, nose=p->f;
+  EXPECT(vlen(speed)>1);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT((p->ev&EV_MARK) && p->mark.saved && !run.s[1].mark.saved);
+  pad[0]=NOIN;
+  for (int i=0;i<24;i++) sim_step(&run,pad);
+  EXPECT(vlen(vsub(p->p,start))>.4f);
+  sk_force_bail(p);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT((p->ev&EV_BAD_MARK) && vlen(vsub(p->mark.p,start))<.0001f);
+  pad[0]=NOIN;
+  sim_step(&run,pad);
+  p->score=321;
+  p->tokens=3;
+  pad[0]=(input){.grind=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(p->st==SK_ROLL && (p->ev&EV_RETRY) && !p->cb.n);
+  EXPECT(p->bails==1 && p->score==321 && p->tokens==3);
+  EXPECT(vlen(vsub(p->p,start))<.0001f && vlen(vsub(p->v,speed))<.0001f && vlen(vsub(p->f,nose))<.0001f);
+  sim_step(&run,pad);
+  EXPECT(!(p->ev&EV_RETRY) && !p->buf_grind);
+  sim_init(&run,PARK_SUNNY,MODE_ATTACK,1);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(!p->mark.saved && p->spawn_i==1);
+  sim_free(&run);
+#undef EXPECT
+  park_free(&k);
+  return errors!=0;
 }
 
 /* air toward a rail from the side at offset off and angle ang: did it lock on? */
@@ -732,6 +852,7 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  if (argc >= 2 && !strcmp(argv[1], "links")) return cmd_links();
   if (argc >= 2 && !strcmp(argv[1], "phys")) return cmd_phys();
   if (argc >= 2 && !strcmp(argv[1], "runout")) { g_no_runout = getenv("SKATE_NO_RUNOUT") != NULL; return cmd_runout(); }
   if (argc >= 2 && !strcmp(argv[1], "auto")) return cmd_auto(argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 2, argc > 4 ? atoi(argv[4]) : 1500);

@@ -254,7 +254,14 @@ extern const char *const GRIND_NAMES[];
 extern const char *const MANUAL_NAMES[];
 
 enum { BANK_TICKS = 150 };
+typedef struct practice_mark {
+  bool enabled, saved, fakie;
+  v3 p, v, f, u;
+  int tri;
+} practice_mark;
+
 typedef struct skater {
+  practice_mark mark;
   int st;
   v3 p, v;            /* the board's contact point (bottom middle) and velocity */
   v3 f, u;            /* the board's nose and up */
@@ -334,7 +341,8 @@ typedef struct skater {
 } skater;
 
 enum { EV_POP = 1, EV_LAND = 2, EV_BAIL = 4, EV_GRIND_ON = 8, EV_GRIND_OFF = 16, EV_TRICK = 32, EV_COMBO = 64, EV_TOKEN = 128, EV_GAP = 256, EV_PUSH = 512,
-       EV_WALL = 1024, EV_MANUAL = 2048, EV_SKETCH = 4096, EV_LOST = 8192 };
+       EV_WALL = 1024, EV_MANUAL = 2048, EV_SKETCH = 4096, EV_LOST = 8192, EV_TIMED = 16384,
+       EV_MARK = 32768, EV_RETRY = 65536, EV_BAD_MARK = 131072 };
 
 typedef struct physparams { bool no_friction, no_substeps, no_smooth, no_sweep; } physparams;
 extern physparams g_phys;
@@ -351,6 +359,8 @@ const char *sk_state_name(int st);
 /* the combo text ("Twistflip + 360 + Twin Truck") into out */
 void sk_combo_text(const skater *s, char *out, size_t cap);
 int sk_combo_value(const combo *c);
+#define RAIL_POP_WINDOW .20f
+float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, -1 on a through segment */
 
 /* ── the run (sim.c): players, modes, the clock, goals ────────────── */
 enum { MODE_FREE, MODE_ATTACK, MODE_BATTLE, MODE_COUNT };

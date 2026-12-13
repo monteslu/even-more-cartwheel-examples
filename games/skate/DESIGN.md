@@ -13,7 +13,9 @@ score. Everything is original: the parks, the skaters, the trick names.
 | flip (the stick picks which: nine flips) | west |
 | grab, held for points (the stick picks which: nine grabs) | east |
 | grind, near a rail, a ledge's lip or a coping | north |
-| manual (or hold it into a landing to land in one) | either shoulder |
+| pop out of a grind or launch directly into a directional flip | south or west |
+| manual (hold for a link, tap just before landing for a pump) | either shoulder |
+| Free Skate only, save a rolling start or retry it | hold east or north respectively and tap back |
 | back to a start point (each press the next one) | back |
 | pause (in a run the menu also has Restart run, and Change park back to the setup) | start |
 
@@ -28,6 +30,23 @@ little (just past sketchy, a flip a few frames short, a grab let go late) at a p
 onto ground flat enough to run on is a run-out: the rider steps off and runs it out on foot and is back on the board
 at a jog after 0.9 s, where a fall takes 1.6 (tests/skate-runout.mjs). The same trick twice in one
 combo is worth half, then a quarter.
+
+### Rail exits and landing timing
+
+A fresh flip press on a grind launches the board and queues the stick-selected flip. Pop still gives a
+plain exit. Either can earn Last Bolt after a quarter second of grinding at 2 m/s or faster. A thin
+bar below the balance meter tracks the last second before an open rail end. The final 0.20 s is gold.
+Launching there adds a 180-point trick and raises the vertical impulse from 3.6 to 4.55 m/s. A join
+between rail segments gives no bonus. Timing uses travel direction, including on reversed runs.
+
+For a pumped manual, press either shoulder in the six ticks ending at touchdown. A clean, rolling
+landing with a live combo adds 90 points to the manual after repeat discounts. The rider gains up to
+1.25 m/s, capped at normal push speed. Faster riders keep their speed. Holding early still links.
+Both rewards stay at risk until the combo banks. A higher chime confirms a timed input.
+
+Free Skate practice starts keep position, velocity, facing, stance and surface for one rider. Save on
+four wheels on flat or gentle ground. Retrying drops the active combo and clears queued tricks.
+Collected tokens, banked points and bails stay recorded. A new run clears the starts.
 
 Modes: free skate (no clock), score attack (two minutes, the park's seven goals: three scores, its five tokens, a
 10,000 point combo, its named gap, a grind of its named rail held long enough; the park's high score saved), score

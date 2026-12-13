@@ -137,6 +137,7 @@ void audio_events(const sim *S, int players) {
     uint32_t e = S->s[i].ev;
     if (!e) continue;
     if (e & EV_POP) play(s_pop, 0.5f * g, 1);
+    if (e & EV_TIMED) play(s_bank, 0.34f * g, 1.55f);
     if (e & EV_LAND) play(s_land, 0.6f * g, 1);
     if (e & EV_BAIL) play(s_bail, 0.8f * g, 1);
     if (e & EV_TOKEN) play(s_token, 0.7f * g, 1);
