@@ -203,6 +203,7 @@ second, to the side it last swung to. They pull in when a wall is in the way. No
 | tests/skate-parks.mjs | nothing floats, every line skateable, the bots' routes between lines hold; four controls (a straight-line planner among them) and each park's bake made for its shape (a lifted piece as the control) |
 | tests/skate-soak.mjs | 30 game minutes at 1 to 4 players, every park; a NaN control |
 | tests/skate-brake.mjs | checks rear sole height, clearance, weight shift and direct push reversals in regular and goofy stances |
+| tests/skate-strides.mjs | tracks both forefeet through four pavement contacts and a staggered remount, checks forward board travel in regular and goofy stances |
 | tests/skate-feel.mjs | a person's twelve seconds on a pad, and a bot on a rail and on a quarter pipe: every trick lands, the camera never jerks, the feet stay on the deck and stand where a skater's do in every state (each sole over the front bolts to the nose or the back bolts to the tail, across the deck's middle, on its top: measured on the posed skeleton); a mistimed flip and the feet together in the deck's middle as the controls |
 | tests/skate-gates.json | the auto cart on every host, frames and simulation state exact |
 | tests/skate-perf.mjs | the 890M at 1080p High, four-way split |

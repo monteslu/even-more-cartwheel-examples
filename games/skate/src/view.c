@@ -1522,19 +1522,25 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     v3 p, f, u;
     interp(&prev[i], k, alpha, &p, &f, &u);
     v3 bp = p, bf = f, bu = u; /* the board's own placement (a bail throws it off the rider) */
-    float run_w = 0, roll_d = 0; /* a run-out: the rider turned to run (0 .. 1), the board rolled on ahead of it (metres) */
+    float run_tick = 0, wheel_delta = 0;
     if (k->st == SK_BAIL && k->runout && VW.k) {
-      /* a run-out: the board rolls on ahead on its wheels while the rider runs after it, and is back under the feet as
-         the rider steps on again */
       phit gh;
-      v3 n = park_ground(VW.k, p, 0.5f, 3.0f, &gh) ? gh.n : V(0, 1, 0);
-      float bt = (float)k->bail_t + alpha;
-      roll_d = 1.4f * cw_sin(PI_F * clampf(bt / (float)RUNOUT_TICKS, 0, 1));
-      v3 ff = vperp(f, n);
-      if (vlen(ff) < 0.2f) ff = vperp(V(1, 0, 0), n);
-      ff = vnorm(ff);
-      bp = vadd(park_ground(VW.k, p, 0.5f, 3.0f, &gh) ? gh.p : p, vmul(ff, roll_d)), bf = ff, bu = n;
-      run_w = sstep_v(0, 8, bt) * (1 - sstep_v((float)RUNOUT_TICKS - 12, (float)RUNOUT_TICKS, bt));
+      if (park_ground(VW.k, p, .5f, 3, &gh)) p = gh.p, u = gh.n;
+      f = vperp(f,u);
+      if (vlen(f) < .2f) f = vperp(V(1,0,0),u);
+      f = vnorm(f);
+      /* Lose at most 50 cm over 35 ticks. Even the peak closing
+       * speed (1.29 m/s) stays below the jog in skater.c. */
+      run_tick = k->bail_t+alpha;
+      float distance = fminf(.50f,.14f*vlen(k->bail_v));
+      float lead = distance*sstep_v(0,10,run_tick)*(1-sstep_v(10,45,run_tick));
+      float span = run_tick < 10 ? 10 : -35;
+      float phase = clampf((run_tick < 10 ? run_tick : run_tick-45)/span,0,1);
+      wheel_delta = distance*6*phase*(1-phase)*TPS/span;
+      bp = vadd(p,vmul(f,lead)), bf = f, bu = u;
+#ifdef SKATE_AUTOPILOT
+      if (getenv("SKATE_RUNLOG")) fprintf(stderr,"run-board %.4f %.6f\n",run_tick,vdot(bp,f));
+#endif
     } else if (k->st == SK_BAIL && VW.k) {
       /* a bail: the board gets away from the rider, lying on the ground and spinning out as it slides */
       phit gh;
@@ -1583,12 +1589,12 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     }
     s->drawn_f = f;
     if (k->st != SK_AIR) s->rig.on_bar = bar;
-    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
+    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, run_tick, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
     /* Signed speed reverses the printed bands when rolling fakie.
      * The wheels freewheel through a jump, independent of vertical speed. */
-    if (k->st == SK_ROLL || (k->st == SK_BAIL && k->runout)) s->wheel_speed = vdot(k->v,k->f);
+    if (k->st == SK_ROLL || (k->st == SK_BAIL && k->runout)) s->wheel_speed = vdot(k->v,k->f)+wheel_delta;
     else s->wheel_speed *= 1-.38f*pose_dt;
     s->wheel_a = fmodf(s->wheel_a + s->wheel_speed*pose_dt/BOARD_WHEEL_R, 2*PI_F);
     wheel_motion(s,k,s->wheel_a);
@@ -1606,7 +1612,6 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     /* the rider stands on the deck, turned with the board (not its flips) */
     v3 side = vcross(f, u);
     t3_quat q = quat_basis(f, u, side);
-    if (run_w > 0) q = t3_quat_slerp(q, quat_basis(vmul(side, -1), u, f), run_w); /* running: facing the run */
     v3 rp = vadd(p, vmul(u, DECK_Y));
     cw_node3d_set_position(s->rider, rp);
     cw_node3d_set_quaternion(s->rider, q);

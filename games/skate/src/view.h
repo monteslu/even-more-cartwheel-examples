@@ -122,8 +122,9 @@ typedef struct rig {
   int mate[RIG_MAXB];         /* each bone's partner on the other side (itself on the middle line) */
   t3_quat rest_mrot[RIG_MAXB]; /* the rest pose, model space */
   t3_vec3 rest_mpos[RIG_MAXB];
-  /* a run-out (a near miss landed on foot): the stride's phase */
-  float run_ph;
+  /* Forefoot contacts on either side of a running stride. */
+  v3 run_anchor[2];
+  int run_plant[2];
   /* Render-space contact and the isolated toe-off pose for recovery. */
   v3 anchor, step, off;
   float toe, release, off_toe;
@@ -131,7 +132,7 @@ typedef struct rig {
 } rig;
 bool rig_bind(rig *r, t3_object *model);
 /* the body, and the board's placement under it (board_q, board_p), from the board's state */
-void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward, v3 normal);
+void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 origin, v3 forward, v3 normal);
 /* how far a foot's sole is outside where a skater's foot goes on the deck (metres, 0 inside); *which 1 front, 2 back */
 float rig_foot_place(const rig *r, int *which);
 float deck_top(float x); /* the deck's top over the trucks' plane at x along it */
