@@ -2,7 +2,7 @@
 
 ## 0.81.1
 
-- **Ember Throne**: softer bright foliage and cooler shade in the woodland, with the ferns under tall glowcaps lit. The Tidecaller is framed against stone with her violet robe restored in the court light, and her robe follows her legs on stairs and turns. The Lancer's coat settles faster after a stop. Both shortcut doors are framed in oak and gold trim.
+- **Ember Throne**: softer bright foliage and cooler shade in the woodland, with the ferns under tall glowcaps lit. The Tidecaller is framed against stone with her violet robe restored in the court light, and her robe follows her legs on stairs and turns. The Lancer's coat settles faster after a stop. Both shortcut doors are framed in oak and gold trim. Jade petals and bronze seams stand out against dark stone in the temple court.
 
 ## 0.81.0
 

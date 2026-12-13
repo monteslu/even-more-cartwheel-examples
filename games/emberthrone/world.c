@@ -1692,6 +1692,15 @@ static void paint_land(void) {
         float turf = reach*smooth01(2.7f,4.6f,width)*(1-smooth01(6,9,width));
         if (turf>.12f && slope<.7f) base=7, over=0, blend=(int)(255*turf);
       }
+      /* Water gathers in the joints outside the lotus. Keep a dry
+       * border around the inlay and break up the long runs of cobbles. */
+      if (rgn[i] == RG_MARSH && base == 6 && !bl[i]) {
+        float r = sqrtf(dist2(x,z,276,276));
+        float damp = fbm(x/4.f,z/5.f,1853,3);
+        float edge = smooth01(11,17,r+3*(damp-.5f));
+        over = 5;
+        blend = (int)(255*(.18f+.24f*damp+.52f*edge*smooth01(.23f,.69f,damp)));
+      }
       /* Weather the joints around the brass dial. Keep the swept
        * paving at its rim and let damp soil spread in from the verge. */
       if (rgn[i] == RG_SPIRE && base == 6 && !bl[i]) {
@@ -2304,8 +2313,8 @@ static void lotus_court(void) {
   mbuf *b = &MB[RG_MARSH][MT_FLAG];
   enum { SECTORS = 96 };
   static const float palette[][3] = {
-    { .15f,.31f,.37f }, { 1.68f,.97f,.34f }, { .38f,.73f,.68f },
-    { .94f,1.18f,1.14f }, { .25f,.26f,.42f }, { .42f,.51f,.6f }
+    { .10f,.21f,.24f }, { 1.23f,.64f,.22f }, { .22f,.59f,.54f },
+    { .57f,.86f,.76f }, { .14f,.19f,.24f }, { .28f,.44f,.44f }
   };
   static const int stone[] = { 1,0,1,2,1,3,1,4,1,0,1,5,0,1,4 };
   /* Top faces share their positions at every course. The outer lip
@@ -2330,9 +2339,31 @@ static void lotus_court(void) {
         int p = b->nv++;
         b->p[p*3] = 276+dx, b->p[p*3+1] = radial == (int)CW_ARRAY_LEN(stone) ? 10.95f : 11.027f, b->p[p*3+2] = 276+dz;
         b->n[p*3] = 0, b->n[p*3+1] = 1, b->n[p*3+2] = 0;
-        b->uv[2*p] = dx/6+k*.15f, b->uv[2*p+1] = dz/6+(i/6)*.27f;
+        /* Cut each inlay from the face of a single flag. Leave
+         * the rough joints in the dark bed between the petals. */
         float tint = value;
-        if (k == 3 || k == 5) tint *= (.55f+.43f*(j/2))*(i%12 < 6 ? 1 : .76f);
+        if (colour == 4) {
+          b->uv[2*p] = dx/3.8f;
+          b->uv[2*p+1] = dz/3.8f;
+        } else {
+          float offset = .019f*(hash01(i,k,941)-.5f);
+          /* Preserve texel scale through the narrow end of a petal.
+           * Project the centre disk in one piece to avoid a pinwheel. */
+          if (k < 3) {
+            b->uv[2*p] = .45f+.027f*dx;
+            b->uv[2*p+1] = .29f+.027f*dz;
+          } else {
+            float size = .031f / fmaxf(1, (r[k+1]-r[k])*.31f);
+            b->uv[2*p] = .45f+offset+(side-.5f)*size*r[radial]*CW_TAU/SECTORS;
+            b->uv[2*p+1] = .29f+offset+size*(r[radial]-.5f*(r[k]+r[k+1]));
+          }
+          tint *= .84f+.18f*hash01(i,k,942);
+          if (colour == 1) tint *= j/2 ? 1.3f : .61f;
+          if (k == 3 || k == 5) {
+            float fold = k == 3 ? v : 1-v;
+            tint *= (.55f+.45f*(j/2))*(.72f+.48f*fold)*(i%12 < 6 ? 1 : .73f);
+          }
+        }
         for (int n = 0; n < 3; n++) b->c[3*p+n] = palette[colour][n]*tint;
       }
       uint32_t ix[] = {first,first+1,first+2,first+2,first+1,first+3};
@@ -2382,7 +2413,7 @@ static void tide_temple(void) {
    * Keep the moon, mosaic and stair treads out of this stain. */
   for (int j = piers; j < base->nv; j++) {
     float dry = smooth01(8, 15, base->p[3*j+1]);
-    float stone = .43f + .29f*dry;
+    float stone = .24f + .39f*dry;
     base->c[3*j] *= .58f*stone;
     base->c[3*j+1] *= .84f*stone;
     base->c[3*j+2] *= stone;
@@ -2455,7 +2486,7 @@ static void build_marsh(void) {
   /* Water-darkened stone along the quay. Keep the upper moon
    * pale against the bronze ribs and leave the lilies untouched. */
   for (int j = masonry; j < quay->nv; j++) {
-    float patina = .23f + .35f*smooth01(9, 21, quay->p[3*j+1]);
+    float patina = .105f + .48f*smooth01(10, 22, quay->p[3*j+1]);
     quay->c[3*j] *= .66f*patina;
     quay->c[3*j+1] *= .91f*patina;
     quay->c[3*j+2] *= patina;
