@@ -34,3 +34,21 @@ for (let b = 0; b < N; b++)
       plaza.push(c.map((x) => x.toFixed(6)).join(' '));
     }
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'plaza.cube'), plaza.join('\n') + '\n');
+
+// Sunnyside faces into the afternoon sun. Preserve colour in the
+// rider's shaded clothing, then separate the warm midtones from the
+// highlights on the concrete. Keep black and white anchored.
+const coast = lines.slice(0, 4);
+coast[0] = 'TITLE "Sunnyside"';
+for (let b = 0; b < N; b++)
+  for (let g = 0; g < N; g++)
+    for (let r = 0; r < N; r++) {
+      const c = [r, g, b].map((x, i) => {
+        const v = x / (N - 1);
+        const contrast = v * v / (v * v + (1 - v) * (1 - v));
+        const fill = [0.40, 0.51, 0.66][i] * v * (1 - v) ** 6;
+        return .18 * v + .82 * contrast + fill;
+      });
+      coast.push(c.map((x) => x.toFixed(6)).join(' '));
+    }
+writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'coast.cube'), coast.join('\n') + '\n');

@@ -465,7 +465,8 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
     if (cw_node_valid(VW.dome[k])) cw_node_free(VW.dome[k]);
   mesh_build b = { 0 };
   /* the dome is unlit: it holds its brightness whatever the park's exposure, a bright sky over a darker ground */
-  float sk = 2.5f * cw_pow(2.0f, -md->exposure), ck = sk * 1.1f;
+  bool coast = md == scenery_mood_of(PARK_SUNNY);
+  float sk = (coast ? 2.15f : 2.5f) * cw_pow(2.0f, -md->exposure), ck = sk * 1.1f;
   sk /= 1.0f - DITHER_K; /* (the dither's mean, given back) */
   /* Match the ProceduralSky latitude and declination so the scattering
    * lobe sits above the same part of the coast as the sun's reflection. */
@@ -484,7 +485,7 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
     float k = clampf(se, 0, 1);
     /* horizon pale, zenith deep; a warm whisper at the very bottom */
     /* the mood's horizon up to its zenith, quickly: most of the sky is near the zenith's colour */
-    float kk = cw_pow(k, 0.29f); /* a thin band of the horizon's colour, the rest the zenith's */
+    float kk = cw_pow(k, coast ? .239f : .29f); /* a thin band of the horizon's colour, the rest the zenith's */
     float r = md->horizon[0] + (md->zenith[0] - md->horizon[0]) * kk, g = md->horizon[1] + (md->zenith[1] - md->horizon[1]) * kk, bl = md->horizon[2] + (md->zenith[2] - md->horizon[2]) * kk;
     if (se < 0) r = md->fog[0], g = md->fog[1], bl = md->fog[2];
     t3_color c = lin(r, g, bl);
@@ -495,6 +496,7 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
       int v = mb_vert(&b, p, vmul(vnorm(p), -1), (float)i / AZ * 72, (e + 0.12f) / (PI_F * 0.5f + 0.12f) * 20); /* (the dither's texels: finer than a pixel) */
       float d = 1-clampf(vdot(vmul(p,1/R),sun),0,1);
       float glow = (.42f/(1+21*d) + 1.85f/(1+530*d)) * clampf(1.25f-2*sun.y,0,1);
+      if (coast) glow *= .79f;
       mb_color(&b, v, (c.r+glow)*sk, (c.g+.54f*glow)*sk, (c.b+.18f*glow)*sk);
     }
   }
@@ -507,11 +509,18 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
   mesh_build cb = { 0 };
   uint32_t h = 977;
   t3_color tint = lin(md->cloud[0], md->cloud[1], md->cloud[2]);
-  for (int c = 0; c < 10; c++) {
+  /* Two long banks sit low over the sea on either side of the pier.
+   * Keep a strip of sky behind the cabins at the top of the wheel. */
+  int banks = coast ? 12 : 10;
+  for (int c = 0; c < banks; c++) {
     h = h * 1664525u + 1013904223u;
     float az = (float)(h >> 8) / 16777216.0f * 2 * PI_F;
     h = h * 1664525u + 1013904223u;
     float el = 0.02f + 0.26f * (float)(h >> 8) / 16777216.0f;
+    if (c >= 10) {
+      az = c == 10 ? -.39f : .36f;
+      el = c == 10 ? .045f : .083f;
+    }
     for (int p = 0; p < 2; p++) {
       h = h * 1664525u + 1013904223u;
       float da = ((float)(h >> 8) / 16777216.0f - 0.5f) * 0.22f, de = ((float)((h >> 4) & 255) / 255.0f) * 0.03f;
@@ -524,7 +533,7 @@ static void sky_dome(cw_node parent, const scenery_mood *md) {
       v3 P[4] = { vsub(cen, vmul(right, wx)), vadd(cen, vmul(right, wx)), vadd(vadd(cen, vmul(right, wx)), vmul(up, wy * 2)), vadd(vsub(cen, vmul(right, wx)), vmul(up, wy * 2)) };
       static const float UV[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
       int v[4];
-      float k = ck * (0.75f + 0.49f * (float)p);
+      float k = ck * (coast ? .72f + .40f*p : .75f + .49f*p);
       for (int i = 0; i < 4; i++) v[i] = mb_vert(&cb, P[i], fw, (p & 1) ? 1 - UV[i][0] : UV[i][0], (UV[i][1]+p)*.5f), mb_color(&cb, v[i], tint.r * k, tint.g * k, tint.b * k);
       mb_quad(&cb, v[0], v[1], v[2], v[3]);
     }
@@ -741,7 +750,9 @@ static t3_geometry *token_geo(void) {
 
 /* the park's light and air: its sky, sun, haze and exposure (scenery.c's moods) */
 static void apply_mood(const scenery_mood *md) {
-  if (!getenv("SKATE_NO_GRADE")) cw_node_set(VW.post, "lut", cw_val_string(md == scenery_mood_of(PARK_PLAZA) ? "plaza.cube" : "grade.cube"));
+  const char *lut = md == scenery_mood_of(PARK_PLAZA) ? "plaza.cube" :
+                    md == scenery_mood_of(PARK_SUNNY) ? "coast.cube" : "grade.cube";
+  if (!getenv("SKATE_NO_GRADE")) cw_node_set(VW.post, "lut", cw_val_string(lut));
   cw_node_set(VW.sky, "time_of_day", cw_val_float(md->time));
   cw_node_set(VW.sky, "north", cw_val_float(md->north));
   cw_node_set(VW.sky, "sun_energy", cw_val_float(md->sun_energy));
@@ -821,7 +832,9 @@ static void park_decals(const park *k) {
     int cell = sticker ? 6 + (int)(DRND() * 6) : (int)(DRND() * 6);
     float w = sticker ? 0.12f + 0.1f * DRND() : 0.5f + 0.6f * DRND(), h = sticker ? w * 0.8f : w * 0.7f;
     if (!sticker && p.y < 0.15f + h) p.y = 0.15f + h + 0.05f;
-    v3 c = vmad(p, n, 0.008f);
+    /* Stickers sit on the paint, including the raised wave bands. */
+    bool sea = k->theme == PARK_SUNNY && fabsf(p.x-SEAWALL_X) < .001f && n.x < -.99f;
+    v3 c = vmad(p, n, .008f + (sea ? SEAWALL_PAINT : 0));
     v3 R = vmul(rt, w), U = vmul(up, h);
     if (!on_surface(k, vadd(vadd(p, R), U), n, 1u << SURF_WALL) || !on_surface(k, vsub(vadd(p, R), U), n, 1u << SURF_WALL) || !on_surface(k, vadd(vsub(p, R), U), n, 1u << SURF_WALL) ||
         !on_surface(k, vsub(vsub(p, R), U), n, 1u << SURF_WALL))

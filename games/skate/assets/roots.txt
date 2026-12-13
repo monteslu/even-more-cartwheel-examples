@@ -14,3 +14,4 @@ lightmaps/park4.cwlm
 # the colour grade (tools/make-lut.mjs)
 grade.cube
 plaza.cube
+coast.cube

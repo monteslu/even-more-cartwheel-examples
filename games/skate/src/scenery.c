@@ -1306,7 +1306,33 @@ static void coast_hotel(float z, int floors, const float *trim) {
 }
 
 static void shrub(float x, float y, float z, float r);
+/* Painted swells on the inside of the seawall. The three bands share
+ * edges and follow the same world UVs. Leave concrete above and below. */
+static void seawall(void) {
+  mesh_build *b = &SB[SB_PAINT];
+  const t3_color ink[] = { lin(.08f,.48f,.56f), lin(.96f,.76f,.43f), lin(.94f,.35f,.13f) };
+  int prev[3][2];
+  for (int i=0; i<=320; i++) {
+    float z = -40 + .25f*i;
+    float swell = cw_sin(.62f*z + .63f*cw_sin(.31f*z));
+    float crest = .58f + .19f*swell + .076f*cw_sin(1.24f*z);
+    float edge[] = {.245f+.053f*cw_sin(.62f*z-.95f), crest-.075f, crest, crest+.087f+.056f*swell};
+    for (int j=0; j<3; j++) {
+      int row[2];
+      for (int k=0; k<2; k++) {
+        float y = edge[j+k];
+        row[k] = mb_vert(b,V(G_HI.x-SEAWALL_PAINT,y,z),V(-1,0,0),z/TU[SB_PAINT],y/TU[SB_PAINT]);
+        mb_color(b,row[k],ink[j].r,ink[j].g,ink[j].b);
+      }
+      if (i) mb_quad(b,prev[j][0],row[0],row[1],prev[j][1]);
+      prev[j][0] = row[0];
+      prev[j][1] = row[1];
+    }
+  }
+}
+
 static void set_sunny(cw_node parent) {
+  seawall();
   beach_seal();
   coast_hotel(-49,6,(float[]){.24f,.57f,.60f});
   coast_hotel(14,8,(float[]){.87f,.36f,.19f});
@@ -2216,8 +2242,8 @@ static void set_barn(cw_node parent) {
 /* ── the moods ───────────────────────────────────────────────────────── */
 static const scenery_mood MOODS[PARK_COUNT] = {
   /* Sunnyside: golden hour, the sea a deep teal */
-  { .time = 16.8f, .north = 210, .sun_energy = 4.95f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -.44f, .hemi = .49f, .lm_gain = .52f,
-    .zenith = { 0.055f, 0.39f, 0.76f }, .horizon = { 1.f, 0.71f, 0.41f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.78f, 0.76f, 0.73f }, .fog_density = 0.0028f,
+  { .time = 16.8f, .north = 210, .sun_energy = 4.95f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -.44f, .hemi = 1.23f, .lm_gain = .32f,
+    .zenith = { 0.045f, 0.392f, 0.76f }, .horizon = { 1.f, 0.685f, 0.38f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.78f, 0.76f, 0.73f }, .fog_density = 0.0028f,
     .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
@@ -2247,7 +2273,7 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   G_PARK = park_index % PARK_COUNT;
   MOOD = &MOODS[G_PARK];
   /* the fence round each park (park.c's kit_fence in parks.c): the setting starts at it */
-  static const float FENCE[PARK_COUNT][4] = { { -42, -42, 42, 42 }, { -42, -42, 42, 42 }, { -30, -80, 40, 70 }, { -64, -34, 84, 34 }, { -40, -40, 40, 40 } };
+  static const float FENCE[PARK_COUNT][4] = { { -42, -42, SEAWALL_X, 42 }, { -42, -42, 42, 42 }, { -30, -80, 40, 70 }, { -64, -34, 84, 34 }, { -40, -40, 40, 40 } };
   G_LO = V(FENCE[G_PARK][0], 0, FENCE[G_PARK][1]), G_HI = V(FENCE[G_PARK][2], 0, FENCE[G_PARK][3]);
   (void)k;
   static const ground_fn GFS[PARK_COUNT] = { { 140, 60, 140, 500 }, { 420, 25, 60, 700 }, { 60, 40, 320, 450 }, { 380, 25, 60, 700 }, { 70, 120, 380, 500 } };

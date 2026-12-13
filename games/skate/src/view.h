@@ -65,6 +65,9 @@ extern view_metrics g_view_metrics;
 extern float g_cam_k, g_cam_side;
 
 /* ── scenery.c: each park's setting to the horizon, and its light ──────── */
+/* Render layers on the inside of Sunnyside's east fence. */
+#define SEAWALL_X 42.0f
+#define SEAWALL_PAINT .012f
 typedef struct scenery_mood {
   float time, north, sun_energy, sky_energy, mie, rayleigh, exposure, hemi; /* the ProceduralSky, the exposure, the hemisphere fill */
   float zenith[3], horizon[3], cloud[3], fog[3]; /* the sky dome's colours, the clouds', the haze's (sRGB) */
