@@ -33,6 +33,28 @@ static const t3_gen_attribute a_basic_map_vcol_rep_atest_ds[] = {
   { "position", "vec3", 2, false },
 };
 
+/* ── basic+map+vcol+trans+rep ── */
+static const t3_bk_group_layout g_basic_map_vcol_trans_rep_render = { "render", 0, 128, 0, NULL, 0, NULL, 0 };
+static const t3_bk_texture_layout t_basic_map_vcol_trans_rep_object[] = {
+  { "nodeUniform1", 1, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, false, false, false, "map", 0 },
+};
+static const t3_bk_group_layout g_basic_map_vcol_trans_rep_object = { "object", 1, 144, 0, t_basic_map_vcol_trans_rep_object, 1, NULL, 0 };
+static const t3_bk_group_layout *const groups_basic_map_vcol_trans_rep[] = { &g_basic_map_vcol_trans_rep_render, &g_basic_map_vcol_trans_rep_object };
+static const t3_gen_property p_basic_map_vcol_trans_rep[] = {
+  { "material.color", 1, 0, 12, false },
+  { "material.opacity", 1, 68, 4, false },
+  { "camera.matrixWorldInverse", 0, 64, 64, false },
+  { "object.matrixWorld", 1, 80, 64, false },
+  { "map.matrix", 1, 16, 44, true },
+  { "camera.projectionMatrix", 0, 0, 64, false },
+  { "map.flipY", 1, 64, 4, false },
+};
+static const t3_gen_attribute a_basic_map_vcol_trans_rep[] = {
+  { "uv", "vec2", 0, false },
+  { "color", "vec3", 1, false },
+  { "position", "vec3", 2, false },
+};
+
 /* ── basic+map+vcol+trans+rep+ds ── */
 static const t3_bk_group_layout g_basic_map_vcol_trans_rep_ds_render = { "render", 0, 128, 0, NULL, 0, NULL, 0 };
 static const t3_bk_texture_layout t_basic_map_vcol_trans_rep_ds_object[] = {
@@ -78,6 +100,34 @@ static const t3_gen_property p_basic_map_vcol_trans_rep_ds_xhfog[] = {
   { "map.flipY", 1, 64, 4, false },
 };
 static const t3_gen_attribute a_basic_map_vcol_trans_rep_ds_xhfog[] = {
+  { "uv", "vec2", 0, false },
+  { "color", "vec3", 1, false },
+  { "position", "vec3", 2, false },
+};
+
+/* ── basic+map+vcol+trans+rep+xhfog ── */
+static const t3_bk_group_layout g_basic_map_vcol_trans_rep_xhfog_render = { "render", 0, 192, 0, NULL, 0, NULL, 0 };
+static const t3_bk_texture_layout t_basic_map_vcol_trans_rep_xhfog_object[] = {
+  { "nodeUniform1", 1, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, false, false, false, "map", 0 },
+};
+static const t3_bk_group_layout g_basic_map_vcol_trans_rep_xhfog_object = { "object", 1, 224, 0, t_basic_map_vcol_trans_rep_xhfog_object, 1, NULL, 0 };
+static const t3_bk_group_layout *const groups_basic_map_vcol_trans_rep_xhfog[] = { &g_basic_map_vcol_trans_rep_xhfog_render, &g_basic_map_vcol_trans_rep_xhfog_object };
+static const t3_gen_property p_basic_map_vcol_trans_rep_xhfog[] = {
+  { "material.color", 1, 0, 12, false },
+  { "material.opacity", 1, 68, 4, false },
+  { "camera.matrixWorldInverse", 0, 64, 64, false },
+  { "object.matrixWorld", 1, 96, 64, false },
+  { "camera.worldMatrix", 0, 128, 64, false },
+  { "ext.hfogA", 1, 80, 16, false },
+  { "ext.hfogB", 1, 160, 16, false },
+  { "ext.hfogC", 1, 176, 16, false },
+  { "ext.hfogD", 1, 208, 16, false },
+  { "ext.hfogE", 1, 192, 16, false },
+  { "map.matrix", 1, 16, 44, true },
+  { "camera.projectionMatrix", 0, 0, 64, false },
+  { "map.flipY", 1, 64, 4, false },
+};
+static const t3_gen_attribute a_basic_map_vcol_trans_rep_xhfog[] = {
   { "uv", "vec2", 0, false },
   { "color", "vec3", 1, false },
   { "position", "vec3", 2, false },
@@ -27992,8 +28042,10 @@ static const t3_gen_text text = { text_z, 293002, 1860298, &text_cache };
 
 static const t3_gen_program programs[] = {
   { "basic+map+vcol+rep+atest+ds", T3_GEN_BASIC, 4415226380355ull, { 0, 0, 0, 0 }, NULL, T3_GEN_GL, groups_basic_map_vcol_rep_atest_ds, 2, p_basic_map_vcol_rep_atest_ds, 8, a_basic_map_vcol_rep_atest_ds, 3, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 0, 1, 0 },
+  { "basic+map+vcol+trans+rep", T3_GEN_BASIC, 83ull, { 0, 0, 0, 0 }, NULL, T3_GEN_GL, groups_basic_map_vcol_trans_rep, 2, p_basic_map_vcol_trans_rep, 7, a_basic_map_vcol_trans_rep, 3, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 2, 3, 0 },
   { "basic+map+vcol+trans+rep+ds", T3_GEN_BASIC, 4398046511187ull, { 0, 0, 0, 0 }, NULL, T3_GEN_GL, groups_basic_map_vcol_trans_rep_ds, 2, p_basic_map_vcol_trans_rep_ds, 7, a_basic_map_vcol_trans_rep_ds, 3, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 2, 3, 0 },
   { "basic+map+vcol+trans+rep+ds+xhfog", T3_GEN_BASIC, 4398046511187ull, { 0, 0, 0, 0 }, "hfog", T3_GEN_GL, groups_basic_map_vcol_trans_rep_ds_xhfog, 2, p_basic_map_vcol_trans_rep_ds_xhfog, 13, a_basic_map_vcol_trans_rep_ds_xhfog, 3, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 4, 5, 0 },
+  { "basic+map+vcol+trans+rep+xhfog", T3_GEN_BASIC, 83ull, { 0, 0, 0, 0 }, "hfog", T3_GEN_GL, groups_basic_map_vcol_trans_rep_xhfog, 2, p_basic_map_vcol_trans_rep_xhfog, 13, a_basic_map_vcol_trans_rep_xhfog, 3, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 4, 5, 0 },
   { "basic+trans+instbig+ds+icol", T3_GEN_BASIC, 39582418600208ull, { 0, 0, 0, 0 }, NULL, T3_GEN_GL, groups_basic_trans_instbig_ds_icol, 2, p_basic_trans_instbig_ds_icol, 5, a_basic_trans_instbig_ds_icol, 7, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 6, 7, 0 },
   { "basic+trans+instbig+ds+icol+xhfog", T3_GEN_BASIC, 39582418600208ull, { 0, 0, 0, 0 }, "hfog", T3_GEN_GL, groups_basic_trans_instbig_ds_icol_xhfog, 2, p_basic_trans_instbig_ds_icol_xhfog, 11, a_basic_trans_instbig_ds_icol_xhfog, 7, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 8, 9, 0 },
   { "basic+vcol", T3_GEN_BASIC, 2ull, { 0, 0, 0, 0 }, NULL, T3_GEN_GL, groups_basic_vcol, 2, p_basic_vcol, 5, a_basic_vcol, 2, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 10, 11, 0 },
@@ -28241,4 +28293,4 @@ static const t3_gen_program programs[] = {
   { "standard+vcol+shadow+senv+l1001+xclusterns", T3_GEN_STANDARD, 2228226ull, { 1, 0, 0, 1 }, "clusterns", T3_GEN_GL, groups_standard_vcol_shadow_senv_l1001_xclusterns, 3, p_standard_vcol_shadow_senv_l1001_xclusterns, 42, a_standard_vcol_shadow_senv_l1001_xclusterns, 3, NULL, 0, { 0, 0, 0 }, { 1, 0, 0 }, NULL, NULL, &text, 454, 455, 0 },
   { "standard+vcol+shadow+senv+l1001+xclusterns_plain", T3_GEN_STANDARD, 2228226ull, { 1, 0, 0, 1 }, "clusterns_plain", T3_GEN_GL, groups_standard_vcol_shadow_senv_l1001_xclusterns_plain, 3, p_standard_vcol_shadow_senv_l1001_xclusterns_plain, 41, a_standard_vcol_shadow_senv_l1001_xclusterns_plain, 3, NULL, 0, { 0, 0, 0 }, { 1, 0, 0 }, NULL, NULL, &text, 456, 457, 0 },
 };
-const t3_gen_table skate_gl = { programs, 249 };
+const t3_gen_table skate_gl = { programs, 251 };

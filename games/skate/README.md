@@ -23,6 +23,7 @@ skaters; `tools/make-art.sh` makes the launcher art from the game's own frames.
 node tests/skate-physics.mjs   # the board against ramp physics (a naive solver as the control)
 node tests/skate-parks.mjs     # nothing floats, every line skateable, the bots' routes hold (four controls)
 node tests/skate-soak.mjs      # 30 game minutes at 1 to 4 players
+node tests/skate-carve.mjs     # both stances through two turns, checking wheel contact against a rigid control
 node tests/skate-feel.mjs      # a pad run and two bot runs: tricks land, the camera holds, the feet stand where a skater's do
 node tests/gate.mjs --gates-file skate-gates.json
 node tests/skate-perf.mjs      # the 890M at 1080p High, four-way split

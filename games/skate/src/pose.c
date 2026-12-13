@@ -223,7 +223,13 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
       p = vsub(c, qv(q, c));
     }
     /* a carve tips the deck onto its edge, the way the rider leans (the trucks let it go about 10 degrees) */
-    if (k->st == SK_ROLL) q = qm(q, qax(V(1, 0, 0), clampf(s->lean, -0.6f, 0.6f) * 0.32f));
+    if (k->st == SK_ROLL) {
+      /* Rock about the line between the two hubs. The axles stay
+       * level under this moving deck, including in mirrored stance. */
+      v3 hub = V(0,BOARD_WHEEL_R,0);
+      q = qax(V(1,0,0),clampf(s->lean,-.6f,.6f)*.32f);
+      p = vsub(hub,qv(q,hub));
+    }
   }
   p.y += s->tuck + s->tail_drop;
   if (r->on_bar && k->st == SK_AIR && k->air_t < BAR_CATCH) {
@@ -438,11 +444,24 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     w.arm_fwd += 0.4f * c, w.arm_back += 0.35f * c, w.arm_out -= 0.1f * c;
     /* a carve: lean into it, the knees over the toes or the hips back over the heels; the chest and head lead */
     float ln = s->lean;
-    w.hz += 0.55f * cw_sin(ln) + (ln < 0 ? 0.06f * ln : 0), w.knee += 0.35f * fabsf(ln), w.chest -= .33f * ln + .19f * lean;
+    /* Sit back over the heel edge. On the toes, let the rib cage
+     * carry more of the lean instead of folding the shins forward. */
+    float toe = fmaxf(ln,0), heel_edge = fmaxf(-ln,0);
+    w.hz += .46f*cw_sin(ln) - .088f*heel_edge;
+    w.knee += .46f*fabsf(ln);
+    w.pitch += .23f*toe + .12f*heel_edge;
+    w.head_pitch -= .18f*toe + .09f*heel_edge;
+    w.chest -= .33f*ln + .19f*lean;
     /* Spot the exit first. The shoulders start to unwind while the
      * pelvis and knees are still carrying the last turn. */
     w.look -= .42f*lean + .11f*ln;
-    w.arm_out += .39f * fabsf(ln);
+    /* Lead with the inside shoulder. Widen the arms while the
+     * board changes edges and let the rear hand follow the hips. */
+    float change = fminf(1,fabsf(lean-ln));
+    w.arm_out += .64f*fabsf(ln) + .25f*change;
+    w.arm_fwd -= .41f*toe + .1f*change;
+    w.arm_back += .43f*toe - .2f*heel_edge;
+    w.elbow -= .23f*heel_edge + .13f*change;
     /* a transition's load */
     w.knee += 0.35f * clampf(pump, 0, 1);
     /* riding up a wall: knees bent into it */

@@ -181,7 +181,12 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   The rider's own pose (pose.c) leaves those two bones to it. Stiffness 250, damping 25 (near critical, so a push's
   bob never builds the swing up), at most half a radian off the hang.
 
-The wheels turn with the speed. A landing kicks up a puff of dust; a grind throws sparks. For judging the posing,
+The deck rocks about the line between its axle centres. On a carve the front and rear hangers counter the roll
+and steer in opposite directions. A toe turn leads with the chest and a heel turn sits back over the heels.
+Each wheel pair shares one mesh and spins about its axle. Rolling backwards reverses the printed bands.
+The wheels coast through jumps. A soft shadow below the board fades as a manual lifts one axle.
+
+A landing kicks up a puff of dust and a grind throws sparks. For judging the posing,
 tools/strips.sh lays frames of every state side by side (tools/strip.mjs: the native app paused and stepped on its
 debug channel, a scripted pad from tools/pads/ or a bot, SKATE_VIEWCAM to set the camera round the rider).
 

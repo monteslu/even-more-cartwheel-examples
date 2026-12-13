@@ -52,7 +52,9 @@ typedef struct seat {
   bool blocked;
   float look_k;
   float swing_side; /* which way the camera last swung round the rider (+1 or -1) */
-  t3_object *wheel[4];
+  t3_object *hanger[2], *wheel[4];
+  float wheel_a, wheel_speed;
+  t3_mesh *shade;
 } seat;
 
 static struct {
@@ -62,7 +64,6 @@ static struct {
   cw_lightmap_data *lm;
   cw_node dust[MAXP];     /* a landing's puff */
   int landed[MAXP];
-  float wheel_a[MAXP];    /* how far each board's wheels have turned */
   cw_node cam[MAXP];
   t3_material *mat[MAT_KINDS];
   cw_res skin_res[NSKINS];
@@ -166,15 +167,15 @@ static void wheel(mesh_build *b, v3 c, float r, float w, const float col[3]) {
 }
 /* development (tests/skate-board.mjs, the board's shape as the camera sees it): SKATE_BOARD_IDS=1 draws the deck red, its grip
    magenta, the trucks blue and the wheels green, flat and unlit, and hides the rider, so a frame's pixels say which part each
-   is. The board's meshes are its children in order: deck, grip, trucks, then the four wheels. */
-static void board_ids(t3_object *g) {
+   is. The wheel meshes follow the deck, grip and truck hardware. */
+static void board_ids(t3_object *g, int first_wheel) {
   if (!getenv("SKATE_BOARD_IDS")) return;
   static const uint32_t ID[4] = { 0xff0000, 0xff00ff, 0x0000ff, 0x00ff00 };
   for (int i = 0; i < g->child_count; i++) {
     t3_object *o = g->children[i];
     if (o->type != T3_MESH) continue;
     t3_mesh *m = (t3_mesh *)o;
-    t3_material *b = t3_mesh_basic_material_new(ID[i < 3 ? i : 3]);
+    t3_material *b = t3_mesh_basic_material_new(ID[i < 2 ? i : i < first_wheel ? 2 : 3]);
     b->tone_mapped = false, b->fog = false;
     for (int k = 0; k < m->material_count; k++) t3_release(m->materials[k]), m->materials[k] = b, t3_retain(b);
     t3_release(b);
@@ -252,7 +253,7 @@ static t3_object *board_model_control(const float col[3], t3_object *wheels[4]) 
   }
   t3_release(wg);
   t3_release(md), t3_release(mg), t3_release(mh);
-  board_ids(g);
+  board_ids(g,3);
   return g;
 }
 
@@ -280,41 +281,112 @@ static void prism(mesh_build *b, const float (*o)[2], int n, float x0, float x1,
   }
 }
 
-/* a skateboard wheel about z at the origin: a rounded tread (the urethane rolls over at its lips), flat faces with the
-   bearing's dark shield in the middle; a printed band on two of the segments shows the spin */
-static void wheel_round(mesh_build *b, float r, float w, const float col[3]) {
-  const int S = 16;
-  t3_color l = lin(col[0], col[1], col[2]);
-  /* the tread's profile across it: (z, radius, the normal's lean out the side) */
-  static const float PR[4][3] = { { -1.0f, 0.82f, -0.75f }, { -0.62f, 1.0f, -0.2f }, { 0.62f, 1.0f, 0.2f }, { 1.0f, 0.82f, 0.75f } };
-  for (int i = 0; i < S; i++) {
-    float a0 = 2 * PI_F * (float)i / S, a1 = 2 * PI_F * (float)(i + 1) / S, s0, c0, s1, c1;
-    cw_sincos(a0, &s0, &c0), cw_sincos(a1, &s1, &c1);
-    float kk = (i % 8 == 0) ? 0.55f : 1.0f;
-    for (int j = 0; j < 3; j++) {
-      int v[4];
-      for (int k = 0; k < 4; k++) {
-        const float *pr = PR[j + (k == 1 || k == 2)];
-        float cc = (k < 2) ? c0 : c1, ss = (k < 2) ? s0 : s1;
-        v[k] = mb_vert(b, V(cc * r * pr[1], ss * r * pr[1], w * pr[0]), vnorm(V(cc, ss, pr[2])), 0, 0);
-        mb_color(b, v[k], l.r * kk, l.g * kk, l.b * kk);
+#define WHEEL_OFFSET .0875f
+/* The park-wide shadow map misses details the size of a wheel. Combine
+ * the four contact patches and the softer occlusion below the deck on
+ * one quad in the pavement frame, independent of the deck's roll. */
+static t3_texture *board_shade_map(void) {
+  static t3_texture *map;
+  if (map) return map;
+  enum { W=128, H=64 };
+  static uint8_t px[W*H*4];
+  for (int j=0; j<H; j++) for (int i=0; i<W; i++) {
+    float x = fabsf((i+.5f)/W-.5f), z = .5f*fabsf((j+.5f)/H-.5f);
+    float u = (x-BOARD_AXLE_X)/.038f, v = (z-WHEEL_OFFSET)/.029f;
+    float d = u*u + v*v;
+    float dx = fmaxf(x-.21f,0)/.14f, dz = z/.125f;
+    float shade = .25f*expf(-dx*dx-dz*dz) + .43f*expf(-d) + .27f*expf(-4*d);
+    int p = 4*(j*W+i);
+    px[p] = px[p+1] = px[p+2] = 255;
+    px[p+3] = (uint8_t)(255*shade);
+  }
+  map = t3_texture_new(W,H,px);
+  map->wrap_s = map->wrap_t = T3_REPEAT;
+  map->color_space = T3_NO_COLOR_SPACE;
+  return map;
+}
+
+static t3_mesh *board_shade(cw_node root) {
+  /* Keep the translucent contact patch clear of the ground even at 70 m with a 24-bit depth buffer. */
+  mesh_build b = {0};
+  for (int k=0; k<4; k++) {
+    float u = k>=2, v = k==1 || k==2;
+    int a = mb_vert(&b,V(u-.5f,.0135f,.5f*(v-.5f)),V(0,1,0),u,v);
+    mb_color(&b,a,1,1,1);
+  }
+  mb_quad(&b,0,1,2,3);
+  t3_geometry *geo = mb_finish(&b);
+  t3_material *mat = t3_mesh_basic_material_new(0x0a101d);
+  mat->vertex_colors = mat->transparent = true;
+  mat->depth_write = false;
+  t3_material_set_texture(mat,T3_MAP,board_shade_map());
+  t3_mesh *shade = t3_mesh_new(geo,mat);
+  shade->base.cast_shadow = shade->base.receive_shadow = false;
+  shade->base.render_order = 6;
+  cw_node node = cw_node_new("Node3D","BoardShade");
+  cw_node_add_child(root,node);
+  cw_node3d_set_object(node,&shade->base);
+  t3_release(geo);
+  t3_release(mat);
+  t3_release(shade);
+  return shade;
+}
+
+/* Revolve the rounded tread and the two recessed bearing shields. Only
+ * the outer sidewall carries the broken ink stripe that shows the spin. */
+static void wheel_round(mesh_build *b, float r, float w, float offset, const float col[3]) {
+  enum { SEGMENTS=20 };
+  t3_color rubber = lin(col[0],col[1],col[2]);
+  t3_color ink = lin(.19f,.18f,.22f), alloy = lin(.72f,.74f,.76f), seal = lin(.11f,.12f,.15f);
+  /* Radius, distance from centre, radial and axial normal, material. */
+  enum { TREAD, PRINT, SEAL, STEEL };
+  static const struct { float radius, z, nr, nz; int finish; } profile[] = {
+    {1,   .62f,  1, .06f, TREAD},
+    {.95f,.88f,.76f,.65f, TREAD},
+    {.83f,   1,.18f,.98f, TREAD},
+    {.75f,   1,  0,    1, PRINT},
+    {.61f,   1,  0,    1, PRINT},
+    {.54f,   1,  0,    1, TREAD},
+    {.42f,.89f,-.6f, .8f, SEAL},
+    {.28f,.89f,  0,    1, SEAL},
+    {.22f,   1,-.5f,.87f, STEEL},
+    {.12f,   1,  0,    1, STEEL},
+  };
+  enum { RINGS = sizeof profile / sizeof *profile };
+  int ring[2][RINGS][SEGMENTS];
+  for (int i=0; i<SEGMENTS; i++) {
+    float sn,cs;
+    cw_sincos(2*PI_F*i/SEGMENTS,&sn,&cs);
+    for (int face=0; face<2; face++) {
+      int side = face ? 1 : -1;
+      for (int k=0; k<RINGS; k++) {
+        float radius = profile[k].radius*r, nr = profile[k].nr;
+        v3 pos = V(cs*radius,sn*radius,offset+side*w*profile[k].z);
+        int v = mb_vert(b,pos,V(cs*nr,sn*nr,side*profile[k].nz),0,0);
+        ring[face][k][i] = v;
+        t3_color color = rubber;
+        switch (profile[k].finish) {
+          case PRINT: if (side*offset>0 && i%10<7) color = ink; break;
+          case SEAL: color = seal; break;
+          case STEEL: color = alloy; break;
+        }
+        mb_color(b,v,color.r,color.g,color.b);
       }
-      /* v0 (a0, ring j), v1 (a0, ring j+1), v2 (a1, ring j+1), v3 (a1, ring j) */
-      mb_quad(b, v[0], v[1], v[2], v[3]);
     }
-    for (int sd = -1; sd <= 1; sd += 2) {
-      float z = w * (float)sd, rr = r * 0.82f, rc = r * 0.42f;
-      v3 n = V(0, 0, (float)sd);
-      /* the urethane's face out to the lip, the bearing's shield inside */
-      int p0 = mb_vert(b, V(c0 * rc, s0 * rc, z), n, 0, 0), p1 = mb_vert(b, V(c1 * rc, s1 * rc, z), n, 0, 0), q0 = mb_vert(b, V(c0 * rr, s0 * rr, z), n, 0, 0), q1 = mb_vert(b, V(c1 * rr, s1 * rr, z), n, 0, 0);
-      mb_color(b, p0, l.r * 0.8f, l.g * 0.8f, l.b * 0.8f), mb_color(b, p1, l.r * 0.8f, l.g * 0.8f, l.b * 0.8f), mb_color(b, q0, l.r, l.g, l.b), mb_color(b, q1, l.r, l.g, l.b);
-      if (sd > 0) mb_quad(b, p0, q0, q1, p1);
-      else mb_quad(b, p0, p1, q1, q0);
-      t3_color sh = lin(0.16f, 0.16f, 0.17f);
-      int m = mb_vert(b, V(0, 0, z), n, 0, 0), e0 = mb_vert(b, V(c0 * rc, s0 * rc, z), n, 0, 0), e1 = mb_vert(b, V(c1 * rc, s1 * rc, z), n, 0, 0);
-      mb_color(b, m, sh.r * 0.6f, sh.g * 0.6f, sh.b * 0.6f), mb_color(b, e0, sh.r, sh.g, sh.b), mb_color(b, e1, sh.r, sh.g, sh.b);
-      if (sd > 0) mb_tri(b, m, e0, e1);
-      else mb_tri(b, m, e1, e0);
+  }
+  for (int face=0; face<2; face++) {
+    int side = face ? 1 : -1;
+    int centre = mb_vert(b,V(0,0,offset+side*w),V(0,0,side),0,0);
+    mb_color(b,centre,ink.r,ink.g,ink.b);
+    for (int i=0; i<SEGMENTS; i++) {
+      int j = (i+1)%SEGMENTS;
+      if (!face) mb_quad(b,ring[0][0][i],ring[0][0][j],ring[1][0][j],ring[1][0][i]);
+      int a = face ? i : j, c = face ? j : i;
+      for (int k=1; k<RINGS; k++) {
+        int *outer = ring[face][k-1], *inner = ring[face][k];
+        mb_quad(b,outer[a],outer[c],inner[c],inner[a]);
+      }
+      mb_tri(b,centre,ring[face][RINGS-1][a],ring[face][RINGS-1][c]);
     }
   }
 }
@@ -339,7 +411,7 @@ static v3 rail_normal(float x, float L, float W, float sd) {
    between. The trucks sit low and narrow under it, dark: a small baseplate, the kingpin's housing and a bushing, and
    a triangular hanger tapering out to the axle, so the gap under the deck stays open between the wheels. The wheels
    are 53 mm across and 31 mm wide, rounded at the lips. */
-static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
+static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_object *hangers[2]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
@@ -402,16 +474,19 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
     board_box(&hw, V(x, under - plate_h*.5f + .0005f, 0), V(.0315f, plate_h*.5f + .0005f, .0295f), plate, true);
     bx(&hw, V(x + in * 0.007f, 0.5f * (plate_lo + house_lo), 0), V(0.0165f, 0.5f * (plate_lo - house_lo), 0.0135f), plate); /* the kingpin's housing */
     bx(&hw, V(x + in * 0.012f, 0.5f * (house_lo + hang_top), 0), V(0.0072f, 0.5f * (house_lo - hang_top), 0.0098f), bush); /* the bushing */
+  }
+  mesh_build hanger = {0};
+  {
     /* the hanger, seen from behind a flat triangle: deep at the pivot, tapering out to the axle */
     static const float HG[6][2] = { { -0.066f, -HANGER_DROP }, { 0.066f, -HANGER_DROP }, { 0.066f, 0.0074f }, { 0.019f, 0.0262f }, { -0.019f, 0.0262f }, { -0.066f, 0.0074f } };
-    float hg[6][2];
-    for (int k = 0; k < 6; k++) hg[k][0] = HG[k][0], hg[k][1] = HG[k][1] + R;
-    prism(&hw, (const float (*)[2])hg, 6, x - HANGER_HALF, x + HANGER_HALF, cast);
+    prism(&hanger, HG, 6, -HANGER_HALF, HANGER_HALF, cast);
     /* the axle, out of the hanger into the wheel's hub (no nut: its face would lie a few millimetres over the wheel's) */
-    for (int sd = -1; sd <= 1; sd += 2) rod_z(&hw, V(x, R, 0.0842f * (float)sd), V(0.0031f, 0.0031f, 0.0182f), steel);
+    for (int sd = -1; sd <= 1; sd += 2) rod_z(&hanger, V(0, 0, 0.0842f * (float)sd), V(0.0031f, 0.0031f, 0.0182f), steel);
   }
-  static const float urethane[3] = { 0.93f, 0.89f, 0.78f };
-  wheel_round(&wb, R, 0.0155f, urethane); /* one wheel, four times: each turns on its axle */
+  static const float urethane[3] = { 0.83f, 0.79f, 0.68f };
+  /* The printed bands spin together. Pairing both wheels leaves
+   * two draws for independent hangers at the original seven meshes. */
+  for (int side=-1; side<=1; side+=2) wheel_round(&wb,R,.0155f,side*WHEEL_OFFSET,urethane);
   t3_object *g = t3_group_new();
   t3_material *md = t3_mesh_standard_material_new(0xffffff);
   md->vertex_colors = true, md->roughness = 0.5f;
@@ -431,18 +506,21 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
     t3_object_add(g, ms[i]);
     t3_release(ms[i]);
   }
-  t3_geometry *wg = mb_finish(&wb);
-  for (int t = 0; t < 4; t++) {
-    t3_mesh *w = t3_mesh_new(wg, mw);
-    w->base.cast_shadow = true, w->base.receive_shadow = true;
-    w->base.position = V(AX * ((t & 1) ? 1.0f : -1.0f), R, 0.0875f * ((t & 2) ? 1.0f : -1.0f));
-    t3_object_add(g, w);
-    wheels[t] = &w->base;
-    t3_release(w);
+  t3_geometry *hg = mb_finish(&hanger), *wg = mb_finish(&wb);
+  for (int pair=0; pair<2; pair++) {
+    for (int axle=0; axle<2; axle++) {
+      t3_mesh *mesh = t3_mesh_new(pair ? wg : hg, pair ? mw : mh);
+      mesh->base.cast_shadow = mesh->base.receive_shadow = true;
+      mesh->base.position = V(axle ? AX : -AX,R,0);
+      t3_object_add(g,mesh);
+      (pair ? wheels : hangers)[axle] = &mesh->base;
+      t3_release(mesh);
+    }
   }
+  t3_release(hg);
   t3_release(wg);
   t3_release(md), t3_release(mg), t3_release(mh), t3_release(mw);
-  board_ids(g);
+  board_ids(g,5);
   return g;
 }
 
@@ -1130,9 +1208,10 @@ void view_rigs(const int skin[MAXP], int players) {
     cw_node_add_child(VW.world, s->root);
     s->board = cw_node_new("Node3D", "Board");
     cw_node_add_child(s->root, s->board);
-    t3_object *bo = board_model(PLAYER_COL[i], s->wheel);
+    t3_object *bo = board_model(PLAYER_COL[i], s->wheel, s->hanger);
     cw_node3d_set_object(s->board, bo);
     t3_release(bo);
+    if (!getenv("SKATE_BOARD_IDS")) s->shade = board_shade(s->root);
     s->sparks = cw_node_new("GPUParticles3D", "Sparks");
     cw_node_add_child(VW.world, s->sparks);
     cw_node_set(s->sparks, "emitting", cw_val_bool(false));
@@ -1255,6 +1334,56 @@ static void place_board(seat *s, const skater *k, v3 p, v3 f, v3 u, float t) {
   cw_node3d_set_position(s->board, lp);
   cw_node3d_set_quaternion(s->board, lq);
 }
+
+/* Each hanger counters the deck roll and steers about the surface
+ * normal. Opposite yaw at the tail and nose puts both axles on the
+ * same turning circle. Manuals, grinds and tricks keep the deck frame. */
+static void wheel_motion(seat *s, const skater *k, float spin) {
+  t3_quat roll = s->rig.board_q;
+  bool carve = k->st == SK_ROLL && s->rig.bound && roll.x != 0;
+  t3_quat wheel = qaxis(V(0,0,1),-spin);
+  for (int a=0; a<2; a++) {
+    if (!s->hanger[a]) { /* The original board used by the shape control. */
+      for (int i=a; i<4; i+=2) {
+        s->wheel[i]->quaternion = wheel;
+        s->wheel[i]->matrix_world_needs_update = true;
+      }
+      continue;
+    }
+    t3_quat truck = {0,0,0,1};
+    if (carve) {
+      t3_quat undo = {-roll.x,0,0,roll.w};
+      float yaw = (a ? -1 : 1)*1.55f*roll.x;
+      truck = qmul(undo,qaxis(V(0,1,0),yaw));
+    }
+    s->hanger[a]->quaternion = truck;
+    s->wheel[a]->quaternion = qmul(truck,wheel);
+    s->hanger[a]->matrix_world_needs_update = s->wheel[a]->matrix_world_needs_update = true;
+  }
+}
+
+#ifdef SKATE_AUTOPILOT
+/* Measure both wheel centres on each axle in the local pavement frame.
+ * The older rigid board has four independent wheel meshes. */
+static void trace_carve(const seat *s, int tick) {
+  t3_quat deck = cw_node3d_quaternion(s->board);
+  v3 pos = cw_node3d_position(s->board);
+  bool paired = s->hanger[0] != NULL;
+  float gap = 0, steer[2];
+  for (int a=0; a<2; a++) {
+    t3_quat q = qmul(deck,s->wheel[a]->quaternion);
+    v3 axis = t3_vec3_apply_quat(V(0,0,1),q);
+    steer[a] = axis.x;
+    for (int j=0; j<2; j++) {
+      v3 hub = s->wheel[paired ? a : a+2*j]->position;
+      v3 centre = vadd(pos,t3_vec3_apply_quat(hub,deck));
+      if (paired) centre = vmad(centre,axis,j ? WHEEL_OFFSET : -WHEEL_OFFSET);
+      gap = fmaxf(gap,fabsf(centre.y-(paired ? BOARD_WHEEL_R : .028f)));
+    }
+  }
+  fprintf(stderr,"carve-pose %d %.6f %.6f %.6f %.6f %.6f\n",tick,deck.x,steer[0],steer[1],gap,s->rig.foot_err);
+}
+#endif
 
 /* the chase camera */
 static void camera(int i, const skater *k, v3 p, float dt) {
@@ -1457,11 +1586,17 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
-    /* the wheels turn with the speed (53 mm across); a landing kicks up a puff of dust */
-    if (k->st != SK_BAIL || k->runout) VW.wheel_a[i] += vlen(k->v) * pose_dt / BOARD_WHEEL_R;
-    VW.wheel_a[i] = fmodf(VW.wheel_a[i], 2 * PI_F);
-    for (int w = 0; w < 4; w++)
-      if (s->wheel[w]) s->wheel[w]->quaternion = qaxis(V(0, 0, 1), -VW.wheel_a[i]), s->wheel[w]->matrix_world_needs_update = true;
+    /* Signed speed reverses the printed bands when rolling fakie.
+     * The wheels freewheel through a jump, independent of vertical speed. */
+    if (k->st == SK_ROLL || (k->st == SK_BAIL && k->runout)) s->wheel_speed = vdot(k->v,k->f);
+    else s->wheel_speed *= 1-.38f*pose_dt;
+    s->wheel_a = fmodf(s->wheel_a + s->wheel_speed*pose_dt/BOARD_WHEEL_R, 2*PI_F);
+    wheel_motion(s,k,s->wheel_a);
+    if (s->shade) {
+      float opacity = k->st==SK_ROLL ? 1-sstep_v(.0f,.04f,fabsf(s->rig.board_q.z)) : 0;
+      s->shade->base.visible = opacity>0;
+      s->shade->materials[0]->opacity = opacity;
+    }
     if (!bar && cw_node_valid(VW.dust[i]) && VW.landed[i] == SK_AIR && (k->st == SK_ROLL || k->st == SK_GRIND)) {
       cw_node3d_set_position(VW.dust[i], vadd(p, V(0, 0.05f, 0)));
       cw_node_set(VW.dust[i], "emitting", cw_val_bool(false));
@@ -1504,6 +1639,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       cw_node_set(s->sparks, "direction", cw_val_vec3(back.x, back.y, back.z));
     }
 #ifdef SKATE_AUTOPILOT
+    if (!i && k->st==SK_ROLL && getenv("SKATE_CARVELOG")) trace_carve(s,S->tick);
     if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
       rig *r = &s->rig;
       fprintf(stderr,"rail-pose %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d\n",

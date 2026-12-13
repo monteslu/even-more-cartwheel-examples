@@ -250,3 +250,6 @@ standard+vcol+senv+l1001+xclusterns
 standard+vcol+senv+l1001+xclusterns_plain
 standard+vcol+shadow+senv+l1001+xclusterns
 standard+vcol+shadow+senv+l1001+xclusterns_plain
+# surveyed (tools/programs.mjs): 2 state(s) the runs drew
+basic+map+vcol+trans+rep
+basic+map+vcol+trans+rep+xhfog
