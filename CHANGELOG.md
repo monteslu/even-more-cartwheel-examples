@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.82.1
+
+- The examples build against Cartwheel Engine v0.127.4. On WebGPU, a scene with a lot of geometry no longer risks stopping the game while it loads: the engine now sends large buffers to the GPU in parts of 4 MiB. A light turned down to zero no longer takes one of the places among the lights that shine through volumetric fog, so the lit ones after it show in the fog.
+
 ## 0.82.0
 
 - **Lanternfall** gives both lamplighters new hood, boot and cape details. Their feet plant as they turn, the scarf follows each stride, and the lantern swings with the staff. Behind them the old city rises through layered forests, vaulted aqueducts and broken shafts of light. Ledges now show their material in the grain, metalwork and chipped edges.
