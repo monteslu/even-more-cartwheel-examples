@@ -84,7 +84,7 @@ typedef struct rider_pose {
   float knee, hx, hz, open, pitch, chest, look, head_pitch;     /* the body: knee bend, the hips, the turn toward the nose, the lean */
   float front_x, front_z, front_yaw, back_x, back_z, back_yaw;  /* the feet on the deck, in the board's frame */
   float arm_out, arm_fwd, arm_back, elbow;
-  float trail, push_phase, push_w, manual, grind_w, bal, grab_w, flip_w, lean, tuck, air_w, drop_air, support;
+  float trail, push_phase, push_w, manual, grind_w, bal, grab_w, lean, tuck, air_w, drop_air, support;
   float board_pitch, tail_drop;                                 /* the ollie's pop, on the board */
   int grab;
 } rider_pose;
