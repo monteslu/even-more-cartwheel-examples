@@ -162,6 +162,7 @@ static void start(int players, void *u) {
   G.ui.park = env_int("SKATE_PARK", SKATE_BENCH ? PARK_MEGA : PARK_SUNNY) % PARK_COUNT;
   /* the bots: the second and fourth ride goofy (SKATE_GOOFY=<bits> sets the seats) */
   for (int i = 0; i < MAXP; i++) G.ui.skin[i] = i % NSKINS, G.ui.goofy[i] = (env_int("SKATE_GOOFY", 0xA) >> i) & 1;
+  G.ui.skin[0] = (unsigned)env_int("SKATE_SKIN", 0) % NSKINS;
   begin_run();
 #else
   G.phase = PH_SETUP;

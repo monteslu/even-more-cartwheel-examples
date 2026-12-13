@@ -343,7 +343,7 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
-  const float L = 0.405f, W = 0.1015f, T = BOARD_THICKNESS, CONC = 0.004f;
+  const float L = BOARD_HALF_LENGTH, W = BOARD_HALF_WIDTH, T = BOARD_THICKNESS, CONC = BOARD_CONCAVE;
   /* the top's height at (x, z) and its normal */
 #define DECK_H(x, z, w) (DECK_Y + deck_rise((x), NULL) + CONC * ((z) / W) * ((z) / W))
   t3_color gc = lin(col[0], col[1], col[2]), wc = lin(0.95f, 0.93f, 0.88f), ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);

@@ -147,6 +147,9 @@ int rag_live(void);
 #define DECK_Y 0.105f
 #define BOARD_AXLE_X 0.21f
 #define BOARD_WHEEL_R 0.0265f
+#define BOARD_HALF_LENGTH .405f
+#define BOARD_HALF_WIDTH .1015f
+#define BOARD_CONCAVE .004f
 #define BOARD_THICKNESS .011f
 #define HANGER_DROP .0078f
 #define HANGER_HALF .0093f

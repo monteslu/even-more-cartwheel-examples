@@ -630,6 +630,11 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   float hold = sstep(0,1,s->grab_w);
   float end = (s->grab == 0 || s->grab == 1) ? hold :
               (s->grab == 2 || s->grab == 8) ? -hold : 0;
+  /* Side grabs roll the near edge into the palm. The lead hand also
+   * needs the chest turned across the deck and the knees drawn up. */
+  float edge_hold = s->grab >= 3 && s->grab <= 7 ? hold : 0;
+  float across = s->grab == 3 || s->grab == 5 || s->grab == 7 ? edge_hold : 0;
+  bool heel = s->grab == 3 || s->grab == 6;
   s->board_pitch = bpitch, s->tail_drop = tail;
 
   /* ── the board under the feet ── */
@@ -642,6 +647,13 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     bq = qm(bq,tip);
     dq = qm(dq,tip);
   }
+  if (edge_hold > 0 && k->st == SK_AIR) {
+    bpos.y += .042f*across;
+    dpos.y += .042f*across;
+    t3_quat roll = qax(V(1,0,0), (heel ? .36f : -.29f)*edge_hold);
+    bq = qm(bq,roll);
+    dq = qm(dq,roll);
+  }
   r->board_q = dq, r->board_p = dpos;
   r->deck_q = bq, r->deck_p = bpos;
 
@@ -650,19 +662,20 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   float bal = s->bal;
   /* Lower the grabbing shoulder toward the end of the board. Leave
    * the pelvis level so the feet keep their independent IK targets. */
-  float dip = -.65f*end;
+  float dip = -.65f*end + edge_hold*(s->grab == 7 ? -.19f : s->grab == 3 || s->grab == 5 ? -.76f : .72f);
+  float fold = edge_hold*(s->grab == 7 ? .64f : .32f);
   /* the pelvis: open toward the nose, pitched forward with the crouch, rolled with a grind's balance */
   rot(r, r->hips, s->pitch * 0.5f, s->open, 0.1f * bal * s->grind_w);
   v3 hp = p->rest_pos[r->hips];
-  p->pos[r->hips] = V(hp.x + s->hx, hp.y, hp.z + s->hz);
+  p->pos[r->hips] = V(hp.x + s->hx, hp.y, hp.z + s->hz - edge_hold*(heel ? .18f : s->grab == 7 ? .18f : .09f));
   /* the spine and chest: the rest of the forward lean, a little more turn, the balance's sway */
-  rot(r, r->spine, s->pitch * 0.35f - 0.1f * s->manual * (s->manual > 0 ? 1.0f : 0.0f), 0.08f + 0.5f * s->chest, 0.18f * bal + .58f*dip);
-  rot(r, r->chest, s->pitch * 0.25f, 0.08f + 0.5f * s->chest - 0.1f * s->push_w, 0.1f * bal - .15f*s->lean - .064f*s->push_w + .42f*dip);
+  rot(r, r->spine, s->pitch * 0.35f + fold*.58f - 0.1f * s->manual * (s->manual > 0 ? 1.0f : 0.0f), 0.08f + 0.5f * s->chest - .33f*across, 0.18f * bal + .58f*dip);
+  rot(r, r->chest, s->pitch * 0.25f + fold*.42f, 0.08f + 0.5f * s->chest - .33f*across - 0.1f * s->push_w, 0.1f * bal - .15f*s->lean - .064f*s->push_w + .42f*dip);
   /* the head: turned on round to look down the run (the body's turn so far taken off), eyes a few metres ahead */
-  float body_turn = s->open + 0.16f + s->chest, head = s->look * 1.25f - body_turn * (s->look > 0 ? 1.0f : 0.6f);
+  float body_turn = s->open + 0.16f + s->chest - .66f*across, head = s->look * 1.25f - body_turn * (s->look > 0 ? 1.0f : 0.6f);
   head = clampf(head, -1.6f, 1.3f);
-  rot(r, r->neck, -0.3f * s->pitch + 0.4f * s->head_pitch, 0.4f * head, -0.05f * bal - .48f*dip);
-  rot(r, r->head, -0.3f * s->pitch + 0.6f * s->head_pitch, 0.6f * head, .09f*s->lean);
+  rot(r, r->neck, -0.3f * s->pitch - .32f*fold + 0.4f * s->head_pitch, 0.4f * head, -0.05f * bal - .48f*dip);
+  rot(r, r->head, -0.3f * s->pitch - .32f*fold + 0.6f * s->head_pitch, 0.6f * head, .09f*s->lean);
   /* Hip motion reaches the shoulder girdle before the wrists. A landing
    * drives the shoulders forward, then the arms swing past on rebound. */
   float drive = 1.22f*s->push_w*cw_sin(ph*2*PI_F);
@@ -683,7 +696,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
     /* The free arm unfolds from the current flight pose. Delay elbow
      * extension until the shoulder has started lifting. */
     float high = (s->grab == (i ? 1 : 6)) ? hold : 0;
-    rot(r,r->clavicle[i],0,side*(-.08f-.12f*load)+.25f*sweep,side*(lift+.24f*high)+.24f*roll);
+    rot(r,r->clavicle[i],0,side*(-.08f-.12f*load)+.25f*sweep,side*(lift+.24f*high) + (i ? (s->grab == 7 ? .62f*hold : 0) : -.48f*across)+.24f*roll);
     float swing = i ? s->arm_back-sweep+.23f*load : s->arm_fwd+sweep-.12f*reach;
     float out = s->arm_out + (i ? .085f : .16f) + .12f*reach;
     swing += (-.48f-swing)*high;
@@ -828,6 +841,10 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
   }
 
   /* ── a grab's hands: on the board where the grab is, the board pulled up to them ── */
+#ifdef SKATE_AUTOPILOT
+  v3 grip_target[2];
+  int grips = 0;
+#endif
   if (s->grab_w > 0.02f && s->grab >= 0 && r->ua_l >= 0 && r->ua_r >= 0) {
     static const struct { float x, z; int hand; } G[] = {
       { 0.385f, 0.0f, 0 },   /* nose: the front hand */
@@ -849,17 +866,48 @@ void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward,
       if (!(G[g].hand == hnd || G[g].hand == 2)) continue;
       float x = G[g].x + (G[g].hand == 2 ? (hnd ? -0.1f : 0.1f) : 0);
       float side = hnd ? -1 : 1;
-      rot(r,r->knuckle[hnd],0,0,-side*(.29f+.70f*s->grab_w));
-      rot(r,r->tip[hnd],0,0,-side*(.38f+.89f*s->grab_w));
-      rot(r,r->thumb[hnd],.29f*s->grab_w,side*.61f,-side*.76f);
-      v3 hpt = vadd(bpos, qv(bq, V(x, deck_top(x) + 0.03f, G[g].z)));
+      /* Place the knuckles just outside the maple, palm facing in. Derive
+       * the wrist from the rider's hand length so the fingers can hook
+       * underneath without burying the palm in the board. */
+      float z = G[g].z;
+      bool on_tip = fabsf(x) > .3f;
+      float nz = on_tip ? z / BOARD_HALF_WIDTH : copysignf(1, z);
+      float nx = on_tip ? copysignf(sqrtf(1 - nz*nz), x) : 0;
+      if (on_tip) x = copysignf(BOARD_HALF_LENGTH-BOARD_HALF_WIDTH, x) + nx*BOARD_HALF_WIDTH;
+      z = BOARD_HALF_WIDTH*nz;
+      float yaw = cw_atan2(-side*nz, side*nx);
+      t3_quat palm = qm(qax(V(0,1,0), yaw), qax(V(0,0,1), side*.43f));
+      a.use_end_rotation = true;
+      a.end_rotation = qm(bq, palm);
+      v3 edge = V(x+.026f*nx, deck_top(x)+BOARD_CONCAVE*nz*nz+.013f, z+.026f*nz);
+      v3 knuckle = r->knuckle[hnd] >= 0 ? p->rest_pos[r->knuckle[hnd]] : V(0,-.08f,0);
+      v3 hpt = vadd(bpos, qv(bq, vsub(edge, qv(palm, knuckle))));
       hpt.y -= DECK_Y;
+      float close = sstep(.58f,.96f,s->grab_w);
+      rot(r,r->knuckle[hnd],0,0,-side*(.22f+.59f*close));
+      rot(r,r->tip[hnd],0,0,-side*(.31f+1.07f*close));
+      rot(r,r->thumb[hnd],.29f*close,side*(.24f+.37f*close),-side*(.23f+.53f*close));
       if (hnd == 0) a.pole = V(0.6f, H, 0.3f), cw_ik_two_bone(p, r->ua_l, r->la_l, r->h_l, hpt, &a);
       else a.pole = V(-0.6f, H, 0.3f), cw_ik_two_bone(p, r->ua_r, r->la_r, r->h_r, hpt, &a);
+#ifdef SKATE_AUTOPILOT
+      if (s->grab_w > .97f && getenv("SKATE_GRABLOG") && r->knuckle[hnd] >= 0) {
+        grip_target[hnd] = edge;
+        grips |= 1 << hnd;
+      }
+#endif
     }
   }
   if (r->goofy) rig_mirror(r);
 #ifdef SKATE_AUTOPILOT
+  for (int h = 0; h < 2; h++) {
+    if (!(grips & (1 << h))) continue;
+    v3 actual = cw_pose_model_position(p, r->knuckle[r->goofy ? 1-h : h]);
+    actual.y += DECK_Y;
+    v3 local = qv(qconj(r->board_q), vsub(actual,r->board_p));
+    if (r->goofy) local.z = -local.z;
+    v3 delta = vsub(local, grip_target[h]);
+    fprintf(stderr,"grab-gap %d %d %d %.5f %.5f %.5f\n",s->grab,h,k->grab_t,delta.x,delta.y,delta.z);
+  }
   if (getenv("SKATE_BRAKELOG")) {
     int foot = r->goofy ? r->f_l : r->f_r;
     t3_quat rel = qm(cw_pose_model_rotation(p,foot),qconj(r->goofy ? r->foot_rot_l : r->foot_rot_r));
