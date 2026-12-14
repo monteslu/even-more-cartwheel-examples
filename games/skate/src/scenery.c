@@ -2757,7 +2757,110 @@ static void condenser(float x,float z,float yaw,int fans) {
   }
 }
 
+/* Dress only freestanding rails. The stairs have linked sections and
+ * their feet meet individual steps. Keep all hardware below the grind. */
+static void rail_mounts(const park *k) {
+  static const float iron[]={.23f,.27f,.31f}, zinc[]={.68f,.72f,.74f};
+  for (int i=0;i<k->ne;i++) {
+    const pedge *e=&k->e[i];
+    if (e->kind!=EDGE_RAIL || e->prev>=0 || e->next>=0) continue;
+    for (int j=0;j<k->nrest;j++) {
+      if (k->rest_piece[j]!=e->piece) continue;
+      v3 foot=k->rest[j];
+      wbox(SB_METAL,foot,0,V(.087f,.018f,.14f),iron,0,true,false);
+      cyl(SB_METAL,vadd(foot,V(0,.017f,0)),vadd(foot,V(0,.076f,0)),.042f,8,zinc,true);
+      for (int s=-1;s<=1;s+=2)
+        wbox(SB_METAL,vadd(foot,V(0,.024f,.098f*s)),0,V(.016f,.007f,.016f),zinc,0,true,false);
+    }
+    for (int s=-1;s<=1;s+=2) {
+      v3 end=vadd(s<0 ? e->a : e->b,V(0,-.03f,0));
+      cyl(SB_METAL,vmad(end,e->t,-s*.075f),vmad(end,e->t,s*.004f),.031f,8,zinc,true);
+    }
+  }
+}
+
+/* A broken chevron reads from either a high trick camera or a low
+ * chase camera. Only the overlap of the two bars gets lateral cues. */
+static void roof_arrow(float x,float z,float y,float size,bool right,const float tint[3]) {
+  mesh_build *b=&SB[SB_PAINT];
+  t3_color c=lin(tint[0],tint[1],tint[2]);
+  for (int side=-1;side<=1;side+=2) {
+    int a=b->nv;
+    for (int j=0;j<4;j++) {
+      float v=(j<2 ? .04f : .5f)*side;
+      float u=(j==1 || j==2 ? .24f : -.02f)-.64f*fabsf(v);
+      float px=x+size*(right ? -v : u), pz=z+size*(right ? u : v);
+      int t=mb_vert(b,V(px,y,pz),V(0,1,0),px*.5f,pz*.5f);
+      mb_color(b,t,c.r,c.g,c.b);
+    }
+    if (side<0) mb_quad(b,a,a+1,a+2,a+3);
+    else mb_quad(b,a,a+3,a+2,a+1);
+  }
+}
+
+/* Stencilled sunset on the tar. Separate strips expose the seams
+ * between the warm disc and its reflection. The same motif fits inside
+ * the existing landing circle two roofs down. */
+static void roof_sunset(float x,float z,float y,float r) {
+  static const float bands[][3]={
+    {.11f,.43f,.48f},{.12f,.55f,.60f},{.17f,.66f,.66f},{.42f,.77f,.72f},
+    {.94f,.33f,.19f},{.99f,.47f,.18f},{1,.64f,.24f},{1,.76f,.34f}
+  };
+  mesh_build *b=&SB[SB_PAINT];
+  for (int i=0;i<8;i++) {
+    t3_color c=lin(bands[i][0],bands[i][1],bands[i][2]);
+    float lo=-1+i*.25f+(i<4 ? .085f-.012f*i : .025f);
+    float hi=-.75f+i*.25f-.016f;
+    int a=b->nv;
+    for (int j=0;j<=5;j++) {
+      float h=lo+(hi-lo)*j*.2f;
+      float w=sqrtf(1-h*h);
+      for (int side=-1;side<=1;side+=2) {
+        float px=x+r*h,pz=z+side*r*w;
+        int v=mb_vert(b,V(px,y,pz),V(0,1,0),px*.5f,pz*.5f);
+        mb_color(b,v,c.r,c.g,c.b);
+      }
+      if (j) { mb_quad(b,a,a+1,a+3,a+2); a+=2; }
+    }
+  }
+  for (int side=-1;side<=1;side+=2)
+    for (int i=0;i<4;i++) {
+      float near=z+side*r*1.06f, far=z+side*r*(1.68f+.14f*i);
+      float h=x+r*(.24f*i-.38f);
+      flat(SB_PAINT,h,fminf(near,far),h+.105f*r,fmaxf(near,far),y,bands[2+i]);
+    }
+}
+
+static void roof_transfer(void) {
+  static const float gold[]={1,.68f,.13f}, red[]={.87f,.21f,.12f},
+                     chalk[]={.83f,.80f,.67f}, petrol[]={.085f,.34f,.38f};
+  /* The gold stripe picks up again across the open alley. */
+  for (int i=0;i<2;i++) {
+    float a=i ? -15.15f : -37, b=i ? -3 : -20.85f, y=i ? 8.008f : 10.008f;
+    flat(SB_PAINT,a,-3.19f,b,-2.98f,y,gold);
+    flat(SB_PAINT,a,-2.89f,b,-2.83f,y,chalk);
+    for (float x=a+.35f;x<b-.2f;x+=1)
+      flat(SB_PAINT,x-.085f,-4.68f,x+.085f,-4.45f,y,gold);
+  }
+  for (int i=0;i<ROOF_MARKS;i++) {
+    roof_arrow(roof_switch_x(i),-5.05f,10.013f,1.33f,true,gold);
+    roof_arrow(roof_launch_x(i),-3.91f,10.009f,1.19f,false,chalk);
+    roof_arrow(3.8f+1.55f*i,0,8.009f,2.68f,false,gold);
+  }
+  for (int side=-1;side<=1;side+=2) {
+    float z=-6+side*.68f;
+    flat(SB_PAINT,-46,z-.074f,-37.1f,z+.074f,10.008f,red);
+    /* Contrasting bands on the run-up frame the launch ramp. */
+    z=side*1.79f;
+    flat(SB_PAINT,-1,z-.22f,11,z+.22f,8.008f,petrol);
+    flat(SB_PAINT,-1,z-.055f,11,z+.055f,8.014f,chalk);
+  }
+}
+
 static void set_roofs(cw_node parent) {
+  roof_transfer();
+  roof_sunset(-29.4f,4.3f,10.008f,3.14f);
+  roof_sunset(31,-4,6.008f,1.91f);
   skytrain(9,-39,0,10,10.8f);
   skytrain(90,0,PI_F*.5f,5,8.6f);
   tower_crane(85,39,41,PI_F-.42f);
@@ -2773,9 +2876,10 @@ static void set_roofs(cw_node parent) {
   static const float ivory[] = { .84f,.82f,.66f };
   for (int s=-1; s<=1; s+=2) {
     float z = -6+s*.94f;
-    flat(SB_PAINT,-46.8f,z-.057f,-29.2f,z+.057f,10.005f,ivory);
+    flat(SB_PAINT,-46.8f,z-.057f,s>0 ? -37.1f : -29.2f,z+.057f,10.005f,ivory);
     for (int i=0; i<=8; i++) {
       float x = -46+2*i;
+      if (s>0 && x>-37) continue;
       flat(SB_PAINT,x-.12f,z+.15f*s-.09f,x+.12f,z+.15f*s+.09f,10.005f,amber);
     }
   }
@@ -3147,12 +3251,12 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   /* the fence round each park (park.c's kit_fence in parks.c): the setting starts at it */
   static const float FENCE[PARK_COUNT][4] = { { -42, -42, SEAWALL_X, 42 }, { -42, -42, 42, 42 }, { -30, -80, 40, 70 }, { -64, -34, 84, 34 }, { -40, -40, 40, 40 } };
   G_LO = V(FENCE[G_PARK][0], 0, FENCE[G_PARK][1]), G_HI = V(FENCE[G_PARK][2], 0, FENCE[G_PARK][3]);
-  (void)k;
   static const ground_fn GFS[PARK_COUNT] = { { 140, 60, 140, 500 }, { 420, 25, 60, 700 }, { 60, 40, 320, 450 }, { 380, 25, 60, 700 }, { 70, 120, 380, 500 } };
   GF = GFS[G_PARK];
   RNG = 12345u + (uint32_t)G_PARK * 7919u;
   memset(&audience,0,sizeof audience);
   memset(SB, 0, sizeof SB);
+  rail_mounts(k);
   t3_material *gm[3];
   gm[0] = tex_mat(TEX_GROUND, 1, 0, 1.0f, true);
   gm[1] = tex_mat(G_PARK == PARK_MEGA ? TEX_SANDSTONE : TEX_SAND, 1, 0, 0.8f, true);

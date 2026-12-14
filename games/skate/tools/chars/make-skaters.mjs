@@ -889,7 +889,7 @@ function build(sp) {
   // the front of the crown shell sinks under the skin below the hairline, higher at the temples
   const hairline = (t, a) => { const f = Math.pow(Math.max(0, Math.sin(a)), 1.4), ax = Math.abs(Math.cos(a)); return 1 - 0.13 * f * ss(0.5 + 0.06 * gauss(ax - 0.42, 0.18), 0.36, t); };
   const hairEdge = (a) => hairlineEdge(a, sp.hairlineH ?? 0.56, sp.recede ?? 0.08);
-  const scalp = (k = 1.06, add = 0.006, seed = 1) => hairCap(m, 'hair', M, hairEdge, { bone: BI.Head, lift: 0.006, rough: 0.05, cols: 26, rows: 9 });
+  const scalp = (k = 1.06, add = 0.006, seed = 1) => hairCap(m, 'hair', M, hairEdge, { bone: BI.Head, lift: sp.longHair ? .002 : .006, rough: sp.longHair ? .01 : .05, cols: 26, rows: 9 });
   // swept clumps over the scalp break up the outline (a smooth shell reads as a helmet)
   const clumps = (rows, len, rad, sweep, seed) => {
     for (let r = 0; r < rows; r++) for (let i = 0, nI = 5 + r * 2; i < nI; i++) {
@@ -931,7 +931,10 @@ function build(sp) {
       const side = add(mul(side0, Math.cos(twist)), mul(up0, Math.sin(twist))), w = lerp(w0, w1, Math.pow(sv, 0.8)) * 0.5;
       const n = norm(add(out, mul(tg, -0.15)));
       const tn = norm(sub(side, mul(n, dotv(side, n))));
-      for (const k of [-1, 1]) verts.push({ p: add(pts[i], mul(side, k * w)), n, t: [...tn, 1], uv: [u0 + (k > 0 ? uw : 0), sv], w: weights(sv, pts[i]), tag: 'hair' });
+      // Leave room for the mip footprint so the tips never sample the
+      // opaque root on the opposite side of the repeating texture.
+      const v = o.inset ? .03 + .90*sv : sv;
+      for (const k of [-1, 1]) verts.push({ p: add(pts[i], mul(side, k * w)), n, t: [...tn, 1], uv: [u0 + (k > 0 ? uw : 0), v], w: weights(sv, pts[i]), tag: 'hair' });
       if (i) { const a = (i - 1) * 2, b = i * 2; tris.push([a, b + 1, b], [a, a + 1, b + 1]); }
     }
     // wound so the front face looks the way the normals point (out of the hair mass). A card wound the other way is a back
@@ -964,20 +967,35 @@ function build(sp) {
   }
   if (hairCut === 'long' || sp.longHair) { // a fall of hair down the back to the shoulder blades: a solid core and long cards over it
     if (hairCut !== 'long') scalp(); // (under a hat: the scalp shows below its edge)
-    const ya = hc[1] + 0.02, yb = yC + 0.09;
+    const ya = hc[1] + 0.02, yb = yC + 0.13;
     const rr = ys(yb, ya, 0.03).reverse().map((y, i) => {
       const t = ss(ya, yb, y), hr = headRing(Math.max(-0.75, (y - hc[1]) / HY), 1.06, 0.006);
       hr.c = [0, y, hc[2] - 0.035 - 0.05 * t]; hr.ru = Math.max(hr.ru, R * (0.93 + 0.23 * t)); hr.rv = Math.max(hr.rv * 0.9, RZ * 0.68);
-      hr.ru *= 1 - .22*t*t;
-      hr.dy = a => .044*t*t*(Math.cos(a)**2 + .42*Math.sin(9*a+.22*i));
+      // Tuck the top ring under the knit cuff, then open at the nape.
+      const cuff = sp.longHair ? 1 - ss(0,.23,t) : 0;
+      hr.c[2] += .029*cuff;
+      hr.ru *= 1 - .22*t*t - .12*cuff;
+      hr.rv *= 1 - .19*cuff;
+      hr.dy = a => .039*t*t*(Math.cos(a)**2 + .16*Math.sin(9*a+.22*i));
       hr.mod = a => 1 + .09*Math.sin(a*11+i*.3)*t; return hr;
     });
     m.loft('hair', rr, { n: 26, arc: [BACK - 1.34, BACK + 1.34], weights: (k, P) => hairW(P), tile: 0.3 });
     for (let i = 0; i < 80; i++) {
-      const a = BACK + (rnd() * 2 - 1) * 1.24, [p] = hairCut === 'long' ? scalpPt(lerp(0.35, 0.75, rnd()), a, 0.012) : scalpPt(lerp(-0.07, 0.12, rnd()), a, 0.004); // under a hat they start below its edge
-      const out = norm([Math.cos(a), 0, Math.sin(a)]);
-      const pts = grow(p, [out[0] * 0.25, -1, out[2] * 0.25 - 0.15], (0.3 + 0.08 * rnd()) * HL, 8, (k, q, d) => add(d, [out[0] * 0.03, 0, out[2] * 0.06 - 0.02]));
-      card(pts, 0.05 * HS, 0.025 * HS, 0, (sv, q) => hairW(q), { outAt: (k, q) => norm(add([q[0], 0, q[2] - hc[2]], [0, 0, -0.02])) });
+      // Sixteen locks, with five staggered ribbons sharing each bend.
+      // Taper the ends toward the back instead of fanning away from the neck.
+      const group = Math.floor(i / 5), angle = (group - 7.5) * .152;
+      const a = BACK + angle + .12 * (rnd() - .5);
+      const [p] = scalpPt(hairCut === 'long' ? lerp(.35,.75,rnd()) : lerp(-.09,.03,rnd()), a, hairCut === 'long' ? .012 : -.006);
+      const phase = group * 2.4, spread = Math.cos(a);
+      const length = (.358 - .042*spread**2 + .021*Math.sin(phase) + .035*rnd()) * HL;
+      const pts = grow(p, [spread*.26,-1,-.38], length, 8, (k,q,d) => {
+        const t = k/7;
+        return [spread*(.25-.5*t)+.18*Math.sin(7*t+phase)+.12*Math.sin(9*t+angle),-1,
+                -.50+.57*t+.20*Math.cos(8*t+phase*.4)];
+      });
+      card(pts, .047*HS, .009*HS, .17*Math.sin(phase), (sv,q) => hairW(q), {
+        inset: true, outAt: (k,q) => norm([q[0]+.039*Math.sin(phase+k*.8),.025,q[2]-hc[2]-.02])
+      });
     }
   }
   if (hairCut === 'mohawk') { // shaved sides; a crest of tall stiff tufts along the midline over thin cores, tips raked back
@@ -1524,10 +1542,10 @@ function materials(glb, sp, used) {
     P('shoe', 'cloth', garment('shoe'), { tint: W1, sheenTint: c.shoes, rough: 1, normal: 1 }), P('sole', 'rubber', garment('shoe'), { tint: W1, rough: 1, normal: 0.8 }),
     P('belt', 'leather', 'fab_leather', { tint: c.belt || [0.03, 0.025, 0.02], rough: 0.9 }), P('buckle', 'metal', 'paint_metal', { tint: [0.85, 0.75, 0.45], rough: 0.45 }),
     P('glove', 'leather', 'fab_leather', { tint: c.glove ?? c.accent, rough: 0.7 }),
-    P('hair', 'hair', 'fab_hair', { tint: c.hair, rough: 1, normal: 1.2, doubleSided: true }),
+    P('hair', 'hair', 'fab_hair', { tint: sp.longHair ? hex(0x593831) : c.hair, rough: 1, normal: 1.2, doubleSided: true }),
     // the pompadour's solid core under its cards: combed grooves in the normal map, a soft pomade sheen (not a clear coat)
     P('pomade', 'hair', 'fab_hair', { tint: c.hair.map((x) => x * 0.85), rough: 0.55, normal: 1.6, doubleSided: true }),
-    P('hairCard', 'card', 'hair_card', { tint: c.hair, rough: 1, normal: 0.4, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
+    P('hairCard', 'card', 'hair_card', { tint: sp.longHair ? hex(0x744536) : c.hair, rough: sp.longHair ? .81 : 1, normal: 0.4, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     P('pomadeCard', 'pomade', 'hair_card', { tint: c.hair, rough: 0.85, normal: 0.5, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     ...(sp.hair === 'pompadour' ? [P('pomadeShell', 'pomade', 'pomp_shell', { tint: c.hair, rough: 0.8, normal: 1.1, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 })] : []),
     P('cuff', 'cloth', 'fab_denim', { tint: c.cuff ?? c.pants, rough: 1, normal: 0.6 }), P('stubble', 'fur', 'fab_hair', { tint: c.hair.map((x, i) => x * 0.6 + c.skin[i] * 0.4), rough: 1 }),

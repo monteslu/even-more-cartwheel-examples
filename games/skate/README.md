@@ -54,7 +54,7 @@ centre the stick, then tap grind when the catch prompt changes to 鈥渃atch now鈥
 |---|---|
 | Civic Plaza 路 Flat Bar | Jump left onto the pink downhill rail. |
 | Big Sky 路 Practice Rail | Take the short teal rail on the left or stay on longer to reach orange on the right. |
-| Rooftops 路 Roof Rail | Jump right onto gold. Carry speed to the end, pop straight across the alley on gold and catch the lower rail. |
+| Rooftops 路 Roof Rail | At a sideways arrow, jump right from red to gold. Keep your speed and pop straight at a white arrow to catch the lower gold rail across the alley. |
 | Timber Yard 路 Yard Rail | Jump right onto the high orange rail behind the halfpipe. |
 
 **Snap Catch.** Flip off a ramp. As the cursor reaches gold, press and hold grab through

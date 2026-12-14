@@ -390,41 +390,50 @@ static int cmd_links(void) {
   for (size_t j=0;j<sizeof lines/sizeof lines[0];j++) {
     memset(&k,0,sizeof k);
     park_build(&k,lines[j].park,PARKV_GAME);
-    skater r={0};
-    sk_spawn(&r,&k,0);
-    for (int i=0;i<k.nspawn && strcmp(k.spawn[r.spawn_i].name,lines[j].name);i++) {
-      sk_step(&r,&k,&(input){.reset=true});
-      sk_step(&r,&k,&NOIN);
-    }
-    EXPECT(!strcmp(k.spawn[r.spawn_i].name,lines[j].name) && r.start_hint_t>0);
-    int want=lines[j].park==3 ? 2 : 1;
-    int hops=0, wait=0, transfers=0;
-    bool tapped=false;
-    for (int t=0;t<9*TPS && !r.score;t++) {
-      input pad={0};
-      if (t<2*TPS) {
-        pad.sy=1;
-        pad.ollie=t>=2*TPS-11;
-      } else if (r.st==SK_AIR) {
-        pad.grind = !hops ? t==2*TPS+26 : !tapped && sk_transfer_eta(&r,&k)<=.22f;
-        if (pad.grind) tapped=true;
-      } else if (r.st==SK_GRIND && hops<want) {
-        int routes=sk_rail_routes(&r,&k);
-        if (!hops && (routes & (lines[j].side<0 ? HOP_LEFT : HOP_RIGHT)) && ++wait>=5) {
-          pad.sx=lines[j].side;
-          pad.ollie=true;
-        } else if (hops && (routes & HOP_STRAIGHT) && sk_rail_exit(&r,&k)<.17f) {
-          pad.ollie=true;
-        }
-        if (pad.ollie) { hops++; tapped=false; }
+    /* First follow the live hint. Then jump on each pair of painted
+     * marks, even if a later park edit moves the hint elsewhere. */
+    bool roof=lines[j].park==PARK_ROOFS;
+    for (int mark=-1;mark<(roof ? ROOF_MARKS*ROOF_MARKS : 0);mark++) {
+      skater r={0};
+      sk_spawn(&r,&k,0);
+      for (int i=0;i<k.nspawn && strcmp(k.spawn[r.spawn_i].name,lines[j].name);i++) {
+        sk_step(&r,&k,&(input){.reset=true});
+        sk_step(&r,&k,&NOIN);
       }
-      sk_step(&r,&k,&pad);
-      int count=0;
-      for(int i=0;i<r.cb.n;i++) if(!strcmp(r.cb.it[i].name,"Rail Transfer")) count++;
-      if (count>transfers) transfers=count;
+      EXPECT(!strcmp(k.spawn[r.spawn_i].name,lines[j].name) && r.start_hint_t>0);
+      int want=roof ? 2 : 1;
+      int hops=0, wait=0, transfers=0;
+      bool tapped=false;
+      for (int t=0;t<9*TPS && !r.score;t++) {
+        input pad={0};
+        if (t<2*TPS) {
+          pad.sy=1;
+          pad.ollie=t>=2*TPS-11;
+        } else if (r.st==SK_AIR) {
+          pad.grind = !hops ? t==2*TPS+26 : !tapped && sk_transfer_eta(&r,&k)<=.22f;
+          if (pad.grind) tapped=true;
+        } else if (r.st==SK_GRIND && hops<want) {
+          int routes=sk_rail_routes(&r,&k);
+          int route=hops ? HOP_STRAIGHT : lines[j].side<0 ? HOP_LEFT : HOP_RIGHT;
+          if (mark>=0) {
+            float x=hops ? roof_launch_x(mark%ROOF_MARKS) : roof_switch_x(mark/ROOF_MARKS);
+            pad.ollie=r.p.x>=x;
+            if (pad.ollie) EXPECT((routes & route) && r.p.x-x<.2f);
+          } else if (routes & route) {
+            pad.ollie=hops ? sk_rail_exit(&r,&k)<.17f : ++wait>=5;
+          }
+          if (pad.ollie && !hops) pad.sx=lines[j].side;
+          if (pad.ollie) { hops++; tapped=false; }
+        }
+        sk_step(&r,&k,&pad);
+        int count=0;
+        for(int i=0;i<r.cb.n;i++) if(!strcmp(r.cb.it[i].name,"Rail Transfer")) count++;
+        if (count>transfers) transfers=count;
+      }
+      if (mark>=0) printf("marks %d/%d ",mark/ROOF_MARKS+1,mark%ROOF_MARKS+1);
+      printf("%s %s %+d: %d transfers, %d banked\n",k.name,lines[j].name,lines[j].side,transfers,r.score);
+      EXPECT(transfers==want && r.score>0 && !r.bails && !r.start_hint_t);
     }
-    printf("%s %s %+d: %d transfers, %d banked\n",k.name,lines[j].name,lines[j].side,transfers,r.score);
-    EXPECT(transfers==want && r.score>0 && !r.bails && !r.start_hint_t);
     park_free(&k);
   }
   /* Start on a descending approach to each original bar. Use the same

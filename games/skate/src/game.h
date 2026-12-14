@@ -217,6 +217,10 @@ void kit_stairs(kit *b, float x, float z, float yaw, float w, float h, int n, fl
 
 /* ── the parks (parks.c) ───────────────────────────────────────────── */
 enum { PARK_SUNNY, PARK_PLAZA, PARK_MEGA, PARK_ROOFS, PARK_BARN, PARK_COUNT };
+/* World-space takeoff marks shared by the roof stencil and the controller replay. */
+enum { ROOF_MARKS = 3 };
+static inline float roof_switch_x(int i) { return -36.1f+2.25f*i; }
+static inline float roof_launch_x(int i) { return -23.25f+i; }
 extern const char *const PARK_NAMES[PARK_COUNT];
 /* build park n; variant 0 is the game's; the check's controls ask for broken ones (PARKV_*) */
 enum { PARKV_GAME = 0, PARKV_FLOAT = 1, PARKV_BLOCK = 2, PARKV_SHORT = 3 };

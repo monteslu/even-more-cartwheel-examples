@@ -1079,7 +1079,11 @@ static void view_park_begin(const park *k) {
           }
         }
         indices[j] = mb_vert(&b, *P[j], n, u, v);
-        mb_color(&b, indices[j], c.r, c.g, c.b);
+        /* Board contact polishes the crown of each tube. Keep the
+         * paint on its flanks and leave the vertical supports alone. */
+        if (m==MAT_METAL && t->surf==SURF_NONE && n.y>.9f)
+          mb_color(&b, indices[j],.69f,.72f,.76f);
+        else mb_color(&b, indices[j], c.r, c.g, c.b);
       }
       mb_tri(&b, indices[0], indices[1], indices[2]);
     }
