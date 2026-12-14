@@ -85,6 +85,10 @@ export class SkinMesh {
       }
       flip = s < 0;
     }
+    // Fill a closed loft's last ring after finding the outward winding.
+    // Use its UVs, weights and normals without a second seam.
+    if (closed && o.capEnd) for (let j=1;j<n-1;j++)
+      tris.push([idx(K-1,0),idx(K-1,j),idx(K-1,j+1)]);
     const N = P.map(() => [0, 0, 0]);
     for (const [a, b, c] of tris) {
       const fn = cross(sub(P[b], P[a]), sub(P[c], P[a]));

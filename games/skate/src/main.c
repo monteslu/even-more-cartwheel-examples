@@ -574,7 +574,7 @@ static void render(void *u, double alpha) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .title = "Skate", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .title = "Skate", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render, .shutdown = view_shutdown };
   cw_project_apply_app(&app);
   app.save = cw_shell_save_region();
   app.save_size = cw_shell_save_region_size();

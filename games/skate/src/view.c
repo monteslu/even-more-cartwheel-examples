@@ -16,6 +16,7 @@
 
 #include "cartwheel/environment.h"
 #include "cartwheel/lightmap.h"
+#include "cartwheel/skin_shading.h"
 #include "cartwheel/vfs.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/resource.h"
@@ -40,6 +41,8 @@ typedef struct seat {
   float slide_yaw;
   v3 drawn_f;
   t3_object *model;
+  t3_material *skin_mat[2];
+  float bounce[3];
   rig rig;
   int skin;
   /* the camera */
@@ -535,9 +538,29 @@ static void hide_all(t3_object *o) {
   o->visible = false;
   for (int i = 0; i < o->child_count; i++) hide_all(o->children[i]);
 }
-static void set_shadows(t3_object *o) {
+/* The glTF shares materials across instances. Give each rider independent
+ * reflected light, including when several seats use the same skin. */
+static void rider_materials(seat *s, t3_object *o) {
+  if (o->type == T3_SKINNED_MESH) {
+    t3_mesh *mesh = (t3_mesh *)o;
+    for (int i=0; i<mesh->material_count; i++) {
+      t3_material *src = mesh->materials[i];
+      if (!src->name || !src->map) continue;
+      int part = !strcmp(src->name,"skin_face") ? 0 : !strcmp(src->name,"skin_skin") ? 1 : -1;
+      if (part < 0) continue;
+      if (!s->skin_mat[part]) {
+        t3_material *m = s->skin_mat[part] = t3_material_clone(src);
+        cw_skin_shading_desc skin;
+        if (cw_skin_shading_get(src,&skin)) cw_skin_shading_apply(m,&skin);
+        /* Reuse albedo so eyebrows, lip edges and freckles shadow the fill. */
+        t3_material_set_texture(m,T3_EMISSIVE_MAP,m->map);
+      }
+      mesh->materials[i] = t3_retain(s->skin_mat[part]);
+      t3_release(src);
+    }
+  }
   if (o->type == T3_SKINNED_MESH || o->type == T3_MESH) o->cast_shadow = !(o->name && !strncmp(o->name, "Hair", 4)), o->receive_shadow = true;
-  for (int i = 0; i < o->child_count; i++) set_shadows(o->children[i]);
+  for (int i = 0; i < o->child_count; i++) rider_materials(s,o->children[i]);
 }
 
 /* the sky behind everything: a dome of colour from a deep blue overhead to a pale blue at the horizon, and a few
@@ -1016,6 +1039,7 @@ static void view_park_begin(const park *k) {
   VW.baked = cw_node_new("Node3D", "Baked");
   cw_node_add_child(VW.park, VW.baked);
   VW.k = k;
+  for (int i = 0; i < MAXP; i++) VW.seat[i].bounce[0] = 0;
   const scenery_mood *md = scenery_mood_of(k->theme);
   apply_mood(md);
   for (int m = 0; m < MAT_KINDS; m++) {
@@ -1227,11 +1251,25 @@ static void hair_spring(seat *s) {
   cw_node_set(back, "tail", cw_val_vec3(0, 0.22f, 0));
 }
 
+static void release_rider_materials(seat *s) {
+  for (int j = 0; j < 2; j++) if (s->skin_mat[j]) {
+    cw_skin_shading_remove(s->skin_mat[j]);
+    t3_release(s->skin_mat[j]);
+    s->skin_mat[j] = NULL;
+  }
+}
+
+void view_shutdown(void *user) {
+  (void)user;
+  for (int i = 0; i < MAXP; i++) release_rider_materials(&VW.seat[i]);
+}
+
 void view_rigs(const int skin[MAXP], int players) {
   for (int i = 0; i < MAXP; i++) {
     seat *s = &VW.seat[i];
     bool want = i < players;
     if (cw_node_valid(s->root) && (!want || s->skin != skin[i])) {
+      release_rider_materials(s);
       cw_node_free(s->root);
       if (cw_node_valid(s->rider)) cw_node_free(s->rider);
       if (cw_node_valid(s->sparks)) cw_node_free(s->sparks);
@@ -1292,7 +1330,7 @@ void view_rigs(const int skin[MAXP], int players) {
     cw_node_add_child(VW.world, s->rider);
     t3_object *inst = cw_gltf_instantiate(VW.skin_res[s->skin % NSKINS]);
     if (inst) {
-      set_shadows(inst);
+      rider_materials(s,inst);
       cw_node3d_set_object(s->rider, inst);
       s->model = inst;
       if (getenv("SKATE_BOARD_IDS")) hide_all(inst); /* (the board alone: board_ids) */
@@ -1568,6 +1606,27 @@ static float vert_turn(const skater *k, float *face) {
   return *face + (PI_F * 0.5f - *face) * reach * frac * frac * (3 - 2 * frac);
 }
 
+/* Sample the baked ground once per rider. Smooth over narrow seams and
+ * use an exposure-relative floor when airborne beyond the baked surface. */
+static void rider_bounce(seat *s, v3 p, float dt) {
+  if (!VW.k || !s->skin_mat[0]) return;
+  const scenery_mood *md = scenery_mood_of(VW.k->theme);
+  t3_color e = {0};
+  cw_lightmap_irradiance_below(VW.lm,vadd(p,V(0,.45f,0)),&e);
+  float scale = cw_pow(2,-md->exposure);
+  float a = s->bounce[0] ? 1-cw_exp(-10*dt) : 1;
+  float *b = s->bounce;
+  float rgb[3] = {e.r,e.g,e.b};
+  for (int j=0;j<3;j++) {
+    float light = scale*.13f+fminf(scale*.36f,rgb[j]*md->lm_gain*.22f);
+    b[j] += a*(light-b[j]);
+  }
+  for (int j=0;j<2;j++) {
+    t3_material *m = s->skin_mat[j];
+    if (m) m->emissive = (t3_color){m->color.r*b[0],m->color.g*b[1],m->color.b*b[2]};
+  }
+}
+
 void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players, float dt) {
   static float t;
   t += dt;
@@ -1577,6 +1636,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     const skater *k = &S->s[i];
     v3 p, f, u;
     interp(&prev[i], k, alpha, &p, &f, &u);
+    rider_bounce(s,p,dt);
     v3 bp = p, bf = f, bu = u; /* the board's own placement (a bail throws it off the rider) */
     float run_tick = 0, wheel_delta = 0;
     if (k->st == SK_BAIL && k->runout && VW.k) {

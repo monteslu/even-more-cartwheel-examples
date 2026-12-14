@@ -267,7 +267,7 @@ export function buildHead(m, M, BI, o = {}) {
   // eyes: a ball each, the lids are shells around it hinged on the eye's side to side axis
   for (const sd of ['L', 'R']) {
     const e = E[sd];
-    m.ellipsoid(o.glowEyes ? 'glow' : 'eye', e.c, re, re, re, { axis: e.Fe, U: e.Xe, V: e.Ye, steps: 10, n: 18, bone: BI.Head,
+    m.ellipsoid(o.glowEyes ? 'glow' : 'eye', e.c, re, re, re, { capEnd: true, axis: e.Fe, U: e.Xe, V: e.Ye, steps: 10, n: 18, bone: BI.Head,
       uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 - dot(q, e.Ye) / (2.1 * re)]; } });
     const lid = (e0, dir, list, bone, tg) => { // rings at elevation e0 + dir*de (radius in re), as arcs over the eye's front
       const ring = ([de, r]) => { const el = e0 + dir * de; return { c: e.c, U: e.Xe, V: add(mul(e.Fe, Math.cos(el)), mul(e.Ye, Math.sin(el))), ru: r * re, rv: r * re }; };

@@ -122,6 +122,8 @@ jobs:
               node tests/skate-physics.mjs
               node tests/skate-parks.mjs
               node tests/skate-runout.mjs
+              node tests/char-builds.mjs skate
+              node tests/skate-eyes.mjs
           # pinball's ball and flippers: nothing through a wall or a firing flipper, the flipper buttons live until the
           # ball has gone
           - name: pinball physics and flippers

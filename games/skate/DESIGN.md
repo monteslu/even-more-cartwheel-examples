@@ -177,6 +177,20 @@ Then run `node games/skate/tools/chars/make-skaters.mjs` to regenerate the four 
 share a 40-joint skeleton. Each clavicle carries the arm socket and shares the weight of the sleeve with
 the upper arm. The fingers curl around the deck on a grab. Facial morphs handle blinks, exertion and impact.
 
+Keep the fabric loose at the hem and let the sleeves taper from the deltoid into the elbow.
+Run `node tests/char-builds.mjs skate` to check all four clothed silhouettes and
+`node tests/skate-eyes.mjs` to check the front of each eye. The lids pivot around the
+centre of the eyeball. Use that point to check for a hole in the pupil after a loft change.
+
+The deck and rider move over baked scenery. The rider samples the lightmap below the board
+once per frame. The face and body use separate copies of their skin materials for each seat,
+so two players on the same character can stand in different light. A small amount of light
+scaled to the park exposure keeps the face readable inside the hood. The ground adds a
+colour cast that eases across seams over roughly a tenth of a second. Both terms use the
+skin albedo in the emissive channel, an approximation of reflected light. No extra draw
+or screen pass is needed. Check the shaded side of Dex's face in Sunnyside and the lit
+side of Nova's face in Civic Plaza after adjusting the strength.
+
 Each rider has a distinct stance. Kai leads with a low shoulder, Nova opens her arms wider, Dex bends
 deeper and Marlo stands taller. These offsets affect presentation only. Each frame, src/pose.c
 asks for where each foot stands on the deck and how it turns, how far the knees bend, where the hips sit and how far

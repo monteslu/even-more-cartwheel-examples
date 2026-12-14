@@ -50,6 +50,7 @@ typedef struct skview {
 } skview;
 
 /* ── view.c ────────────────────────────────────────────────────────────── */
+void view_shutdown(void *user);
 bool view_init_step(cw_node root, int *done, int *total); /* builds the scene a step at a time (loading screen) */
 void view_park(const park *k);                            /* the park's meshes, its tokens (frees the last park's) */
 bool view_park_step(const park *k); /* the same a stage a call, for a loading screen (true: built) */
