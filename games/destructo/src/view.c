@@ -234,7 +234,11 @@ static t3_texture *ground_texture(const float *c, int seed) {
         f *= 2, a *= 0.5f;
       }
       float blade = h2(x, y, 7);
-      float k = 0.72f + 0.45f * (n - 0.5f) + (dirt ? 0.1f * (blade - 0.5f) : 0.22f * (blade - 0.5f));
+      float k = 0.72f + 0.32f * (n - 0.5f) + (dirt ? 0.15f : 0.27f) * (blade - 0.5f);
+      /* Fine strata and grit hold up to grazing views. */
+      float grit = h2(x / 3, y / 2, 76);
+      k += (grit - 0.5f) * (dirt ? 0.085f : 0.15f);
+      if (seed == 9) k += 0.028f * sinf(100.531f * v + n * 9);
       float yel = green ? cw_smoothstep(0.55f, 0.75f, n) * 0.25f : 0;
       uint8_t *p = &px[(y * N + x) * 4];
       p[0] = u8(c[0] * k + yel * 0.3f), p[1] = u8(c[1] * k + yel * 0.2f), p[2] = u8(c[2] * k), p[3] = 255;
@@ -499,38 +503,38 @@ typedef struct setting {
 
 static const setting SETTINGS[ST_COUNT] = {
   /* highland: a highland valley under grey-blue mountains; oaks and a few spruces */
-  [ST_HIGHLAND] = { 15.7f, 55, 4.6f, 2.0f, 1.6f, { 0.18f, 0.37f, 0.08f }, { 0.36f, 0.27f, 0.17f }, { 0.55f, 0.65f, 0.8f }, 0.0012f,
+  [ST_HIGHLAND] = { 15.7f, 55, 4.6f, 2.0f, 1.6f, { 0.265f, 0.355f, 0.156f }, { 0.36f, 0.27f, 0.17f }, { 0.55f, 0.65f, 0.8f }, 0.0012f,
                 BD_MOUNTAINS, { 0.06f, 0.1f, 0.08f }, { 0.85f, 0.88f, 0.92f },
                 { { 0.5f, 0.3f, 0.15f }, { 0.4f, 0.31f, 0.2f }, { 1.0f, 0.82f, 0.5f }, { 0.7f, 0.16f, 0.1f } },
                 0.25f, 2.5f, { SP_OAK, SP_SPRUCE }, 0.3f, 90, { { 0.13f, 0.27f, 0.05f }, { 1, 1, 1 } } },
   /* meadow: a golden meadow, low hills, autumn oaks and birches */
-  [ST_MEADOW] = { 16.7f, 35, 4.6f, 2.0f, 1.65f, { 0.33f, 0.43f, 0.1f }, { 0.4f, 0.29f, 0.16f }, { 0.75f, 0.65f, 0.5f }, 0.0016f,
+  [ST_MEADOW] = { 16.7f, 35, 4.6f, 2.0f, 1.59f, { 0.326f, 0.416f, 0.174f }, { 0.4f, 0.29f, 0.16f }, { 0.75f, 0.65f, 0.5f }, 0.0016f,
                BD_HILLS, { 0.18f, 0.32f, 0.1f }, { 0.36f, 0.42f, 0.16f },
                { { 0.52f, 0.32f, 0.16f }, { 0.56f, 0.44f, 0.29f }, { 1.0f, 0.8f, 0.45f }, { 0.2f, 0.4f, 0.9f } },
-               0.28f, 2.0f, { SP_OAK, SP_BIRCH }, 0.35f, 90, { { 0.55f, 0.22f, 0.03f }, { 0.55f, 0.42f, 0.05f } } },
+               0.28f, 2.0f, { SP_OAK, SP_BIRCH }, 0.35f, 104, { { 0.55f, 0.22f, 0.03f }, { 0.55f, 0.42f, 0.05f } } },
   /* headland: a headland over the sea, the cliffs falling away behind; oaks bent by the wind, spruces */
-  [ST_HEADLAND] = { 15.9f, 50, 4.6f, 2.0f, 1.4f, { 0.19f, 0.4f, 0.09f }, { 0.42f, 0.35f, 0.25f }, { 0.65f, 0.78f, 0.92f }, 0.0014f,
+  [ST_HEADLAND] = { 15.9f, 50, 4.6f, 2.0f, 1.4f, { 0.258f, 0.37f, 0.147f }, { 0.42f, 0.35f, 0.25f }, { 0.65f, 0.78f, 0.92f }, 0.0014f,
                  BD_SEA, { 0.32f, 0.5f, 0.2f }, { 0.4f, 0.55f, 0.25f },
                  { { 0.5f, 0.3f, 0.15f }, { 0.58f, 0.54f, 0.47f }, { 1.0f, 0.85f, 0.5f }, { 0.2f, 0.3f, 0.6f } },
                  0.3f, 0, { SP_OAK, SP_SPRUCE }, 0.25f, 90, { { 0.12f, 0.25f, 0.06f }, { 1, 1, 1 } } },
   /* desert: pale desert sand under red mesas, date palms in groves */
-  [ST_DESERT] = { 16.6f, 40, 4.6f, 2.0f, 1.1f, { 0.84f, 0.74f, 0.58f }, { 0.66f, 0.54f, 0.4f }, { 0.8f, 0.72f, 0.62f }, 0.0007f,
+  [ST_DESERT] = { 16.6f, 40, 4.6f, 2.0f, 1.1f, { 0.82f, 0.705f, 0.54f }, { 0.54f, 0.44f, 0.34f }, { 0.8f, 0.72f, 0.62f }, 0.00038f,
                   BD_MESAS, { 0.09f, 0.028f, 0.014f }, { 0.3f, 0.12f, 0.055f },
                   { { 0.5f, 0.31f, 0.15f }, { 0.62f, 0.5f, 0.33f }, { 0.4f, 0.95f, 0.9f }, { 0.75f, 0.2f, 0.12f } },
                   0.08f, 3.5f, { SP_PALM, SP_PALM }, 0, 30, { { 0.2f, 0.32f, 0.07f }, { 0.2f, 0.32f, 0.07f } } },
   /* snow: a snowy pass between white peaks over dark rock, snow-laden firs, a cold light */
-  [ST_SNOW] = { 14.2f, 75, 4.6f, 2.0f, 0.75f, { 0.7f, 0.74f, 0.82f }, { 0.58f, 0.56f, 0.56f }, { 0.75f, 0.82f, 0.95f }, 0.0012f,
+  [ST_SNOW] = { 14.2f, 75, 4.6f, 2.0f, 0.75f, { 0.66f, 0.7f, 0.78f }, { 0.485f, 0.46f, 0.475f }, { 0.75f, 0.82f, 0.95f }, 0.00086f,
                BD_MOUNTAINS, { 0.04f, 0.045f, 0.06f }, { 0.78f, 0.8f, 0.86f },
                { { 0.48f, 0.28f, 0.14f }, { 0.42f, 0.42f, 0.45f }, { 1.0f, 0.75f, 0.35f }, { 0.75f, 0.15f, 0.1f } },
                0.22f, 3.0f, { SP_FIR_SNOW, SP_FIR_SNOW }, 0, 72, { { 1, 1, 1 }, { 1, 1, 1 } } },
   /* city: a paved square in a park, plane trees, a skyline of towers all round in the haze */
-  [ST_CITY] = { 15.6f, 60, 4.6f, 2.0f, 1.4f, { 0.2f, 0.36f, 0.1f }, { 0.6f, 0.57f, 0.52f }, { 0.68f, 0.72f, 0.8f }, 0.0015f,
-                BD_CITY, { 0.16f, 0.17f, 0.2f }, { 0.42f, 0.45f, 0.5f },
+  [ST_CITY] = { 15.6f, 60, 4.6f, 2.0f, 1.35f, { 0.236f, 0.335f, 0.155f }, { 0.6f, 0.57f, 0.52f }, { 0.58f, 0.68f, 0.82f }, 0.0011f,
+                BD_CITY, { 0.10f, 0.13f, 0.17f }, { 0.42f, 0.36f, 0.33f },
                 { { 0.5f, 0.31f, 0.16f }, { 0.55f, 0.52f, 0.47f }, { 1.0f, 0.82f, 0.5f }, { 0.35f, 0.37f, 0.4f } },
-                0.2f, 0, { SP_OAK, SP_BIRCH }, 0.3f, 60, { { 0.16f, 0.3f, 0.07f }, { 0.22f, 0.36f, 0.08f } } },
+                0.2f, 0, { SP_OAK, SP_BIRCH }, 0.3f, 86, { { 0.16f, 0.3f, 0.07f }, { 0.22f, 0.36f, 0.08f } } },
   /* harbour: a paved point out in the water, the city's towers across the bay */
-  [ST_HARBOUR] = { 15.8f, 50, 4.6f, 2.0f, 1.4f, { 0.2f, 0.36f, 0.1f }, { 0.58f, 0.55f, 0.5f }, { 0.68f, 0.76f, 0.86f }, 0.0012f,
-                   BD_HARBOUR, { 0.16f, 0.17f, 0.2f }, { 0.42f, 0.45f, 0.5f },
+  [ST_HARBOUR] = { 15.8f, 50, 4.6f, 2.0f, 1.35f, { 0.236f, 0.335f, 0.155f }, { 0.58f, 0.55f, 0.5f }, { 0.53f, 0.71f, 0.86f }, 0.0009f,
+                   BD_HARBOUR, { 0.10f, 0.13f, 0.17f }, { 0.42f, 0.36f, 0.33f },
                    { { 0.5f, 0.31f, 0.16f }, { 0.55f, 0.52f, 0.47f }, { 1.0f, 0.82f, 0.5f }, { 0.35f, 0.37f, 0.4f } },
                    0.15f, 0, { SP_PALM, SP_PALM }, 0, 0, { { 0.2f, 0.32f, 0.07f }, { 0.2f, 0.32f, 0.07f } } },
 };
@@ -558,7 +562,8 @@ static const float BANNER[4][3] = { { 0.85f, 0.08f, 0.06f }, { 0.08f, 0.22f, 0.8
 /* the backdrop: a ring of land far out, its shape by kind, coloured from low to high (vertex colours) */
 static float terrace(float h, float step) { float k = floorf(h / step); float f = h / step - k; return (k + cw_smoothstep(0.7f, 0.95f, f)) * step; }
 static t3_geometry *backdrop_geo(const setting *S, uint32_t seed) {
-  enum { NA = 160, NR = 16 };
+  enum { NA = 320 };
+  const int NR = S->backdrop == BD_HARBOUR ? 4 : 23;
   float r_in = S->backdrop == BD_MOUNTAINS ? 150 : 110;
   float r_out = S->backdrop == BD_MOUNTAINS ? 440 : 320;
   float *pos = malloc(sizeof(float) * 3 * NA * NR), *col = malloc(sizeof(float) * 3 * NA * NR), *uv = malloc(sizeof(float) * 2 * NA * NR);
@@ -567,23 +572,56 @@ static t3_geometry *backdrop_geo(const setting *S, uint32_t seed) {
     for (int a = 0; a < NA; a++) {
       float ang = a * 6.2831853f / (NA - 1), t = (float)r / (NR - 1);
       float rad = r_in + (r_out - r_in) * t * t;
+      if (S->backdrop == BD_HARBOUR) {
+        /* A low embankment around the bay. Its lip stays in front of
+         * the nearest warehouse corner, even at the headlands. */
+        float shore = 166 + 6 * sinf(9 * ang) + 4 * sinf(16 * ang);
+        rad = r < 2 ? shore + r * 0.8f : r == 2 ? 224 : 440;
+      }
       float x = cosf(ang) * rad, z = sinf(ang) * rad;
-      float n = fbm(cosf(ang) * 3 + 10, sinf(ang) * 3 + 10 + t * 2, (int)seed);
-      float rise = cw_smoothstep(0, 0.35f, t);
+      /* A nearer foothill, a valley, then the crest. Sample in world space
+       * so the far skyline is independent of the nearer silhouettes. */
+      float n = fbm(x / 122, z / 122, (int)(seed & 65535));
+      float spur = fabsf(2 * fbm(x / 46, z / 46, 593) - 1);
+      float rise = cw_smoothstep(0, 0.60f, t);
+      float foot = cw_smoothstep(0.06f, 0.33f, t) * (1 - cw_smoothstep(0.33f, 0.54f, t));
       float h = 0, top = 1;
       switch (S->backdrop) {
-      case BD_MOUNTAINS: h = (powf(n, 1.5f) * 95 + 8) * rise * (0.3f + 0.7f * t); top = 70; break; /* low enough to leave the sky its share of the picture */
-      case BD_MESAS: h = terrace(fmaxf(0, n - 0.42f) * 160, 14) * rise; top = 40; break;
-      case BD_SEA: h = z > V.cliff ? (n * 22 + 4) * rise : -60; top = 30; break; /* none over the sea */
-      default: h = (n * 30 + 6) * rise * (1 - 0.3f * t); top = 35; break;
+      case BD_MOUNTAINS:
+        h = (12 + 121 * n * n + 30 * spur) * rise * t + (3 + n * 15) * foot;
+        top = 76;
+        break;
+      case BD_MESAS:
+        h = (terrace(fmaxf(0, n - 0.34f) * 148, 9) + 3 * spur) * rise + foot * n * 10;
+        top = 48;
+        break;
+      case BD_HARBOUR:
+        h = r == 0 ? 0 : 2.2f + 0.6f * n + (r == 3 ? 3 * spur : 0);
+        top = 9;
+        break;
+      case BD_SEA: h = z > V.cliff ? (n * 22 + 4) * rise : -60; top = 30; break;
+      default:
+        h = (n * n * 52 + 6 + 5 * spur) * rise + (2 + 9 * n) * foot;
+        if (S->backdrop == BD_CITY) h *= 0.53f;
+        top = 32;
+        break;
       }
       int i = r * NA + a;
       pos[i * 3] = x, pos[i * 3 + 1] = h - 1.5f, pos[i * 3 + 2] = z;
-      uv[i * 2] = ang * 24, uv[i * 2 + 1] = rad * 0.04f + h * 0.05f; /* steep faces stretch the texture less */
+      uv[i * 2] = (float)a / (NA - 1) * 24, uv[i * 2 + 1] = rad * 0.04f + h * 0.05f; /* steep faces stretch the texture less */
       float k = cw_clampf(h / top, 0, 1);
       if (S->backdrop == BD_MOUNTAINS) k = cw_smoothstep(0.5f, 0.66f, k + (fbm(x * 0.02f, z * 0.02f + h * 0.03f, (int)seed + 3) - 0.5f) * 0.45f); /* snow on the peaks and down the gullies, rock between */
-      float band = S->backdrop == BD_MESAS ? 0.82f + 0.18f * sinf(h * 0.9f) : 1; /* strata */
-      for (int c = 0; c < 3; c++) col[i * 3 + c] = (S->back_low[c] + (S->back_high[c] - S->back_low[c]) * k) * band;
+      float band = S->backdrop == BD_MESAS ? 0.84f + 0.16f * sinf(h * 1.65f + n * 4) : 1;
+      float depth = cw_smoothstep(0.35f, 1, t);
+      for (int c = 0; c < 3; c++) {
+        float base = S->back_low[c] + (S->back_high[c] - S->back_low[c]) * k;
+        if (S->backdrop == BD_HILLS || S->backdrop == BD_CITY) {
+          static const float grove[] = { 0.046f, 0.086f, 0.048f };
+          static const float lea[] = { 0.17f, 0.20f, 0.09f };
+          base = grove[c] + (lea[c] - grove[c]) * cw_smoothstep(0.26f, 0.82f, n + spur * 0.28f);
+        }
+        col[i * 3 + c] = base * band * (0.75f + 0.42f * spur) + S->fog[c] * depth * (S->backdrop == BD_MESAS ? 0.025f : 0.055f);
+      }
     }
   int n = 0;
   for (int r = 0; r < NR - 1; r++)
@@ -603,6 +641,67 @@ static t3_geometry *backdrop_geo(const setting *S, uint32_t seed) {
   return g;
 }
 
+/* Thin banks of cloud above the skyline. Bake once on a cylindrical strip:
+ * the azimuth wraps smoothly through noise space and the edges dissolve into
+ * the existing procedural sky. Lighting and reflections keep using that sky. */
+static void cloud_banks(const setting *S, uint32_t seed) {
+  enum { W = 1024, H = 192 };
+  static t3_texture *map;
+  if (!map) {
+    uint8_t *pixels = malloc(W * H * 4);
+    for (int i = 0; i < W; i++) {
+      float a = 6.2831853f * i / W;
+      float x = cosf(a), z = sinf(a);
+      for (int j = 0; j < H; j++) {
+        float v = (float)j / H;
+        /* Project the strip onto concentric rings. A fixed direction
+         * of shear would stretch clouds edge-on at two azimuths. */
+        float u = x * (5 + 11 * v), w = z * (5 + 11 * v);
+        float wind = fbm(u + 5, w + 3, 937);
+        float billow = fbm(u * 2 + wind, w * 2 + wind * 2, 701);
+        float veil = fbm(x * (7 + 24 * v), z * (7 + 24 * v), 832);
+        float mass = 0.56f * wind + 0.44f * billow;
+        float opacity = 0.69f * cw_smoothstep(0.515f, 0.67f, mass)
+                      + 0.21f * cw_smoothstep(0.50f, 0.77f, veil);
+        float light = cw_clampf(1.18f - mass + 0.42f * veil, 0, 1);
+        uint8_t *q = pixels + (j * W + i) * 4;
+        q[0] = u8(light);
+        q[1] = u8(0.10f + 0.87f * light);
+        q[2] = u8(0.26f + 0.68f * light);
+        q[3] = u8(opacity * cw_smoothstep(0, 0.16f, v) * cw_smoothstep(0, 0.16f, 1 - v));
+      }
+    }
+    map = t3_texture_new(W, H, pixels);
+    free(pixels);
+    map->wrap_s = map->wrap_t = T3_REPEAT;
+  }
+  t3_material *m = t3_mesh_basic_material_new(0xffffff);
+  m->vertex_colors = true, m->fog = false, m->side = T3_DOUBLE_SIDE, m->transparent = true, m->depth_write = false;
+  m->opacity = S->backdrop == BD_MESAS ? 0.54f : 0.63f;
+  m->color = S->tod > 16 ? (t3_color){ 1.15f, 0.87f, 0.68f } : (t3_color){ 1.1f, 1.04f, 1 };
+  t3_material_set_map(m, map);
+  /* Keep clouds behind the outermost towers, including the far bank. */
+  float scale = S->backdrop == BD_CITY || S->backdrop == BD_HARBOUR ? 1.4f : 1;
+  t3_geometry *strip = t3_cylinder_geometry_new(325 * scale, 339 * scale, 256 * scale, 80, 1, true);
+  /* Silver light at the top, pearl and slate in the shaded underbelly. */
+  t3_attribute *vertices = strip->attributes[T3_ATTR_POSITION];
+  float *tint = malloc(3 * sizeof(float) * vertices->count);
+  for (int i = 0; i < vertices->count; i++) {
+    bool high = t3_attribute_f32(vertices)[i * 3 + 1] > 0;
+    tint[i * 3] = high ? 1.22f : 0.63f;
+    tint[i * 3 + 1] = high ? 1.18f : 0.66f;
+    tint[i * 3 + 2] = high ? 1.15f : 0.73f;
+  }
+  t3_geometry_set_attribute(strip, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, tint, vertices->count, 3));
+  free(tint);
+  xform_geo(strip, (t3_vec3){ 0, 128 * scale, 0 }, qaxis(0, 1, 0, hashf(seed) * 6.2831853f), (t3_vec3){ 1, 1, 1 });
+  cw_node sky = piece(V.field, "Clouds", strip, m, false);
+  t3_object *cloud = cw_node3d_object(sky)->children[0];
+  cloud->frustum_culled = false;
+  cloud->render_order = -1;
+  cloud->receive_shadow = false;
+}
+
 /* the skyline's walls: rows of windows between floors, a repeat 4 floors by 4 bays */
 static t3_texture *windows_texture(void) {
   enum { N = 128 };
@@ -610,9 +709,11 @@ static t3_texture *windows_texture(void) {
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++) {
       int fx = x % 32, fy = y % 32;
-      bool win = fx > 5 && fx < 27 && fy > 9 && fy < 26;
+      bool win = fx > 2 && fx < 30 && fy > 7 && fy < 29;
       float n = hashf((uint32_t)(x / 32) * 7u + (uint32_t)(y / 32) * 131u);
-      float v = win ? 0.35f + 0.25f * n : 1.0f;
+      float v = win ? 0.35f + 0.23f * n + 0.22f * fy / 32 : 0.93f;
+      if (win && (fx == 15 || fy < 11)) v *= 0.63f;
+      if (fy < 3) v *= 0.56f;
       uint8_t *p = &px[(y * N + x) * 4];
       p[0] = p[1] = (uint8_t)(v * 255), p[2] = (uint8_t)(fminf(1, v * 1.08f) * 255), p[3] = 255;
     }
@@ -624,18 +725,50 @@ static t3_texture *windows_texture(void) {
 /* the city's skyline: towers in a ring far out, each its own height and stone, steel or glass, lighter at the top in
  * the haze; a few tall ones stand out */
 static t3_geometry *city_geo(const setting *S, uint32_t seed, int part, int parts) {
-  enum { NB = 87 }; /* towers a part, six parts: 522 (games/common/coplanar.c bounds its grid; at the old bound this skyline trapped the cart) */
+  enum { NB = 87 }; /* building volumes per part, six parts: 522 (games/common/coplanar.c bounds its grid; at the old bound this skyline trapped the cart) */
   float *pos = malloc(sizeof(float) * 3 * 20 * NB), *nrm = malloc(sizeof(float) * 3 * 20 * NB), *col = malloc(sizeof(float) * 3 * 20 * NB), *uv = malloc(sizeof(float) * 2 * 20 * NB);
   unsigned *idx = malloc(sizeof(unsigned) * 30 * NB);
   int nv = 0, ni = 0;
   for (int b = 0; b < NB; b++) {
-    float a = (part + hashf(seed * 7u + (uint32_t)b * 2654435761u)) * 6.2831853f / parts, r = 210 + powf(hashf(seed * 13u + (uint32_t)b * 40503u), 0.8f) * 220;
-    float cx = cosf(a) * r, cz = sinf(a) * r, w = 16 + hashf((uint32_t)b * 977u) * 30, d = 16 + hashf((uint32_t)b * 613u) * 30;
-    float hh = hashf((uint32_t)b * 331u), h = 10 + hh * hh * 32 + (hashf((uint32_t)b * 71u) < 0.06f ? 30 : 0);
-    float tone = hashf((uint32_t)b * 151u), rot = hashf((uint32_t)b * 29u) * 1.57f, cr = cosf(rot), sr = sinf(rot);
+    /* Each group of eight volumes holds three low buildings, one with a
+     * setback and one tower with a crown and a spire. All tiers share a lot. */
+    int slot = b % 8, tier = slot >= 5 ? slot - 5 : slot == 4;
+    uint32_t lot = seed + (uint32_t)(b - tier) * 2654435761u;
+    bool tower = slot >= 5, harbour = S->backdrop == BD_HARBOUR;
+    float a = (part + hashf(lot)) * 6.2831853f / parts;
+    float r = (tower ? 290 : 202) + hashf(lot + 1) * (tower ? 112 : 210);
+    float cx = cosf(a) * r, cz = sinf(a) * r;
+    /* Leave gaps between groups of taller buildings. Low warehouses
+     * front the water, office towers rise further inland. */
+    float district = 0.5f + 0.5f * cosf(7 * a + 1.8f * sinf(3 * a));
+    float w = 10 + hashf(lot + 2) * 13, d = 12 + hashf(lot + 3) * 14;
+    float h = (7 + 24 * hashf(lot + 4)) * (0.65f + 0.6f * district);
+    if (tower) {
+      h = 22 + 19 * hashf(lot + 4) + 24 * district;
+      w *= 0.82f;
+    } else if (harbour && r < 268) {
+      w *= 1.65f;
+      h *= 0.42f;
+    }
+    float floor_y = 0, crown = 3 + hashf(lot + 5) * (tower ? 11 : 5);
+    bool mast = tower && hashf(lot + 6) < 0.48f;
+    if (tier == 1) {
+      floor_y = h;
+      h += crown;
+      w *= 0.46f + 0.33f * hashf(lot + 7);
+      d *= 0.61f;
+    } else if (tier == 2) {
+      floor_y = h + crown;
+      h = floor_y + (mast ? 8 : 3) + hashf(lot + 8) * 7;
+      w = d = mast ? 0.72f : 3.4f;
+    }
+    float tone = hashf(lot + 9), rot = hashf(lot + 10) * 1.57f, cr = cosf(rot), sr = sinf(rot);
     float base[3];
-    for (int c = 0; c < 3; c++) base[c] = (S->back_low[c] + (S->back_high[c] - S->back_low[c]) * (0.25f + 0.6f * tone)) * 0.45f;
-    if (tone > 0.8f) base[0] *= 0.75f, base[1] *= 0.85f; /* blue glass */
+    for (int c = 0; c < 3; c++) base[c] = (S->back_low[c] + (S->back_high[c] - S->back_low[c]) * (0.25f + 0.6f * tone)) * 0.38f;
+    if (tone > 0.54f) base[0] *= 0.38f, base[1] *= 0.78f, base[2] *= 1.21f; /* blue glass */
+    else if (harbour) base[0] *= 1.55f, base[1] *= 0.80f, base[2] *= 0.61f; /* brick */
+    float bay = tone > 0.74f ? 10 : tone > 0.54f ? 21 : 16;
+    float storey = tone > 0.74f ? 27 : tone > 0.54f ? 15 : 21;
     /* four walls and a roof */
     static const float F[5][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, 1, 0 } };
     for (int f = 0; f < 5; f++) {
@@ -643,8 +776,8 @@ static t3_geometry *city_geo(const setting *S, uint32_t seed, int part, int part
       float q[4][3];
       for (int k = 0; k < 4; k++) {
         float u = (k == 1 || k == 2) ? 1 : -1, v = k >= 2 ? 1 : -1, lx, ly, lz;
-        if (f < 2) lx = F[f][0] * w * 0.5f, lz = u * d * 0.5f * F[f][0], ly = v > 0 ? h : 0;
-        else if (f < 4) lz = F[f][2] * d * 0.5f, lx = -u * w * 0.5f * F[f][2], ly = v > 0 ? h : 0;
+        if (f < 2) lx = F[f][0] * w * 0.5f, lz = u * d * 0.5f * F[f][0], ly = v > 0 ? h : floor_y;
+        else if (f < 4) lz = F[f][2] * d * 0.5f, lx = -u * w * 0.5f * F[f][2], ly = v > 0 ? h : floor_y;
         else lx = u * w * 0.5f, lz = -v * d * 0.5f, ly = h;
         q[k][0] = cx + lx * cr - lz * sr, q[k][1] = ly - 1.5f, q[k][2] = cz + lx * sr + lz * cr;
       }
@@ -652,9 +785,13 @@ static t3_geometry *city_geo(const setting *S, uint32_t seed, int part, int part
         int i = nv + k;
         pos[i * 3] = q[k][0], pos[i * 3 + 1] = q[k][1], pos[i * 3 + 2] = q[k][2];
         nrm[i * 3] = f == 4 ? 0 : nx, nrm[i * 3 + 1] = f == 4 ? 1 : 0, nrm[i * 3 + 2] = f == 4 ? 0 : nz;
-        float up = cw_clampf(q[k][1] / 90, 0, 1), sh = f == 4 ? 1.1f : 0.85f + 0.15f * (f & 1);
-        for (int c = 0; c < 3; c++) col[i * 3 + c] = base[c] * sh * (0.85f + 0.3f * up);
-        uv[i * 2] = (k == 1 || k == 2) ? (f < 2 ? d : w) / 28.0f : 0, uv[i * 2 + 1] = f == 4 ? 0.25f : q[k][1] / 28.0f; /* a repeat: 4 floors of 3.5 m, 4 bays */
+        float up = cw_clampf(q[k][1] / 90, 0, 1), sh = f == 4 ? 1.1f : 0.70f + 0.25f * (f & 1);
+        for (int c = 0; c < 3; c++) col[i * 3 + c] = base[c] * sh * (0.58f + 0.97f * up);
+        /* Ribbed glass, ribbon windows and masonry use the same texture.
+         * Roofs and antennae sample a solid piece of the frame. */
+        bool windows = f < 4 && tier != 2;
+        uv[i * 2] = windows && (k == 1 || k == 2) ? (f < 2 ? d : w) / bay : 0;
+        uv[i * 2 + 1] = windows ? q[k][1] / storey : 0.0625f;
       }
       /* wound to face out (f < 4) or up: the corners' turn checked against the face's normal */
       unsigned i0 = (unsigned)nv;
@@ -693,16 +830,23 @@ static t3_material *ground_mat(const float *c, float repeat_u, float repeat_v, i
   return m;
 }
 
+/* The autumn meadow has less green in its palette, but still needs the
+ * same grass texture, dry patches and tufts as the other grassy settings. */
+static bool grassy(const setting *S) {
+  return S != &SETTINGS[ST_DESERT] && S != &SETTINGS[ST_SNOW];
+}
+
 /* the ground's colour wanders over the field (a multiplier of its texture): green ground in lush and dry patches,
  * sand and snow in drifts and hollows */
 #define GROUND_TILE 12.8f /* metres a repeat of the ground texture covers */
 static void wander(const setting *S, float x, float z, uint32_t seed, float *c) {
   float n = fbm(x / 48.0f + 31, z / 48.0f + 17, (int)(seed & 1023)) - 0.5f, m = fbm(x / 13.0f + 5, z / 13.0f + 3, (int)(seed & 1023) + 7) - 0.5f;
-  float k = 1 + S->wander * (n * 1.1f + m * 0.3f);
+  float k = 1 + S->wander * (n * 1.4f + m * 0.7f);
+  if (S->backdrop != BD_MESAS) k *= 0.84f + 0.16f * cw_smoothstep(-0.30f, 0.05f, m + n);
   for (int i = 0; i < 3; i++) c[i] = powf(S->ground[i], 2.2f) * k; /* the texture is grey detail: the colour is here */
-  if (S->ground[1] > S->ground[0] * 1.3f) { /* grass: the dry patches go straw-coloured */
+  if (grassy(S)) { /* grass: the dry patches go straw-coloured */
     float dry = cw_smoothstep(0.0f, 0.3f, n) * S->wander * 2.0f;
-    c[0] *= 1 + 0.8f * dry, c[2] *= 1 - 0.35f * dry;
+    c[0] *= 1 + 1.25f * dry, c[2] *= 1 - 0.24f * dry;
   }
 }
 /* the ground's height: flat over the field of play (the yard, the track, the launcher's place, a river), rolling
@@ -845,17 +989,17 @@ int view_level_step(const game *g, int step) {
     cw_node_set(V.post, "grade_intensity", cw_val_float(opt_get("GRADE") ? (float)atof(opt_get("GRADE")) : GRADE[SET - SETTINGS]));
     if (opt_get("TONEMAP")) cw_node_set(V.post, "tonemap", cw_val_enum(opt_get("TONEMAP")));
   }
-  /* distance: height fog the colour of the setting's air (the structure stays clear: it starts 45 m out) */
+  /* distance: height fog the colour of the setting's air (the structure stays clear: it starts 53 m out) */
   {
     cw_node f = cw_node_new("HeightFog", "Haze");
     cw_node_add_child(V.field, f);
     cw_node_set(f, "density", cw_val_float(opt_get("NOFOG") ? 0.0f : S->fog_density));
-    cw_node_set(f, "height_falloff", cw_val_float(0.035f));
+    cw_node_set(f, "height_falloff", cw_val_float(0.018f));
     cw_node_set(f, "use_sky_color", cw_val_bool(false));
     cw_node_set(f, "color", cw_val_color(S->fog[0], S->fog[1], S->fog[2], 1));
-    cw_node_set(f, "start_distance", cw_val_float(70));
+    cw_node_set(f, "start_distance", cw_val_float(53));
     cw_node_set(f, "sky_distance", cw_val_float(0));
-    cw_node_set(f, "max_opacity", cw_val_float(0.55f));
+    cw_node_set(f, "max_opacity", cw_val_float(0.60f));
   }
   VL_MARK(0);
   return 1;
@@ -866,7 +1010,7 @@ int view_level_step(const game *g, int step) {
   V.beam_w = 0.45f;
   {
     static const float grey[3] = { 1, 1, 1 };
-    t3_material *gm = ground_mat(grey, 1, 1, S->ground[1] > S->ground[0] * 1.3f ? 0 : 4, 0.95f); /* blades on grass, grit elsewhere */
+    t3_material *gm = ground_mat(grey, 1, 1, grassy(S) ? 0 : 4, 0.95f); /* blades on grass, grit elsewhere */
     gm->vertex_colors = true;
     t3_retain(gm);
     float zt = fmaxf(g->extent + 5, g->ring + 3) + 5; /* the yard and the launcher's track, all round */
@@ -921,6 +1065,7 @@ int view_level_step(const game *g, int step) {
   return 3;
   }
   case 3: {
+  cloud_banks(S, g->L->seed);
   /* the backdrop */
   {
     t3_material *m = std_mat(1, 1, 1, 0.92f, 0);
@@ -930,7 +1075,6 @@ int view_level_step(const game *g, int step) {
     t3_material_set_map(m, t);
     t3_release(t);
     if (S->backdrop == BD_CITY || harbour) {
-      t3_retain(m); /* the hills under the towers take it too (piece() lets one go) */
       t3_material *cm = std_mat(1, 1, 1, 0.75f, 0);
       cm->vertex_colors = true;
       t3_texture *wt = windows_texture();
@@ -947,9 +1091,8 @@ int view_level_step(const game *g, int step) {
       /* the towers overlap and share roof and wall planes: they alone are layered apart (a few thousand faces, not the field's hundred thousand) */
       cop_separate(cw_node3d_object(sky), 0.005f, NULL);
       t3_release(cm);
-      if (!harbour) piece(V.field, "Backdrop", backdrop_geo(&SETTINGS[ST_MEADOW], g->L->seed), m, false); /* low hills under the towers */
-      else t3_release(m);
-    } else piece(V.field, "Backdrop", backdrop_geo(S, g->L->seed), m, false);
+    }
+    piece(V.field, "Backdrop", backdrop_geo(S, g->L->seed), m, false);
   }
   VL_MARK(3);
   return 4;
@@ -957,7 +1100,7 @@ int view_level_step(const game *g, int step) {
   case 4: {
   /* grass on green ground: tufts in the field round the yard, thick near it and thinning out to 45 m, off the yard,
    * the track and the river; the setting's green, lighter and drier in patches */
-  if (S->ground[1] > S->ground[0] * 1.25f && S->ground[1] > S->ground[2] * 2 && !opt_get("NO_GRASS")) {
+  if (grassy(S) && !opt_get("NO_GRASS")) {
     enum { NG = 9000 };
     static grass_tuft tufts[NG];
     int n = 0;
@@ -968,16 +1111,17 @@ int view_level_step(const game *g, int step) {
       float rr = r + 2 + powf(hashf((uint32_t)i * 40503u + 17u), 1.8f) * 32;
       float x = cosf(a) * rr, z = sinf(a) * rr;
       float rad = sqrtf(x * x + z * z), d = fminf(rad - r, fabsf(rad - g->ring) - 4.0f);
-          float clump = fbm(x / 9.0f + 5, z / 9.0f + 2, 33);
-      if (d < 1.5f + clump * 3 || clump < 0.3f) continue;
+      float clump = fbm(x / 9.0f + 5, z / 9.0f + 2, 33);
+      if (d < 0.35f + clump * 1.5f || clump < 0.3f) continue;
       if (sea && z < V.cliff + 2) continue;
       if (harbour && (fabsf(x) > fmaxf(g->extent + 5, g->ring + 3) + 4.5f || fabsf(z) > fmaxf(g->extent + 5, g->ring + 3) + 4.5f)) continue;
       float dry = cw_smoothstep(0.55f, 0.8f, fbm(x / 25.0f + 1, z / 25.0f + 8, 44)), v = 0.8f + 0.4f * hashf((uint32_t)i * 977u);
       grass_tuft *t = &tufts[n++];
       t->x = x, t->z = z, t->y = relief_h(S, g, x, z);
       t->yaw = hashf((uint32_t)i * 313u) * 3.1415927f;
-      t->w = 0.35f + 0.25f * hashf((uint32_t)i * 71u), t->h = (0.14f + 0.14f * hashf((uint32_t)i * 53u)) * (0.75f + 0.5f * clump);
-      t->c = (t3_color){ (base.r + dry * 0.12f) * v, (base.g + dry * 0.05f) * v, base.b * v };
+      t->w = 0.40f + 0.44f * hashf((uint32_t)i * 71u), t->h = (0.085f + 0.205f * hashf((uint32_t)i * 53u)) * (0.75f + 0.5f * clump);
+      float sun = 0.65f + clump * 0.52f;
+      t->c = (t3_color){ (base.r + dry * 0.15f) * v * sun, (base.g + dry * 0.04f) * v * sun, base.b * v };
     }
     grass_apart(tufts, n);
     grass_build(V.field, tufts, n);
@@ -1002,11 +1146,15 @@ int view_level_step(const game *g, int step) {
       float h = hashf((uint32_t)i * 59u + 3u), sel = hashf((uint32_t)i * 7u + 11u);
       int k = sel < S->sp_share ? 1 : 0;
       t->x = x, t->y = relief_h(S, g, x, z) - 0.15f, t->z = z, t->yaw = a * 3 + h * 2, t->species = S->sp[k];
-      t->scale = (t->species == SP_PALM ? 1.1f : 0.75f) + hashf((uint32_t)i * 101u) * 0.5f;
-      t->stretch = 0.9f + 0.25f * hashf((uint32_t)i * 37u);
-      float v = 0.8f + 0.4f * h;
+      t->scale = (t->species == SP_PALM ? 0.86f : 0.69f) + hashf((uint32_t)i * 101u) * 0.72f;
+      t->stretch = 0.78f + 0.46f * hashf((uint32_t)i * 37u);
+      float v = 0.80f + 0.43f * h;
       const float *L = S->leaf[k];
       t3_color c = { L[0] * v, L[1] * v, L[2] * v };
+      if (t->species == SP_OAK || t->species == SP_BIRCH) {
+        c.r *= 0.76f + 0.76f * h;
+        c.b *= 1.55f - 0.64f * h;
+      }
       if (autumn && k == 0) { /* an oak's turn: copper, rust or still green */
         float q = hashf((uint32_t)i * 19u + 5u);
         c = q < 0.4f ? (t3_color){ 0.6f * v, 0.2f * v, 0.03f * v } : q < 0.75f ? (t3_color){ 0.48f * v, 0.27f * v, 0.04f * v } : (t3_color){ 0.16f * v, 0.27f * v, 0.05f * v };
