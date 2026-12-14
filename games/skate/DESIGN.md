@@ -187,7 +187,9 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
 - **Push**: the front foot turns along the board and the body with it; the back foot steps down beside the deck on
   the toe side, drives back past the tail while the front knee bends, rolls off the toe and swings forward. Arms
   swing against the legs. As speed rises, the shoe spends less time on the ground and more in recovery.
-  The chest turns against the stride and the wrists trail the shoulders. The last push returns the foot to the tail.
+  The pushing foot’s distance behind its pavement contact drives the turn of the chest and the
+  opposite swing of the arms. The pelvis folds over the supporting knee. At the speed limit the
+  foot returns to the tail and stays there through small changes in speed from drag.
 - **Foot brake** on gentle grades. The front foot pivots over the truck and carries the rider while the back
   sole slides along the pavement. The trailing leg draws in as speed drops. Switching between a push and
   braking keeps the shoe beside the deck. Riding tail first, charging a pop or entering a manual keeps it aboard.

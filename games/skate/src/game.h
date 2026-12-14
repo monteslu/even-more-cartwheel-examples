@@ -18,6 +18,7 @@
 #define TICK_DT (1.0f / 60.0f)
 #define MAXP 4
 #define GRAV 9.81f
+#define PUSH_MAX 9.0f
 #define PI_F 3.14159265f
 
 /* ── small vector helpers (deterministic: sqrt and cw_* only) ───────── */

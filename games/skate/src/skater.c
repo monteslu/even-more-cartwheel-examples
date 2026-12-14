@@ -44,7 +44,6 @@ const char *const GRIND_NAMES[] = { "Twin Truck", "Nose Run", "Tail Drag", "Boar
 const char *const MANUAL_NAMES[] = { "Wheelie", "Nose Wheelie" };
 
 #define PUSH_ACC 5.0f
-#define PUSH_MAX 9.0f
 #define ROLL_FRIC 0.10f
 #define DRAG 0.0032f
 #define BRAKE 5.0f
