@@ -186,7 +186,14 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
      * both trucks straddle the bar and the maple itself carries the load. */
     float load = sstep(0,BAR_CATCH,k->grind_t);
     float tip = k->grind_kind == 1 ? -1 : k->grind_kind == 2 ? 1 : 0;
-    float angle = tip*load*(.25f+.04f*s->bal);
+    float tilt = tip;
+    if (k->rock_left) {
+      float from = k->rock_from == 1 ? -1 : k->rock_from == 2 ? 1 : 0;
+      tilt += (from-tip)*sstep(0,ROCK_TICKS,k->rock_left);
+      /* Switch pivots as the other hanger touches the steel. */
+      tip = tilt < 0 ? -1 : 1;
+    }
+    float angle = tilt*load*(.25f+.04f*s->bal);
     q = qax(V(0,0,1),angle);
     v3 contact = k->grind_kind == 3 ? V(0,DECK_Y-BOARD_THICKNESS,0) :
                  V(-tip*(BOARD_AXLE_X+HANGER_HALF),BOARD_WHEEL_R-HANGER_DROP,0);
@@ -534,6 +541,12 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
     if (r->on_bar) {
       /* Catch the weight on bent knees, then open up to balance. */
       float catch_w = sstep(2,8,k->grind_t)*(1-sstep(9,23,k->grind_t));
+      if (k->rock_left) {
+        float shift = cw_sin(PI_F*k->rock_left/ROCK_TICKS);
+        w.knee += .42f*shift;
+        w.arm_out += .24f*shift;
+        w.chest += (k->grind_kind == 1 ? .18f : -.18f)*shift;
+      }
       w.knee += .65f*catch_w;
       w.pitch += .23f*catch_w;
       w.arm_out += .26f*catch_w;

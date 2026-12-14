@@ -33,6 +33,12 @@ combo is worth half, then a quarter.
 
 ### Rail exits and landing timing
 
+On a rail with the board pointing along it, ride for 12 ticks, then tap grind with forward
+or back to load the front or rear truck. The rider has to stay on for all 12 ticks of the
+shift to earn 150 base points and another combo step. Each truck counts once per grind,
+including the one used on entry. Balance and speed carry through the shift. Left and right
+still correct wobble, even during a diagonal input. Pop or flip can interrupt at any time.
+
 A fresh flip press on a grind launches the board and queues the stick-selected flip. Pop still gives a
 plain exit. Either can earn Last Bolt after a quarter second of grinding at 2 m/s or faster. A thin
 bar below the balance meter tracks the last second before an open rail end. The final 0.20 s is gold.

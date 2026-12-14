@@ -21,6 +21,11 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Shift trucks.** Catch a long rail with the stick centered for Twin Truck. After the board
+settles, hold forward and tap grind again for Nose Run. Stay on for a fifth of a second,
+then hold back and tap grind for Tail Drag. Try flipping out on gold to finish the line.
+Each truck scores once per grind, and you still need to balance left and right.
+
 **Rail Transfer.** Take Sunnyside’s Flat Bar start. Grind the red rail until the gold
 one is alongside you. Push the stick all the way toward it as you tap pop, then
 center the stick and tap grind on the way down. Catch the second rail for 250 points

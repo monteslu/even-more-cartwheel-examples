@@ -419,6 +419,8 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   s->bal_v = 0;
   int kind = dir == 1 ? 1 : dir == 2 ? 2 : (dir == 3 || dir == 4 || dir >= 5) ? 3 : 0;
   s->grind_kind = kind;
+  s->rock_left = 0;
+  s->trucks_used = 1 << kind;
   s->grind_t = 0;
   s->grind_total_s = 0;
   bool transfer = !from_ground && s->rail_pop && e->kind == EDGE_RAIL &&
@@ -544,6 +546,13 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
   }
   s->p = vmad(e->a, e->t, s->es);
   s->v = vmul(e->t, s->gv);
+  /* Commit only after riding out the weight shift. Popping early,
+     falling or running off the end forfeits the new trick. */
+  if (s->rock_left && !--s->rock_left) {
+    s->trucks_used |= 1 << s->grind_kind;
+    s->grind_item = combo_add(s, GRIND_NAMES[s->grind_kind], 150);
+    s->ev |= EV_TIMED;
+  }
 }
 
 /* ── manuals ───────────────────────────────────────────────────────────── */
@@ -837,6 +846,18 @@ void sk_step(skater *s, const park *k, const input *in) {
   case SK_GRIND: {
     bool popn = in->ollie && !s->ollie_held_grind;
     if (!in->ollie) s->ollie_held_grind = false;
+    /* Forward/back chooses the truck independently of lateral balance.
+       Keep the same speed, wobble and grind clock through both shifts. */
+    if (grind_p && !popn && !flip_p && s->grind_t >= ROCK_TICKS && !s->rock_left &&
+        k->e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 && fabsf(in->sy) > .45f) {
+      int truck = in->sy > 0 ? 1 : 2;
+      s->buf_grind = 0;
+      if (!(s->trucks_used & (1 << truck))) {
+        s->rock_from = s->grind_kind;
+        s->grind_kind = truck;
+        s->rock_left = ROCK_TICKS;
+      }
+    }
     /* Flip already queues the directional trick for the second air tick. */
     grind_step(s, k, in, popn || flip_p);
     if (popn) s->ollie_held_grind = true;

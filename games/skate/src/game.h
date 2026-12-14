@@ -261,6 +261,8 @@ typedef struct practice_mark {
   int tri;
 } practice_mark;
 
+#define ROCK_TICKS 12
+
 typedef struct skater {
   practice_mark mark;
   int st;
@@ -296,6 +298,7 @@ typedef struct skater {
   float es, gv;       /* position along the edge from a, speed along it */
   float bal, bal_v, wob; /* balance -1..1; the wobble pushing it */
   int grind_kind, grind_t, grind_dir, grind_item;
+  int rock_from, rock_left, trucks_used; /* one scored load per truck on this rail */
   float grind_total_s; /* this grind's seconds (the grind goal) */
   int grind_run;
   bool rail_pop; /* airborne from a deliberate rail exit */

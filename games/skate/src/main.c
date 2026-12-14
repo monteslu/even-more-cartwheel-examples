@@ -350,6 +350,11 @@ static void read_input(input in[MAXP]) {
       in[i].sx = dir == 3;
       in[i].sy = (dir == 1) - (dir == 2);
     }
+    if (!i && G.S.s[i].st == SK_GRIND && getenv("SKATE_ROCK")) {
+      int t = G.S.s[i].grind_t;
+      in[i].grind = t == 12 || t == 32;
+      in[i].sy = t < 32 ? 1 : -1;
+    }
 #else
     if (!cw_shell_seat_taken(i)) continue;
     cw_vec2 m = cw_input_vector(i, G.steer[0], G.steer[1], G.steer[2], G.steer[3], CW_DEADZONE_SCALED_RADIAL, 0.18f);

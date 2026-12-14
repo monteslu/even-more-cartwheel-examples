@@ -287,6 +287,11 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
           "{flip} flip out   {ollie} pop   Aim for gold";
       if (S->park_id == 0 && S->k.e[s->edge].kind == EDGE_RAIL)
         line = "Full sideways + {ollie} transfer   {grind} catch";
+      if (S->k.e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 &&
+          (s->trucks_used & 6) != 6 && sk_rail_exit(s,&S->k) > .45f)
+        line = (s->trucks_used & 2) ? "{steer_down} + {grind} Tail Drag   {flip} flip out" :
+               (s->trucks_used & 4) ? "{steer_up} + {grind} Nose Run   {flip} flip out" :
+               "{steer_up} / {steer_down} + {grind} shift trucks   {flip} flip out";
       a = 1;
     }
     float size = 26 * u;

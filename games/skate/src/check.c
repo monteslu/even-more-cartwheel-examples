@@ -281,6 +281,23 @@ static int cmd_links(void) {
     ride.air_t = 5;
     sk_step(&ride,&k,&(input){.grind=true});
     EXPECT(ride.st==SK_GRIND);
+    skater rock=ride, steady=ride;
+    for (int t=0;t<55;t++) {
+      input shift={.sy=t<30 ? 1 : -1,.grind=t==6 || t==12 || t==30 || t==48};
+      sk_step(&rock,&k,&shift);
+      sk_step(&steady,&k,&NOIN);
+      EXPECT(rock.st==SK_GRIND && rock.gv==steady.gv && rock.bal==steady.bal);
+      EXPECT(rock.cb.n==1+(t>=23)+(t>=41));
+      if (t==22) {
+        skater out=rock;
+        sk_step(&out,&k,&(input){.ollie=true});
+        EXPECT(out.st==SK_AIR && out.cb.n==1);
+      }
+    }
+    EXPECT(!strcmp(rock.cb.it[1].name,"Nose Run") && !strcmp(rock.cb.it[2].name,"Tail Drag"));
+    EXPECT(rock.grind_kind==2 && rock.grind_t==55 && rock.grinds==1);
+    sk_step(&rock,&k,&(input){.sy=1,.grind=true});
+    EXPECT(!rock.rock_left && rock.grind_kind==2 && rock.cb.n==3);
     for(int i=0; i<2*TPS && sk_rail_exit(&ride,&k)>.21f; i++) sk_step(&ride,&k,&NOIN);
     EXPECT(sk_rail_exit(&ride,&k)>.20f && sk_rail_exit(&ride,&k)<.22f);
     skater early=ride;
