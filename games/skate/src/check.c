@@ -192,6 +192,29 @@ static int cmd_links(void) {
       EXPECT(fast.manual && fast.manual_kind==1 && (fast.ev&EV_TIMED));
       EXPECT(fabsf(vlen(fast.v)-(speed==8 ? 9 : 11))<.02f);
     }
+    /* Both seats cross zero mid flip. One misses the landing, the other
+     * can still win. A finished seat cannot restart or repeat its events. */
+    static sim duel;
+    duel = (sim){.k=k,.mode=MODE_BATTLE,.clock=1,.players=2,.winner=-1};
+    duel.s[0]=duel.s[1]=ride;
+    duel.s[1].score=100;
+    input pads[MAXP]={0};
+    sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_PLAY && duel.last_line==3 && !duel.s[0].score && duel.winner==-1);
+    duel.s[1].f=V(1,0,0);
+    for (int t=1;t<air;t++) sim_step(&duel,pads);
+    EXPECT(duel.last_line==1 && duel.s[1].st==SK_BAIL && duel.s[1].score==100);
+    pads[1].flip=true;
+    for (int t=0;t<24;t++) sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_OVER && duel.winner==0 && duel.s[0].score==sk_combo_value(&coast.cb));
+    EXPECT(!duel.s[1].ev && duel.s[1].score==100);
+    duel = (sim){.k=k,.mode=MODE_ATTACK,.clock=1,.players=1};
+    duel.s[0]=ride;
+    sim_step(&duel,pads);
+    duel.link_left=1;
+    pads[0].manual=true;
+    for (int t=1;t<air;t++) sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_OVER && duel.s[0].score==sk_combo_value(&coast.cb) && !duel.s[0].manual);
     skater sketch=landing;
     sketch.f=V(.6f,0,dir*.8f);
     sk_step(&sketch,&k,&(input){.manual=true});
@@ -250,6 +273,9 @@ static int cmd_links(void) {
   pad[0]=(input){.grab=true,.reset=true};
   sim_step(&run,pad);
   EXPECT(!p->mark.saved && p->spawn_i==1);
+  run.clock=1;
+  sim_step(&run,pad);
+  EXPECT(run.state==RUN_OVER && !run.last_line);
   sim_free(&run);
 #undef EXPECT
   park_free(&k);

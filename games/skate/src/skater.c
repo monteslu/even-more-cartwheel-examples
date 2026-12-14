@@ -117,7 +117,7 @@ static int combo_add(skater *s, const char *name, int points) {
   s->ev |= EV_TRICK;
   return c->n - 1;
 }
-static void combo_bank(skater *s) {
+void sk_combo_bank(skater *s) {
   int v = sk_combo_value(&s->cb);
   if (v > 0) {
     s->score += v;
@@ -820,7 +820,7 @@ void sk_step(skater *s, const park *k, const input *in) {
     /* the combo banks unless linked */
     if (!s->manual && s->cb.n) {
       if (s->link_t > 0) s->link_t--;
-      if (s->link_t <= 0) combo_bank(s);
+      if (s->link_t <= 0) sk_combo_bank(s);
     }
     /* pushes (the animation's beat, a sound) */
     if (in->sy > 0.3f && !s->manual && sp < PUSH_MAX && n.y > 0.85f) {

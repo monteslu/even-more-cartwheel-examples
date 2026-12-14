@@ -52,6 +52,11 @@ Modes: free skate (no clock), score attack (two minutes, the park's seven goals:
 10,000 point combo, its named gap, a grind of its named rail held long enough; the park's high score saved), score
 battle (two minutes, two to four players, the most points wins). A pad joins mid run with its south button.
 
+At zero each active combo gets up to ten seconds of extra linking time. Each seat finishes
+independently on a bank, bail or reset. Once the extra time runs out the next ground contact
+banks the line, including a manual already on the ground. The rider can finish a grind and its
+exit but cannot catch a fresh rail. The winner is decided after every seat finishes.
+
 ## The parks
 
 Built in code from a kit (src/park.c): ground with holes, quarter pipes (a circular transition, vert above the radius,

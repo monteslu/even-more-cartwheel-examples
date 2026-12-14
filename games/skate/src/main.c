@@ -116,6 +116,13 @@ static bool park_load_step(void *u) {
 static void park_go(int p, int mode, int players) {
   for (int i = 0; i < MAXP; i++) G.S.skin[i] = (int)G.ui.skin[i];
   sim_init(&G.S, p, mode, players);
+#if AUTO
+  /* Short timed runs for the split-screen last-line check. */
+  if (mode != MODE_FREE && getenv("SKATE_CLOCK")) {
+    int ticks = atoi(getenv("SKATE_CLOCK"));
+    if (ticks > 0 && ticks < RUN_TICKS) G.S.clock = ticks;
+  }
+#endif
   memcpy(G.prev, G.S.s, sizeof G.prev);
   if (G.view_park_id != p) {
     G.view_park_id = p;

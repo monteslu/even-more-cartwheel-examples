@@ -189,14 +189,27 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   if (S->mode != MODE_FREE) {
     int secs = (S->clock + TPS - 1) / TPS;
     snprintf(b, sizeof b, "%d:%02d", secs / 60, secs % 60);
-    cw_text_metrics cm=digits(b,big);
+    float size = big;
+    if (S->last_line) {
+      size = body;
+      if (!(S->last_line & (1u << i))) strcpy(b,"DONE");
+      else if (S->link_left) snprintf(b,sizeof b,"LAST LINE %d",(S->link_left+TPS-1)/TPS);
+      else strcpy(b,"LAND IT");
+    }
+    cw_text_metrics cm=digits(b,size);
+    float room=R.w-w-2*pad-2*rake-44*u;
+    if (S->last_line && cm.width>room) {
+      size *= fmaxf(.5f,room/cm.width);
+      cm=digits(b,size);
+    }
     float tw=cm.width+32*u;
     float left=fmaxf(R.x+(R.w-tw-rake)*.5f,x+w+rake+12*u);
     left=fminf(left,R.x+R.w-pad-tw-rake);
     cw_color time=secs<=10 ? rgba(1,.43f,.29f,1) : rgba(1,1,1,1);
     tag(left,R.y+pad,tw,h,rake,ink);
-    number(b,left+16*u+rake*.5f,R.y+pad+5*u,big,time);
+    number(b,left+16*u+rake*.5f,R.y+pad+(S->last_line ? (h-cm.height)*.5f : 5*u),size,time);
     float remain=clampf((float)S->clock/RUN_TICKS,0,1);
+    if (S->last_line & (1u << i)) remain=(float)S->link_left/LAST_LINE_TICKS;
     if(remain>0) tag(left,R.y+pad+h-4*u,tw*remain,4*u,0,secs<=10 ? time : paint);
   }
   /* the best combo, under the score */
@@ -220,9 +233,10 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   /* Teach the first push and jump, then the tricks. Keep one line below
    * the wheels, leaving the shoulders and feet clear in split screen. */
   bool rail = s->st == SK_GRIND;
+  bool done = S->last_line && !(S->last_line & (1u << i));
   bool link = s->st == SK_AIR && s->cb.n && !s->vert && S->tick < TPS*20;
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
-  if ((S->tick < TPS * 9 || rail || link || practice) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  if (!done && (S->tick < TPS * 9 || rail || link || practice) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :

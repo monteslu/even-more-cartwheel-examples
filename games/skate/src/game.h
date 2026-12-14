@@ -358,6 +358,7 @@ extern bool g_no_runout;       /* the run-out check's control: every near miss f
 const char *sk_state_name(int st);
 /* the combo text ("Twistflip + 360 + Twin Truck") into out */
 void sk_combo_text(const skater *s, char *out, size_t cap);
+void sk_combo_bank(skater *s);
 int sk_combo_value(const combo *c);
 #define RAIL_POP_WINDOW .20f
 float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, -1 on a through segment */
@@ -366,6 +367,7 @@ float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, 
 enum { MODE_FREE, MODE_ATTACK, MODE_BATTLE, MODE_COUNT };
 extern const char *const MODE_NAMES[MODE_COUNT];
 enum { RUN_PLAY, RUN_OVER };
+#define LAST_LINE_TICKS (TPS * 10)
 #define RUN_TICKS (TPS * 120)
 enum { GOAL_SCORE1, GOAL_SCORE2, GOAL_SCORE3, GOAL_TOKENS, GOAL_COMBO, GOAL_GAP, GOAL_GRIND, GOAL_COUNT };
 
@@ -375,6 +377,8 @@ typedef struct sim {
   skater s[MAXP];
   int state, tick, clock; /* clock: ticks left (timed modes) */
   int over_t;
+  unsigned last_line; /* seats still skating after the buzzer */
+  int link_left;
   uint32_t goals[MAXP];  /* bits */
   int goal_score[3];
   int winner;
