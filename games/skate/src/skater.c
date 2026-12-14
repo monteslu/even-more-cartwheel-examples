@@ -295,7 +295,7 @@ float sk_drop_eta(const skater *s, const park *k) {
 
 /* A short arc follows the rider across banks and ledges. Only the HUD
  * needs an estimate. Scoring uses the tick of actual wheel contact. */
-float sk_grab_eta(const skater *s, const park *k) {
+static float touchdown_eta(const skater *s, const park *k, bool flat) {
   if (s->vert) return sk_drop_eta(s,k);
   if (s->v.y > 0) return -1;
   v3 p=s->p;
@@ -306,10 +306,29 @@ float sk_grab_eta(const skater *s, const park *k) {
     phit h;
     /* A chord cuts below the arc. Leave half a tick for that error
      * and drag so the first gold frame is safe to release on. */
-    if (park_cast(k,p,vsub(end,p),1u<<SURF_RIDE,&h)) return .1f*(i-1+h.t)+.5f*TICK_DT;
+    if (park_cast(k,p,vsub(end,p),1u<<SURF_RIDE,&h)) {
+      float eta=.1f*(i-1+h.t)+.5f*TICK_DT;
+      if (flat && (h.n.y <= .94f || GRAV*eta*h.n.y-vdot(s->v,h.n) >= 7)) return -1;
+      return eta;
+    }
     p=end;
   }
   return -1;
+}
+
+float sk_grab_eta(const skater *s, const park *k) {
+  return touchdown_eta(s,k,false);
+}
+
+/* Only offer a slide on descent when the deck is already crossed up.
+ * Keep the rail transfer and flip prompts while those moves are active. */
+float sk_scrub_eta(const skater *s, const park *k) {
+  if (s->st != SK_AIR || s->vert || s->rail_pop || s->grab >= 0 || s->v.y >= 0) return -1;
+  v3 run = V(s->v.x,0,s->v.z), nose = V(s->f.x,0,s->f.z);
+  if (vlen(run) <= 1.5f) return -1;
+  float c = fabsf(vdot(vnorm(run),vnorm(nose)));
+  if (c >= cw_cos(.45f) || c <= cw_cos(1.25f)) return -1;
+  return touchdown_eta(s,k,true);
 }
 
 /* true when the rider stays on: the board onto the surface at h */
@@ -330,12 +349,16 @@ static bool land(skater *s, const park *k, const phit *h) {
     err = cw_acos(fabsf(c));
   }
   float upc = vdot(s->u, n);
+  /* A rail has already had first refusal. A fresh grind press can
+   * scrub a crooked touchdown, never a held grab or unfinished flip. */
+  bool scrub = !s->vert && err > .45f && err < 1.25f && n.y > .94f && vn < 7 &&
+               s->buf_grind > GRIND_BUFFER - SCRUB_TICKS;
   const char *why = NULL;
   if (s->flip >= 0 && s->flip_t < FLIPS[s->flip].len - 3) why = "mid flip";
   else if (s->grab >= 0) why = "holding the board";
   else if (upc < 0.55f) why = "board not under feet";
   else if (vn > 13.5f) why = "came down too hard";
-  else if (err > 0.85f) why = "landed sideways";
+  else if (err > 0.85f && !scrub) why = "landed sideways";
   if (why) s->bail_why = why;
   s->p = h->p;
   s->tri = h->tri;
@@ -361,7 +384,12 @@ static bool land(skater *s, const park *k, const phit *h) {
      surface normal, including the sign after a fakie landing. */
   s->land_yaw = err > .02f ? copysignf(err,vdot(vcross(s->f,ft),n)) : 0;
   s->land_kind = err > 0.45f ? 1 : 0;
-  if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
+  if (scrub) {
+    s->v = vmul(s->v, err > .85f ? .55f : .85f);
+    s->buf_grind = 0;
+    s->ev |= EV_SKETCH | EV_TIMED;
+    combo_add(s, "Scrub Slide", 75);
+  } else if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
   /* grab_t also counts the release tick. Require a sustained hold
    * and a clean roll-away before paying for the extra risk. */
   if (!s->land_kind && s->grab_t > GRAB_HOLD_TICKS && s->grab_since < GRAB_RELEASE_TICKS) {
@@ -884,7 +912,7 @@ void sk_step(skater *s, const park *k, const input *in) {
     reset_p=grab_p=grind_p=false;
   }
   int dir = dir_of(in->sx, in->sy);
-  if (grind_p) s->buf_grind = 10, s->grind_dir = dir;
+  if (grind_p) s->buf_grind = GRIND_BUFFER, s->grind_dir = dir;
   else if (s->buf_grind > 0) s->buf_grind--;
   if (manual_p) s->buf_manual = 8;
   else if (s->buf_manual > 0) s->buf_manual--;

@@ -1389,7 +1389,7 @@ static float sstep_v(float a, float b, float x) {
  * Sample both ends of the fixed tick so pauses and fractional renders
  * cannot restart a slide. A quick second pop carries the remaining turn. */
 static v3 ride_heading(const skater *k) {
-  if (!k->land_yaw || k->land_t >= 10 || k->st == SK_BAIL) return k->f;
+  if (!k->land_yaw || k->land_t >= 13 || k->st == SK_BAIL) return k->f;
   float duration = 3+8*fabsf(k->land_yaw);
   float yaw = k->land_yaw*(1-sstep_v(0,duration,k->land_t));
   return vrot(k->f,k->u,yaw);

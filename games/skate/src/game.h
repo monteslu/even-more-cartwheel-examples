@@ -373,6 +373,9 @@ void sk_combo_text(const skater *s, char *out, size_t cap);
 void sk_combo_bank(skater *s);
 int sk_combo_value(const combo *c);
 #define PUMP_TICKS 6
+#define GRIND_BUFFER 10
+#define SCRUB_TICKS 6
+float sk_scrub_eta(const skater *s, const park *k);
 #define GRAB_BUFFER_TICKS 6
 #define GRAB_HOLD_TICKS 12
 #define GRAB_RELEASE_TICKS 8

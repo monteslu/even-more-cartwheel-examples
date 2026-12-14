@@ -9,12 +9,13 @@ import {glPin,wgpuPin,scrubDisplay} from '../deps/cartwheel-engine/tools/lib/wgp
 const exe=JSON.parse(readFileSync('build/native/apps/skate_auto.json')).binary;
 mkdirSync('out',{recursive:true});
 const pad=resolve('out/landing-'+process.pid+'.txt');
-async function run(gpu,skin,goofy,spin) {
+async function run(gpu,skin,goofy,spin,slide=false) {
   writeFileSync(pad,`0 0 1 -
 73 0 0 o
 96 0 0 -
 102 ${Math.sign(spin)} 0 -
 ${102+Math.abs(spin)} 0 0 -
+${slide ? "151 0 0 i" : ""}
 `);
   const pin=gpu==='gl'?glPin():wgpuPin();
   const env={...process.env,...pin?.env,CW_GPU:gpu,SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'offscreen',
@@ -39,7 +40,7 @@ ${102+Math.abs(spin)} 0 0 -
     assert.equal(hit.state,0);
     assert.equal(hit.sketch,Number(Math.abs(spin)>=7));
     assert.equal(hit.fx,Math.abs(spin)===20 ? 1 : -1);
-    assert.ok(Math.abs(hit.speed-5.78059*(hit.sketch ? .7 : 1))<.001,'landing penalty changed');
+    assert.ok(Math.abs(hit.speed-5.78059*(slide ? .55 : hit.sketch ? .7 : 1))<.001,'landing penalty changed');
     if (spin) assert.ok(Math.abs(hit.error)>.25,'missing initial drift');
     let peak=0;
     for(let tick=155;tick<=176;tick++) {
@@ -50,12 +51,12 @@ ${102+Math.abs(spin)} 0 0 -
       peak=Math.max(peak,Math.abs(f.error-prev.error));
       assert.ok(Math.abs(f.error)<=Math.abs(prev.error)+.001,'drift grew');
     }
-    assert.ok(peak<.15 && Math.abs(frames.get(166).error)<.001,'board snapped or failed to straighten');
+    assert.ok(peak<.15 && Math.abs(frames.get(169).error)<.001,'board snapped or failed to straighten');
     assert.ok(frames.get(164).hip<hit.hip-.13,'no compression');
     const turn=(frames.get(159).chest-air.chest)*(goofy?-1:1);
     if (hit.sketch) assert.ok(turn*hit.error<-.085,'shoulders failed to counter the skid');
-    console.log(gpu,skin,goofy,spin,'peak degrees/tick',(peak*180/Math.PI).toFixed(2));
+    console.log(gpu,skin,goofy,spin,slide,'peak degrees/tick',(peak*180/Math.PI).toFixed(2));
   } finally {game.close();}
 }
 for(const gpu of process.argv.length>2?process.argv.slice(2):['gl','webgpu'])
-  for(const [i,spin] of [7,-7,-7,7,20,5,0].entries()) await run(gpu,i%4,(i>>1)%2,spin);
+  for(const [i,spin] of [9,-9,-9,9,7,-7,-7,7,20,5,0].entries()) await run(gpu,i%4,(i>>1)%2,spin,i<4);

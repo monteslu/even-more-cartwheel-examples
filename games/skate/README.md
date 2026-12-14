@@ -21,6 +21,16 @@ number in the park and a trick tip for three seconds. Try Sunnyside’s Flat Bar
 Push straight ahead for about two seconds. Crouch near the end of that push,
 release to pop, then tap grind as the board comes down.
 
+**Save a spin.** At Sunnyside’s first start, push for a second and pop a full ollie.
+Flick left or right for about a sixth of a second, then center the stick. If the board
+is coming down crooked, tap grind (I) as the strip turns gold. **Scrub Slide** trades
+speed for a ride away. A rail in reach still catches first. Holding grind early,
+coming down fully sideways or missing a flip can still cost the line.
+
+**Turn the save into 2,000 points.** Tap manual just after the slide starts.
+Balance until Spring Pop lights up, then tap flip with the stick centered.
+Roll away to bank all five tricks. Try it in the opposite direction.
+
 **Try a rail line.** Jump toward a rail and press grind. Watch the thin strip under the balance meter.
 When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap manual just before landing
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.

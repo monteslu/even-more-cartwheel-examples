@@ -13,6 +13,7 @@ score. Everything is original: the parks, the skaters, the trick names.
 | flip (the stick picks which: nine flips) | west |
 | grab, held for points (the stick picks which: nine grabs) | east |
 | grind, near a rail, a ledge's lip or a coping | north |
+| Scrub Slide, tap on gold before a crooked landing | north |
 | pop out of a grind or launch directly into a directional flip | south or west |
 | manual (hold for a link, tap just before landing for a pump) | either shoulder |
 | Free Skate only, save a rolling start or retry it | hold east or north respectively and tap back |
@@ -22,7 +23,7 @@ score. Everything is original: the parks, the skaters, the trick names.
 The game binds no keys: every wasmcart host maps the keyboard to pad 0, so a keyboard plays as that pad.
 
 A flip pressed on the ground pops and flips at once. In the air the stick spins the rider (spins score by the 180).
-Landings are judged: the board's heading against the run along the surface (within 26 degrees clean, 46 sketchy and
+Landings are judged: the board's heading against the run along the surface (within 26 degrees clean, 49 sketchy and
 slower, more a bail), its up against the surface, a flip still turning or a grab still held (a bail), how hard it came
 down. A trick adds its points to the combo; the combo's sum is multiplied by its count of tricks and banked a fifth of
 a second after a landing that a manual or a grind does not link. A bail loses the combo. A landing missed by a
@@ -30,6 +31,15 @@ little (just past sketchy, a flip a few frames short, a grab let go late) at a p
 onto ground flat enough to run on is a run-out: the rider steps off and runs it out on foot and is back on the board
 at a jog after 0.9 s, where a fall takes 1.6 (tests/skate-runout.mjs). The same trick twice in one
 combo is worth half, then a quarter.
+
+Scrub Slide gives the player a way to turn a partial spin into a new line.
+Tap grind during the last six ticks before landing on nearly flat ground.
+A rail catch takes priority. With the deck about 26 to 49 degrees off line,
+a slide keeps 85% of speed instead of 70%. Between 49 and 72 degrees it saves
+the combo at 55% speed. Either earns 75 base points and one trick. The slide
+requires a normal impact speed below 7 m/s and cannot save vert re-entry,
+an unfinished flip or a held grab. The usual link window stays open. A manual
+after the slide can charge Spring Pop, but the skid earns no clean landing pump.
 
 The last six ticks of a flip offer two routes. Holding a fresh grab through the
 catch scores Snap Catch. Tapping a different flip in that window queues it for

@@ -144,6 +144,48 @@ static int cmd_links(void) {
   int errors = 0;
 #define EXPECT(x) do { if (!(x)) { fprintf(stderr,"links line %d: %s\n",__LINE__,#x); errors++; } } while(0)
   park_build(&k,0,PARKV_GAME);
+  /* Same Sunnyside pad line as skate-landings.mjs. Replay each descent
+   * with a fresh grind press at each edge of the window. */
+  for (int dir=-1;dir<=1;dir+=2) {
+    skater air={0};
+    sk_spawn(&air,&k,0);
+    for (int t=0;t<140;t++)
+      sk_step(&air,&k,&(input){.sy=t<73,.ollie=t>=73 && t<96,.sx=t>=102 && t<111 ? dir : 0});
+    skater miss=air;
+    int ticks=0;
+    while (ticks<40 && miss.st==SK_AIR) { sk_step(&miss,&k,&NOIN); ticks++; }
+    EXPECT(miss.st==SK_BAIL && ticks>GRIND_BUFFER && ticks<40);
+    for (int lead=0;lead<=GRIND_BUFFER;lead++) {
+      skater r=air;
+      for (int t=ticks-1;t>=0;t--) {
+        if (t==lead) {
+          float eta=sk_scrub_eta(&r,&k);
+          EXPECT(eta>=0 && (eta<=SCRUB_TICKS*TICK_DT)==(lead<SCRUB_TICKS));
+        }
+        sk_step(&r,&k,&(input){.grind=t<=lead});
+      }
+      if (lead>=SCRUB_TICKS) { EXPECT(r.st==SK_BAIL && !r.cb.n); continue; }
+      EXPECT(r.st==SK_ROLL && (r.ev&EV_TIMED) && !r.buf_grind);
+      EXPECT(r.cb.n==2 && !strcmp(r.cb.it[1].name,"Scrub Slide"));
+      skater link=r;
+      sk_step(&link,&k,&(input){.manual=true});
+      EXPECT(link.manual && link.cb.n==3 && !(link.ev&EV_TIMED));
+      if (lead==3) {
+        for(int i=0;i<SPRING_TICKS;i++) sk_step(&link,&k,&NOIN);
+        EXPECT(link.spring_t==SPRING_TICKS);
+        sk_step(&link,&k,&(input){.flip=true});
+        for(int i=0;i<120 && !(link.ev&EV_LAND);i++) sk_step(&link,&k,&NOIN);
+        char text[180];
+        sk_combo_text(&link,text,sizeof text);
+        printf("Sunnyside %+d: %s = %d\n",dir,text,sk_combo_value(&link.cb));
+        EXPECT(link.st==SK_ROLL && link.cb.n==5);
+        for(int i=0;i<60;i++) sk_step(&link,&k,&NOIN);
+        EXPECT(link.score>=2000 && !link.cb.n);
+      }
+      for(int i=0;i<60;i++) sk_step(&r,&k,&NOIN);
+      EXPECT(r.score==200 && !r.cb.n);
+    }
+  }
   /* Sunnyside red to gold and back, including the longer Last Bolt arc.
      Neutral pops can re-lock the same bar but must never earn a transfer. */
   for (int dir=-1;dir<=1;dir+=2) for (int timed=0;timed<=1;timed++) {
@@ -515,8 +557,19 @@ static int cmd_links(void) {
     pads[0].manual=true;
     for (int t=1;t<air;t++) sim_step(&duel,pads);
     EXPECT(duel.state==RUN_OVER && duel.s[0].score==sk_combo_value(&coast.cb) && !duel.s[0].manual);
+    /* A tap cannot rescue a board turned fully across the line or
+     * score a free slide on a straight landing. */
+    skater across=landing, straight=landing;
+    across.f=V(1,0,0);
+    sk_step(&across,&k,&(input){.grind=true});
+    sk_step(&straight,&k,&(input){.grind=true});
+    EXPECT(across.st==SK_BAIL && !across.cb.n);
+    EXPECT(straight.st==SK_ROLL && straight.cb.n==coast.cb.n && !(straight.ev&EV_TIMED));
     skater sketch=landing;
     sketch.f=V(.6f,0,dir*.8f);
+    skater slide=sketch;
+    sk_step(&slide,&k,&(input){.grind=true});
+    EXPECT(slide.st==SK_ROLL && (slide.ev&EV_TIMED) && fabsf(vlen(slide.v)-.85f*vlen(coast.v))<.01f);
     sk_step(&sketch,&k,&(input){.manual=true});
     EXPECT(sketch.manual && sketch.land_kind && !(sketch.ev&EV_TIMED));
     for(int lead=0; lead<=7; lead++) {

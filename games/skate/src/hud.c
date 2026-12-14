@@ -255,9 +255,10 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     catching = false;
   bool grabbing = s->st == SK_AIR && s->grab >= 0;
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
+  float scrub = !catching ? sk_scrub_eta(s,&S->k) : -1;
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
   bool start = s->start_hint_t && s->st == SK_ROLL && !s->manual && !s->cb.n;
-  if (!done && (start || S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  if (!done && (scrub >= 0 || start || S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
@@ -305,6 +306,10 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
                               "On gold   neutral + {flip} relay   {grab} catch";
       a = 1;
     }
+    if (scrub >= 0) {
+      line = "{grind} on gold for Scrub Slide";
+      a = 1;
+    }
     float grab_eta = grabbing && s->grab_t >= GRAB_HOLD_TICKS ? sk_grab_eta(s,&S->k) : -1;
     if (grabbing) {
       line = grab_eta >= 0 ? "{grab} release on gold" : "{grab} let go before landing";
@@ -337,9 +342,9 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (catching) {
       timing_strip(cx,cy-7*u,help.x*.8f,(float)s->flip_t/flip_len,(float)GRAB_BUFFER_TICKS/flip_len,u,ink);
       cy -= 14*u;
-    } else if (grabbing || (link && s->vert)) {
-      float left = grabbing ? grab_eta : drop;
-      int window = grabbing ? GRAB_RELEASE_TICKS : PUMP_TICKS;
+    } else if (scrub >= 0 || grabbing || (link && s->vert)) {
+      float left = scrub >= 0 ? scrub : grabbing ? grab_eta : drop;
+      int window = scrub >= 0 ? SCRUB_TICKS : grabbing ? GRAB_RELEASE_TICKS : PUMP_TICKS;
       if (left >= 0) {
         timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,window*TICK_DT/.5f,u,ink);
         cy -= 14*u;
