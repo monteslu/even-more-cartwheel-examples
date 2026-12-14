@@ -270,6 +270,52 @@ static int cmd_links(void) {
     EXPECT(release.score>0 && !release.cb.n);
   }
   park_free(&k);
+  /* Ride from a named start at rest. Tap grind once per catch, using the
+     same direction and descent cues the player gets. Roll away to bank. */
+  static const struct { int park, side; const char *name; } lines[] = {
+    {0,1,"Flat Bar"}, {1,-1,"Flat Bar"}, {2,-1,"Practice Rail"},
+    {2,1,"Practice Rail"}, {3,1,"Roof Rail"}, {4,1,"Yard Rail"}
+  };
+  for (size_t j=0;j<sizeof lines/sizeof lines[0];j++) {
+    memset(&k,0,sizeof k);
+    park_build(&k,lines[j].park,PARKV_GAME);
+    skater r={0};
+    sk_spawn(&r,&k,0);
+    for (int i=0;i<k.nspawn && strcmp(k.spawn[r.spawn_i].name,lines[j].name);i++) {
+      sk_step(&r,&k,&(input){.reset=true});
+      sk_step(&r,&k,&NOIN);
+    }
+    EXPECT(!strcmp(k.spawn[r.spawn_i].name,lines[j].name) && r.start_hint_t>0);
+    int want=lines[j].park==3 ? 2 : 1;
+    int hops=0, wait=0, transfers=0;
+    bool tapped=false;
+    for (int t=0;t<9*TPS && !r.score;t++) {
+      input pad={0};
+      if (t<2*TPS) {
+        pad.sy=1;
+        pad.ollie=t>=2*TPS-11;
+      } else if (r.st==SK_AIR) {
+        pad.grind = !hops ? t==2*TPS+26 : !tapped && sk_transfer_eta(&r,&k)<=.22f;
+        if (pad.grind) tapped=true;
+      } else if (r.st==SK_GRIND && hops<want) {
+        int routes=sk_rail_routes(&r,&k);
+        if (!hops && (routes & (lines[j].side<0 ? HOP_LEFT : HOP_RIGHT)) && ++wait>=5) {
+          pad.sx=lines[j].side;
+          pad.ollie=true;
+        } else if (hops && (routes & HOP_STRAIGHT) && sk_rail_exit(&r,&k)<.17f) {
+          pad.ollie=true;
+        }
+        if (pad.ollie) { hops++; tapped=false; }
+      }
+      sk_step(&r,&k,&pad);
+      int count=0;
+      for(int i=0;i<r.cb.n;i++) if(!strcmp(r.cb.it[i].name,"Rail Transfer")) count++;
+      if (count>transfers) transfers=count;
+    }
+    printf("%s %s %+d: %d transfers, %d banked\n",k.name,lines[j].name,lines[j].side,transfers,r.score);
+    EXPECT(transfers==want && r.score>0 && !r.bails && !r.start_hint_t);
+    park_free(&k);
+  }
   /* Start on a descending approach to each original bar. Use the same
      button sequence a player sees in the hint, including both fork exits. */
   static const struct { int park; float x,y,z,side; int hints; } jumps[] = {

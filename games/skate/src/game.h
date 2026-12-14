@@ -332,7 +332,7 @@ typedef struct skater {
   /* safety */
   v3 safe_p;
   float safe_yaw;
-  int spawn_i;
+  int spawn_i, start_hint_t;
   /* stats (debug fields, tests) */
   int tricks, landed, grinds, manuals, airs, gaps_hit, lost;
   float max_air, max_speed, max_grind_s;

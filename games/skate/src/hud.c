@@ -249,7 +249,8 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   bool grabbing = s->st == SK_AIR && s->grab >= 0;
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
-  if (!done && (S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  bool start = s->start_hint_t && s->st == SK_ROLL && !s->manual && !s->cb.n;
+  if (!done && (start || S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
@@ -258,6 +259,23 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (practice) {
       line = "{grab} + {reset} save start    {grind} + {reset} retry";
       a = clampf((TPS*15-S->tick)/24.f,0,1);
+    }
+    if (start) {
+      const char *tip = "{steer_up} push   {ollie} pop";
+      for (int j=0; j<S->k.nline; j++) {
+        const pline *l = &S->k.line[j];
+        if (l->spawn != s->spawn_i) continue;
+        switch (l->kind) {
+        case LINE_RAIL: case LINE_LEDGE: tip = "{ollie} pop   {grind} on descent"; break;
+        case LINE_MANUAL: tip = "{manual} balance   {flip} pop out"; break;
+        case LINE_QUARTER: case LINE_BOWL: tip = "{grab} hold in air, release on gold"; break;
+        default: tip = "{steer_up} build speed   {flip} in air"; break;
+        }
+        break;
+      }
+      snprintf(b,sizeof b,"%d/%d   %s   %s   {reset} next",s->spawn_i+1,S->k.nspawn,S->k.spawn[s->spawn_i].name,tip);
+      line = b;
+      a = clampf(s->start_hint_t/18.f,0,1);
     }
     if (link) {
       line = s->vert ? "{manual} press on gold, hold to manual" :

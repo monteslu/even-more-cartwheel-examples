@@ -154,6 +154,7 @@ static void reset_air(skater *s) {
 }
 
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
+  s->start_hint_t = 0;
   phit h;
   v3 n = V(0, 1, 0);
   int tri = -1;
@@ -845,6 +846,7 @@ void sk_step(skater *s, const park *k, const input *in) {
   s->brake = 0;
   if (s->land_t < TPS) s->land_t++;
   if (s->last_banked_t > 0) s->last_banked_t--;
+  if (s->start_hint_t > 0) s->start_hint_t--;
   bool ollie_rel = s->prev_ollie && !in->ollie;
   bool flip_p = in->flip && !s->prev_flip, grab_p = in->grab && !s->prev_grab, grind_p = in->grind && !s->prev_grind;
   bool manual_p = in->manual && !s->prev_manual, reset_p = in->reset && !s->prev_reset;
@@ -889,6 +891,7 @@ void sk_step(skater *s, const park *k, const input *in) {
     s->spawn_i = k->nspawn ? (s->spawn_i + 1) % k->nspawn : 0;
     const pspawn *sp = &k->spawn[s->spawn_i];
     sk_place(s, k, sp->p, sp->yaw, 0);
+    s->start_hint_t = 3 * TPS;
     return;
   }
 
