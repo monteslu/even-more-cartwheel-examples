@@ -360,6 +360,9 @@ const char *sk_state_name(int st);
 void sk_combo_text(const skater *s, char *out, size_t cap);
 void sk_combo_bank(skater *s);
 int sk_combo_value(const combo *c);
+#define PUMP_TICKS 6
+#define DROP_HEIGHT .25f
+float sk_drop_eta(const skater *s, const park *k);
 #define RAIL_POP_WINDOW .20f
 float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, -1 on a through segment */
 

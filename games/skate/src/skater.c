@@ -275,6 +275,15 @@ static void gaps_on_land(skater *s, const park *k) {
   }
 }
 
+/* The board stays just outside the coping on vert. Use the surface
+ * under it for the HUD countdown only. Actual contact judges the trick. */
+float sk_drop_eta(const skater *s, const park *k) {
+  phit h;
+  if (!s->vert || s->v.y > 0 || !park_cast(k, s->p, V(0,-12,0), 1u << SURF_RIDE, &h) || h.n.y > .85f) return -1;
+  float dy = s->p.y - h.p.y;
+  return (sqrtf(s->v.y*s->v.y + 2*GRAV*dy) + s->v.y) / GRAV;
+}
+
 /* true when the rider stays on: the board onto the surface at h */
 static bool land(skater *s, const park *k, const phit *h) {
   v3 n = h->n;
@@ -334,6 +343,16 @@ static bool land(skater *s, const park *k, const phit *h) {
   s->ev |= EV_LAND;
   s->land_t = 0;
   s->link_t = LINK_TICKS;
+  /* A clean re-entry pumps along the wall. Reserve the extra link time
+   * for riding the transition, then restore the usual bank window. */
+  if (s->vert && h_air > DROP_HEIGHT && n.y <= .85f && vt.y < -1 && !s->land_kind &&
+      s->buf_manual > 8 - PUMP_TICKS && !s->buf_grind) {
+    if (sp < PUSH_MAX) s->v = vmul(vt, fminf(PUSH_MAX, sp + 1.25f) / sp);
+    combo_add(s, "Drop Pump", 120);
+    s->ev |= EV_TIMED;
+    s->link_t = TPS + LINK_TICKS;
+    s->buf_manual = 0;
+  }
   reset_air(s);
   return true;
 }
@@ -801,6 +820,8 @@ void sk_step(skater *s, const park *k, const input *in) {
     }
     /* manual */
     float sp = vlen(s->v);
+    bool transition = s->link_t > LINK_TICKS;
+    if (transition && n.y > .85f) s->link_t = LINK_TICKS;
     if (s->manual) {
       manual_tick(s, in);
       if (fabsf(s->mbal) >= 1.0f || sp < 0.6f) {
@@ -812,7 +833,7 @@ void sk_step(skater *s, const park *k, const input *in) {
         s->manual = false;
         s->link_t = LINK_TICKS / 2;
       }
-    } else if (s->buf_manual > 0 && sp > 1.0f && s->crouch < 0.5f && n.y > 0.85f) { /* on two wheels: on the flat or a gentle slope, not up a wall */
+    } else if ((s->buf_manual > 0 || (transition && in->manual)) && sp > 1.0f && s->crouch < 0.5f && n.y > 0.85f) { /* on two wheels: on the flat or a gentle slope, not up a wall */
       manual_start(s, in->sy < -0.4f ? 1 : 0);
       s->buf_manual = 0;
       s->link_t = 0;
@@ -902,7 +923,7 @@ void sk_step(skater *s, const park *k, const input *in) {
       /* Holding is the easy link. A fresh press in the last six ticks
        * pumps a clean landing, with no extra multiplier for the timing. */
       float speed = vlen(s->v);
-      bool pump = s->buf_manual >= 3 && !s->land_kind && s->cb.n && speed > 1;
+      bool pump = s->buf_manual > 8 - PUMP_TICKS && !s->land_kind && s->cb.n && speed > 1;
       manual_start(s, in->sy < -0.4f ? 1 : 0);
       if (pump) {
         if (speed < PUSH_MAX) s->v = vmul(s->v, fminf(PUSH_MAX, speed+1.25f)/speed);

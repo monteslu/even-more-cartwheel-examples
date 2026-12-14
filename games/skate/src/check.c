@@ -141,9 +141,44 @@ static void slope_shots(int *through, int *total, int *bad_land) {
  * a manual, then cash out. Replay the descent with different inputs. */
 static int cmd_links(void) {
   park k = {0};
-  test_rail(&k);
   int errors = 0;
 #define EXPECT(x) do { if (!(x)) { fprintf(stderr,"links line %d: %s\n",__LINE__,#x); errors++; } } while(0)
+  park_build(&k,0,PARKV_GAME);
+  skater wall_start={0};
+  sk_place(&wall_start,&k,V(30,0,-16),0,8.5f);
+  skater coast_wall=wall_start;
+  int touch=0;
+  while (touch<4*TPS && !(coast_wall.ev&EV_LAND)) {
+    sk_step(&coast_wall,&k,&(input){.sy=1});
+    touch++;
+  }
+  printf("North Quarter tick %d, height %.3f, speed %.3f, combo %d\n",touch,(double)coast_wall.max_air,(double)vlen(coast_wall.v),coast_wall.cb.n);
+  EXPECT(touch<4*TPS && coast_wall.cb.n);
+  for (int lead=0;lead<=6;lead++) {
+    skater rider=wall_start;
+    for (int t=1;t<=touch;t++) {
+      if (t==touch-lead) {
+        float eta=sk_drop_eta(&rider,&k);
+        EXPECT(eta>0 && (eta<=PUMP_TICKS*TICK_DT)==(lead<6));
+      }
+      sk_step(&rider,&k,&(input){.sy=1,.manual=t>=touch-lead});
+    }
+    EXPECT(!rider.manual && !!(rider.ev&EV_TIMED)==(lead<6));
+    if (lead==6) continue;
+    EXPECT(rider.cb.n==coast_wall.cb.n+1 && vlen(rider.v)>vlen(coast_wall.v)+1);
+    skater release=rider;
+    for (int t=0;t<TPS && !rider.manual;t++) {
+      sk_step(&rider,&k,&(input){.manual=true});
+      sk_step(&release,&k,&NOIN);
+    }
+    EXPECT(rider.manual && rider.cb.n==coast_wall.cb.n+2 && !rider.score);
+    EXPECT(!release.manual && release.cb.n);
+    for (int t=0;t<15;t++) sk_step(&release,&k,&NOIN);
+    EXPECT(release.score>0 && !release.cb.n);
+  }
+  park_free(&k);
+  memset(&k,0,sizeof k);
+  test_rail(&k);
   for (int dir=-1; dir<=1; dir+=2) {
     skater ride = {0};
     sk_place(&ride,&k,V(0,0,0),0,0);

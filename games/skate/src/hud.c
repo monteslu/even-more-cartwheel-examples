@@ -167,6 +167,17 @@ static cw_rect goals_panel(const sim *S,int i,float x,float y,float width,float 
   return bounds;
 }
 
+/* Progress and the scoring window are fractions of the strip width. */
+static void timing_strip(float mid,float y,float span,float progress,float window,float u,cw_color ink) {
+  float x=mid-span*.5f;
+  cw_r2d_rect(cw_rect_make(x-2*u,y-2*u,span+4*u,10*u),ink);
+  cw_r2d_rect(cw_rect_make(x,y,span,6*u),rgba(.38f,.49f,.59f,1));
+  if (window>0)
+    cw_r2d_rect(cw_rect_make(x+span*(1-window),y-2*u,span*window,10*u),rgba(1,.72f,.07f,1));
+  float cursor=x+span*clampf(progress,0,1);
+  cw_r2d_rect(cw_rect_make(cursor-3*u,y-4*u,6*u,14*u),rgba(1,1,1,1));
+}
+
 static void player_hud(const sim *S, int i, cw_rect R, float u, int players, float t) {
   const skater *s = &S->s[i];
   char b[160], n[32];
@@ -234,7 +245,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
    * the wheels, leaving the shoulders and feet clear in split screen. */
   bool rail = s->st == SK_GRIND;
   bool done = S->last_line && !(S->last_line & (1u << i));
-  bool link = s->st == SK_AIR && s->cb.n && !s->vert && S->tick < TPS*20;
+  bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
   if (!done && (S->tick < TPS * 9 || rail || link || practice) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
@@ -247,7 +258,8 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
       a = clampf((TPS*15-S->tick)/24.f,0,1);
     }
     if (link) {
-      line = "{manual} tap just before landing to pump";
+      line = s->vert ? "{manual} press on gold, hold to manual" :
+                       "{manual} tap just before landing to pump";
       a = 1;
     }
     if (rail) {
@@ -259,6 +271,13 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     float fit = (R.w - 2 * pad) / (cw_prompt_text_size(F,line,i,size).x + size*.6f);
     cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
     cy -= help.y + 6*u;
+    if (link && s->vert) {
+      float left = sk_drop_eta(s,&S->k);
+      if (left >= 0) {
+        timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,PUMP_TICKS*TICK_DT/.5f,u,ink);
+        cy -= 14*u;
+      }
+    }
   }
   /* Quarter views reserve the middle for the rider, even at 200% type. */
   bool compact=players>=3;
@@ -303,13 +322,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
      * gold zone just as a pop can earn Last Bolt. */
     float left = sk_rail_exit(s,&S->k);
     if (left >= 0) {
-      float x0=mid-span*.5f, y0=y+22*u;
-      cw_r2d_rect(cw_rect_make(x0-2*u,y0-2*u,span+4*u,10*u),ink);
-      cw_r2d_rect(cw_rect_make(x0,y0,span,6*u),rgba(.38f,.49f,.59f,1));
-      if (s->grind_t >= 15)
-        cw_r2d_rect(cw_rect_make(x0+span*(1-RAIL_POP_WINDOW),y0-2*u,span*RAIL_POP_WINDOW,10*u),rgba(1,.72f,.07f,1));
-      float x1=x0+span*(1-fminf(1,left));
-      cw_r2d_rect(cw_rect_make(x1-3*u,y0-4*u,6*u,14*u),rgba(1,1,1,1));
+      timing_strip(mid,y+22*u,span,1-left,s->grind_t >= 15 ? RAIL_POP_WINDOW : 0,u,ink);
     }
   }
   else if (s->manual) meter(cx + fminf(R.w * 0.22f, 220 * u), R.y + R.h * 0.55f, fminf(R.h * 0.35f, 260 * u), 16 * u, clampf(s->mbal, -1, 1), true, u);

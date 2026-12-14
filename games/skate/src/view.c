@@ -50,7 +50,7 @@ typedef struct seat {
   float fov, air_y0, low_y; /* the lens (wider with speed); where vert air took off; the camera's height held through it */
   int last_st;
   bool blocked;
-  float look_k;
+  float look_k, wall_k;
   float swing_side; /* which way the camera last swung round the rider (+1 or -1) */
   t3_object *hanger[2], *wheel[4];
   float wheel_a, wheel_speed;
@@ -1420,6 +1420,13 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   if (k->st == SK_AIR && s->last_st != SK_AIR) s->air_y0 = p.y;
   s->last_st = k->st;
   bool vert_air = k->st == SK_AIR && k->vert;
+  /* On a steep transition the rider leans out toward the lens. Give
+   * the board room above the HUD, then ease back to the rolling view. */
+  float wall = vert_air ? 1 : k->st == SK_ROLL ? clampf((.85f-k->u.y)*2,0,1) : 0;
+  if (!s->cam_init) s->wall_k = wall;
+  float follow = wall > s->wall_k ? 8 : 4;
+  s->wall_k += (wall-s->wall_k)*(1-cw_exp(-dt*follow));
+  back += 1.6f*g_cam_k*s->wall_k;
   /* a bail: watch the body tumble from further back (it can fly back past where the board stopped) */
   v3 hips;
   if (k->st == SK_BAIL && rag_hips(i, &hips)) at = vadd(hips, V(0, 0.5f, 0)), back = fmaxf(back, 6.0f * g_cam_k), up = 2.4f * g_cam_k;
@@ -1479,6 +1486,7 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   /* along the run, the horizon in view; down at the rider when the camera has had to go over or round something */
   s->look_k += ((s->blocked ? 1.0f : 0.0f) - s->look_k) * (1 - cw_exp(-dt * 4.0f));
   v3 look = vlerp(vadd(vadd(s->cam_at, vmul(s->cam_h, 4.0f)), V(0, 0.25f, 0)), vadd(s->cam_at, vmul(s->cam_h, 1.0f)), s->look_k);
+  look = vlerp(look, vadd(p,V(0,.30f,0)), s->wall_k);
   cw_node3d_look_at(VW.cam[i], look, V(0, 1, 0));
   if (getenv("SKATE_VIEWCAM")) { /* development: the rider seen from a set angle (az degrees from behind the run, 90 its right; el; dist; fov; the height it looks at) */
     float az = 90, el = 8, dist = 3.2f, fov = 40, aim = 0.85f;

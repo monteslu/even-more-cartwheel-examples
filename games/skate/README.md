@@ -21,6 +21,10 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Drop Pump.** Build speed into Sunnyside’s North Quarter and ride straight off the lip.
+On the way down, press manual as the white cursor reaches gold. You’ll gain speed on a clean
+re-entry. Release to bank at the bottom or keep holding to roll into a manual and flip out.
+
 **Last Line.** Start a combo before time runs out in Score Attack or Score Battle. You get ten more
 seconds to link tricks. Bank early to protect your lead or risk a manual into another trick. If the
 countdown runs out on a rail or in the air, finish the move and land it. A bail costs the whole line.

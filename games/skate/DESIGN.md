@@ -44,6 +44,13 @@ landing with a live combo adds 90 points to the manual after repeat discounts. T
 1.25 m/s, capped at normal push speed. Faster riders keep their speed. Holding early still links.
 Both rewards stay at risk until the combo banks. A higher chime confirms a timed input.
 
+A Drop Pump connects vert air to the next obstacle. Clear the lip by more than 25 cm and
+press manual in the same six-tick window before a clean return to the steep wall. The HUD estimates
+contact from downward speed and the surface below the board. The simulation judges actual contact.
+A queued grind takes priority. The pump adds 120 base points and the same speed boost as a pumped
+manual. It keeps the combo live for up to one extra second on the wall. As soon as the surface
+levels out, holding manual links onto two wheels. Releasing leaves the usual 12 ticks to bank.
+
 Free Skate practice starts keep position, velocity, facing, stance and surface for one rider. Save on
 four wheels on flat or gentle ground. Retrying drops the active combo and clears queued tricks.
 Collected tokens, banked points and bails stay recorded. A new run clears the starts.
