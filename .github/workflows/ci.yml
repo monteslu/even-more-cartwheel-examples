@@ -42,9 +42,7 @@ jobs:
         with:
           node-version: 24
       - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build mesa-vulkan-drivers libvulkan1 libgles2 libegl1 libegl-mesa0 libgl1-mesa-dri
+        run: bash scripts/ci-ubuntu-packages.sh mesa-vulkan-drivers libvulkan1
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
@@ -184,9 +182,7 @@ jobs:
         with:
           node-version: 24
       - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libgles2 libegl1 libegl-mesa0 libgl1-mesa-dri
+        run: bash scripts/ci-ubuntu-packages.sh
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
@@ -219,9 +215,7 @@ jobs:
         with:
           node-version: 24
       - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libgles2 libegl1 libegl-mesa0 libgl1-mesa-dri
+        run: bash scripts/ci-ubuntu-packages.sh
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
