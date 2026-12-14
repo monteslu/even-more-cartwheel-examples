@@ -154,6 +154,35 @@ static int cmd_links(void) {
   }
   printf("North Quarter tick %d, height %.3f, speed %.3f, combo %d\n",touch,(double)coast_wall.max_air,(double)vlen(coast_wall.v),coast_wall.cb.n);
   EXPECT(touch<4*TPS && coast_wall.cb.n);
+  /* Same quarter pipe, varying only the release. Include a late tap
+   * and holding through contact, neither of which earns the bonus. */
+  for (int lead=-1;lead<=GRAB_RELEASE_TICKS+1;lead++) {
+    skater rider=wall_start;
+    bool tap=lead>GRAB_RELEASE_TICKS;
+    int start=touch-(tap ? 4 : 24), release=tap ? touch : touch-lead;
+    for (int t=1;t<=touch;t++) {
+      bool grab=t>=start && t<release;
+      sk_step(&rider,&k,&(input){.sy=1,.grab=grab});
+    }
+    if (lead<0) { EXPECT(rider.st==SK_BAIL); continue; }
+    EXPECT(rider.st==SK_ROLL && !!(rider.ev&EV_TIMED)==(lead<GRAB_RELEASE_TICKS));
+    if (lead<GRAB_RELEASE_TICKS) EXPECT(rider.cb.n>=2 && !strcmp(rider.cb.it[1].name,"Late Release"));
+  }
+  /* Follow the HUD on flat ground and link the release into a manual. */
+  skater flat=wall_start;
+  sk_step(&flat,&k,&NOIN);
+  for (int t=0;t<18;t++) sk_step(&flat,&k,&(input){.ollie=true});
+  sk_step(&flat,&k,&NOIN);
+  bool released=false;
+  for (int t=0;t<TPS && flat.st==SK_AIR;t++) {
+    float eta=sk_grab_eta(&flat,&k);
+    if (eta>=0 && eta<=GRAB_RELEASE_TICKS*TICK_DT) released=true;
+    sk_step(&flat,&k,&(input){.grab=!released,.manual=released});
+  }
+  char summary[256];
+  sk_combo_text(&flat,summary,sizeof summary);
+  printf("Flat ground: %s\n",summary);
+  EXPECT(released && flat.manual && flat.cb.n==4 && !strcmp(flat.cb.it[2].name,"Late Release"));
   for (int lead=0;lead<=6;lead++) {
     skater rider=wall_start;
     for (int t=1;t<=touch;t++) {

@@ -284,6 +284,25 @@ float sk_drop_eta(const skater *s, const park *k) {
   return (sqrtf(s->v.y*s->v.y + 2*GRAV*dy) + s->v.y) / GRAV;
 }
 
+/* A short arc follows the rider across banks and ledges. Only the HUD
+ * needs an estimate. Scoring uses the tick of actual wheel contact. */
+float sk_grab_eta(const skater *s, const park *k) {
+  if (s->vert) return sk_drop_eta(s,k);
+  if (s->v.y > 0) return -1;
+  v3 p=s->p;
+  for (int i=1;i<=5;i++) {
+    float t=.1f*i;
+    v3 end=vmad(s->p,s->v,t);
+    end.y-=.5f*GRAV*t*t;
+    phit h;
+    /* A chord cuts below the arc. Leave half a tick for that error
+     * and drag so the first gold frame is safe to release on. */
+    if (park_cast(k,p,vsub(end,p),1u<<SURF_RIDE,&h)) return .1f*(i-1+h.t)+.5f*TICK_DT;
+    p=end;
+  }
+  return -1;
+}
+
 /* true when the rider stays on: the board onto the surface at h */
 static bool land(skater *s, const park *k, const phit *h) {
   v3 n = h->n;
@@ -331,6 +350,12 @@ static bool land(skater *s, const park *k, const phit *h) {
   s->st = SK_ROLL;
   s->land_kind = err > 0.45f ? 1 : 0;
   if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
+  /* grab_t also counts the release tick. Require a sustained hold
+   * and a clean roll-away before paying for the extra risk. */
+  if (!s->land_kind && s->grab_t > GRAB_HOLD_TICKS && s->grab_since < GRAB_RELEASE_TICKS) {
+    combo_add(s, "Late Release", 150);
+    s->ev |= EV_TIMED;
+  }
   /* the air's tricks */
   add_spin(s);
   float h_air = s->peak_y - s->takeoff_y;

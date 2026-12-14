@@ -21,6 +21,11 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Late Release.** Hold a grab for a fifth of a second. Release in the gold zone just before
+the wheels touch down for an extra 150 points and a combo step on a clean landing.
+Let go earlier to keep the ordinary grab points. Hold through touchdown and you bail.
+Try releasing into a manual to carry the bonus to the next obstacle.
+
 **Spring Pop.** In a manual or nose manual, use forward and back to keep the cursor between
 the gold marks for 0.6 seconds. When they fill, tap flip for a full-height jump without crouching.
 Try it on the way out of a rail line to clear the next obstacle. A wobble drains some charge.

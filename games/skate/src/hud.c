@@ -245,9 +245,10 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
    * the wheels, leaving the shoulders and feet clear in split screen. */
   bool rail = s->st == SK_GRIND;
   bool done = S->last_line && !(S->last_line & (1u << i));
+  bool grabbing = s->st == SK_AIR && s->grab >= 0;
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
-  if (!done && (S->tick < TPS * 9 || rail || link || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  if (!done && (S->tick < TPS * 9 || rail || link || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
@@ -260,6 +261,11 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (link) {
       line = s->vert ? "{manual} press on gold, hold to manual" :
                        "{manual} tap just before landing to pump";
+      a = 1;
+    }
+    float grab_eta = grabbing && s->grab_t >= GRAB_HOLD_TICKS ? sk_grab_eta(s,&S->k) : -1;
+    if (grabbing) {
+      line = grab_eta >= 0 ? "{grab} release on gold" : "{grab} let go before landing";
       a = 1;
     }
     if (s->manual) {
@@ -276,10 +282,11 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     float fit = (R.w - 2 * pad) / (cw_prompt_text_size(F,line,i,size).x + size*.6f);
     cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
     cy -= help.y + 6*u;
-    if (link && s->vert) {
-      float left = sk_drop_eta(s,&S->k);
+    if (grabbing || (link && s->vert)) {
+      float left = grabbing ? grab_eta : sk_drop_eta(s,&S->k);
+      int window = grabbing ? GRAB_RELEASE_TICKS : PUMP_TICKS;
       if (left >= 0) {
-        timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,PUMP_TICKS*TICK_DT/.5f,u,ink);
+        timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,window*TICK_DT/.5f,u,ink);
         cy -= 14*u;
       }
     }
