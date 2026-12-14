@@ -223,7 +223,13 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if(remain>0) tag(left,R.y+pad+h-4*u,tw*remain,4*u,0,secs<=10 ? time : paint);
   }
   /* the best combo, under the score */
-  if (s->best_combo > 0) {
+  if (s->mark.active) {
+    if (s->mark.best) {
+      commas(s->mark.best, n, sizeof n);
+      snprintf(b, sizeof b, "spot best %s", n);
+    } else strcpy(b, "bank a line to set a spot best");
+    y += text(b, x + 4 * u, y, body * .9f, rgba(1,.84f,.44f,1), CW_ALIGN_LEFT).height;
+  } else if (s->best_combo > 0) {
     commas(s->best_combo, n, sizeof n);
     snprintf(b, sizeof b, "best combo %s", n);
     y += text(b, x + 4 * u, y, body * .9f, rgba(.92f,.95f,1,1), CW_ALIGN_LEFT).height;

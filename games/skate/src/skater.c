@@ -124,6 +124,13 @@ void sk_combo_bank(skater *s) {
     s->last_banked_t = BANK_TICKS;
     if (v > s->best_combo) s->best_combo = v;
     s->ev |= EV_COMBO;
+    practice_mark *m = &s->mark;
+    if (m->active) {
+      m->previous = m->best;
+      if (v > m->best) m->best = v;
+      m->active = false;
+      s->ev |= EV_SPOT;
+    }
   }
   memset(&s->cb, 0, sizeof s->cb);
 }
@@ -161,6 +168,7 @@ static void finish_air(skater *s) {
 }
 
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
+  s->mark.active = false;
   s->start_hint_t = 0;
   phit h;
   v3 n = V(0, 1, 0);
@@ -208,6 +216,7 @@ void sk_force_runout(skater *s) {
 static void bail(skater *s) {
   if (s->st == SK_BAIL) return;
   s->bail_v = s->v;
+  s->mark.active = false;
   s->st = SK_BAIL;
   s->runout = false;
   s->bail_t = 0;
@@ -894,6 +903,9 @@ void sk_step(skater *s, const park *k, const input *in) {
       if (s->st == SK_ROLL && s->tri >= 0 && s->u.y > .85f && !s->manual && !s->crouch_t) {
         m->p=s->p; m->v=s->v; m->f=s->f; m->u=s->u;
         m->tri=s->tri; m->fakie=s->fakie; m->saved=true;
+        /* A combo begun before saving cannot set the target. */
+        m->active = !s->cb.n;
+        m->best = m->previous = 0;
         s->ev |= EV_MARK;
       } else s->ev |= EV_BAD_MARK;
     } else if (m->saved) {
@@ -905,7 +917,9 @@ void sk_step(skater *s, const park *k, const input *in) {
       s->buf_flip=s->buf_grind=s->buf_grab=s->buf_manual=0;
       s->crouch_t=s->air_t=0;
       s->push_t=0;
-      s->runout=s->ollie_armed=false;
+      s->runout=false;
+      s->ollie_armed=!in->ollie; /* accept a fresh press on the next tick */
+      m->active = true;
       s->ev=EV_RETRY;
       return;
     } else s->ev |= EV_BAD_MARK;

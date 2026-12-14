@@ -257,6 +257,8 @@ extern const char *const MANUAL_NAMES[];
 enum { BANK_TICKS = 150 };
 typedef struct practice_mark {
   bool enabled, saved, fakie;
+  bool active; /* first line after saving or retrying this approach */
+  int best, previous;
   v3 p, v, f, u;
   int tri;
 } practice_mark;
@@ -349,7 +351,7 @@ typedef struct skater {
 
 enum { EV_POP = 1, EV_LAND = 2, EV_BAIL = 4, EV_GRIND_ON = 8, EV_GRIND_OFF = 16, EV_TRICK = 32, EV_COMBO = 64, EV_TOKEN = 128, EV_GAP = 256, EV_PUSH = 512,
        EV_WALL = 1024, EV_MANUAL = 2048, EV_SKETCH = 4096, EV_LOST = 8192, EV_TIMED = 16384,
-       EV_MARK = 32768, EV_RETRY = 65536, EV_BAD_MARK = 131072 };
+       EV_MARK = 32768, EV_RETRY = 65536, EV_BAD_MARK = 131072, EV_SPOT = 262144 };
 
 typedef struct physparams { bool no_friction, no_substeps, no_smooth, no_sweep; } physparams;
 extern physparams g_phys;

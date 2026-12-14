@@ -431,6 +431,14 @@ static void run_update(void) {
       snprintf(b, sizeof b, "+%d", s->last_banked);
       hud_popup(i, b, s->last_banked, 0);
     }
+    if (s->ev & EV_SPOT) {
+      int delta = s->last_banked - s->mark.previous;
+      if (!s->mark.previous) strcpy(b, "Spot best set");
+      else if (delta > 0) snprintf(b, sizeof b, "Spot best  +%d", delta);
+      else if (delta < 0) snprintf(b, sizeof b, "%d short", -delta);
+      else strcpy(b, "Spot best tied");
+      hud_popup(i, b, 0, 2);
+    }
     if (s->ev & EV_MARK) hud_popup(i, "Start saved", 0, 2);
     if (s->ev & EV_RETRY) hud_popup(i, "Retry", 0, 2);
     if (s->ev & EV_BAD_MARK) hud_popup(i, in[i].grab ? "Save on flat ground" : "Save a start first", 0, 1);

@@ -95,6 +95,10 @@ countdown runs out on a rail or in the air, finish the move and land it. A bail 
 In Free Skate, hold grab and tap back while rolling to save your approach. Hold grind and tap back to
 retry at the same speed, even after a fall. Each player has a separate start for the current run.
 
+**Spot best.** Save a start before a trick. The first combo you bank sets the target.
+Retry and try to beat it. A bail ends the attempt, and saving a new start clears the target.
+Try a simple flip first, then use the same approach to land in a manual and flip out.
+
 `DESIGN.md` has the rules, the parks, how the board works, how the riders are posed and the tests. `tools/chars/make-skaters.mjs` makes the four
 skaters; `tools/make-art.sh` makes the launcher art from the game's own frames.
 

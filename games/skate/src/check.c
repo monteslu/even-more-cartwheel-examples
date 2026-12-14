@@ -643,10 +643,60 @@ static int cmd_links(void) {
   pad[0]=(input){.grind=true,.reset=true};
   sim_step(&run,pad);
   EXPECT(p->st==SK_ROLL && (p->ev&EV_RETRY) && !p->cb.n);
+  EXPECT(p->ollie_armed);
   EXPECT(p->bails==1 && p->score==321 && p->tokens==3);
   EXPECT(vlen(vsub(p->p,start))<.0001f && vlen(vsub(p->v,speed))<.0001f && vlen(vsub(p->f,nose))<.0001f);
   sim_step(&run,pad);
   EXPECT(!(p->ev&EV_RETRY) && !p->buf_grind);
+  EXPECT(p->mark.active && !p->mark.best);
+  /* A short line, an unrelated bigger one, then three retries. */
+  int scores[] = {400, 900, 250, 400, 650};
+  int best[] = {400, 400, 400, 400, 650};
+  for (int j=0;j<5;j++) {
+    pad[0]=NOIN;
+    sim_step(&run,pad);
+    if (j>=2) {
+      pad[0]=(input){.grind=true,.reset=true};
+      sim_step(&run,pad);
+      EXPECT(p->mark.active && p->mark.best==400);
+    }
+    p->cb.n=1;
+    p->cb.it[0].points=scores[j];
+    sk_combo_bank(p);
+    EXPECT(!!(p->ev&EV_SPOT)==(j!=1));
+    EXPECT(!p->mark.active && p->mark.best==best[j]);
+    EXPECT(p->mark.previous==(j>=2 ? 400 : 0));
+  }
+  EXPECT(p->best_combo==900 && !run.s[1].mark.best);
+  pad[0]=NOIN;
+  sim_step(&run,pad);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(p->mark.active && !p->mark.best);
+  sk_force_bail(p);
+  EXPECT(!p->mark.active);
+  /* tools/pads/spot-best.txt. Start crouching immediately after retry.
+   * Missing that edge skips the ollie and changes the entire second line. */
+  sim_init(&run,PARK_SUNNY,MODE_FREE,2);
+  for (int t=0;t<430;t++) {
+    int a=t>=215 ? t-143 : t;
+    pad[0]=(input){
+      .sy=t<72, .grab=t==72, .reset=t==72 || t==215,
+      .ollie=a>=73 && a<96, .flip=t==102 || t==335,
+      .sx=t>=245 && t<254, .grind=t==215 || t==294, .manual=t==298
+    };
+    sim_step(&run,pad);
+    if (t==190) EXPECT(p->mark.best==350);
+    if (t==216) EXPECT(p->crouch_t==1 && p->mark.active);
+  }
+  EXPECT(p->mark.previous==350 && p->mark.best==2415 && p->score==2765);
+  EXPECT(!run.s[1].score && !run.s[1].mark.saved);
+  pad[0]=(input){.ollie=true,.grind=true,.reset=true};
+  sim_step(&run,pad);
+  pad[0]=(input){.ollie=true};
+  sim_step(&run,pad);
+  EXPECT(!p->crouch_t && !p->ollie_armed);
+
   sim_init(&run,PARK_SUNNY,MODE_ATTACK,1);
   pad[0]=(input){.grab=true,.reset=true};
   sim_step(&run,pad);
