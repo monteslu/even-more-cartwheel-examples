@@ -660,8 +660,10 @@ static float ground_h(float x, float z) {
   h += hills * sstep(GF.flat, GF.flat + 180, d) + mtn * sstep(GF.mtn_r, GF.mtn_r + 400, d);
   if (G_PARK == PARK_SUNNY && x > G_HI.x - 30) h *= sstep(G_HI.x + 8, G_HI.x - 30, x); /* no hills on the beach side */
   if (G_PARK == PARK_MEGA) {
-    /* Keep the distant ground below the broken rim of the basin. */
-    h *= .22f;
+    /* Scale the hills about the gravel datum. Scaling the clearance
+     * too put the gravel within the depth tolerance of the outer slabs,
+     * so plane separation lifted the whole runway through its paint. */
+    h = -.05f + (h + .05f)*.22f;
     /* A low apron of scree and a second range visible through the gaps. */
     float ridge = 1-fabsf(2*sfbm(x/120,z/105,4,345)-1);
     float rock = sfbm(x/38,z/41,3,359);
@@ -2278,31 +2280,63 @@ static void festival_stage(void) {
   }
 }
 
+/* Repeat the striped sun above the grandstand on the two aprons.
+ * Clip each paint band to a circle, leaving asphalt between colours. */
+static void runway_sun(float x, float z) {
+  sun_band(x,z,4.6f,.44f,64,0,lin(.06f,.47f,.48f));
+  sun_band(x,z,5.24f,.12f,64,0,lin(.93f,.78f,.54f));
+  sun_band(x,z,5.6f,.79f,64,2,lin(.92f,.46f,.18f));
+  mesh_build *b = &SB[SB_PAINT];
+  for (int i=0; i<10; i++) {
+    t3_color c = lin(.94f,.26f+.057f*i,.11f+.025f*i);
+    int last[2] = {0};
+    for (int j=0; j<=6; j++) {
+      float dz = (i-4.5f)*.84f + (j-3)*(.093f+.003f*i);
+      float span = sqrtf(4.2f*4.2f-dz*dz);
+      int row[2];
+      for (int k=0; k<2; k++) {
+        float u = x+(k ? span : -span);
+        row[k] = mb_vert(b,V(u,.006f,z+dz),V(0,1,0),u/TU[SB_PAINT],(z+dz)/TU[SB_PAINT]);
+        mb_color(b,row[k],c.r,c.g,c.b);
+      }
+      if (j) mb_quad(b,last[0],row[0],row[1],last[1]);
+      last[0]=row[0], last[1]=row[1];
+    }
+  }
+}
+
 /* Painted edges of the runway and the two practice bays. Keep the
  * 8 m board line clear. The markings point down the landing lane. */
 static void runway(void) {
   static const float teal[] = { .06f,.46f,.48f }, rust[] = { .84f,.25f,.13f }, bone[] = { .93f,.78f,.54f };
   for (int s=-1;s<=1;s+=2) {
     float x = 6.45f*s;
-    flat(SB_PAINT,x-.33f,-61,x+.33f,43,.006f,teal);
+    runway_sun(16*s,-22);
+    runway_sun(15*s,10);
+    /* Butt the colours together so the depth pass cannot lift a
+     * course-length stripe over the individual orange intervals. */
+    float start = -61;
     for (int i=0;i<13;i++) {
       float z = -59+i*8;
-      flat(SB_PAINT,x-.33f,z,x+.33f,z+1.36f,.013f,rust);
+      flat(SB_PAINT,x-.33f,start,x+.33f,z,.006f,teal);
+      start = z+1.36f;
+      flat(SB_PAINT,x-.33f,z,x+.33f,start,.006f,rust);
       for (int k=0;k<3;k++) {
         float a=x-s*(.68f+.28f*k);
         flat(SB_PAINT,a-.09f,z+1,a+.09f,z+2.48f-k*.34f,.006f,bone);
       }
     }
+    flat(SB_PAINT,x-.33f,start,x+.33f,43,.006f,teal);
     /* Outside the practice ramps, weathered staging lot stripes. */
-    for (int i=0;i<8;i++) {
+    for (int i=0;i<7;i++) {
       float z=-60+i*5;
       flat(SB_PAINT,s<0?-29:15,z,s<0?-14:39,z+.13f,.006f,bone);
     }
   }
   for (int s=-1;s<=1;s+=2) {
     float x=26+s*6.3f;
-    flat(SB_PAINT,x-.24f,-15,x+.24f,9,.006f,teal);
-    flat(SB_PAINT,x+.4f,-15,x+.51f,9,.006f,bone);
+    flat(SB_PAINT,x-.24f,-15,x+.24f,5,.006f,teal);
+    flat(SB_PAINT,x+.4f,-15,x+.51f,5,.006f,bone);
   }
   for (int i=0;i<16;i++) {
     float x=-4+i*.5f, z=13+(i%2)*.5f;
