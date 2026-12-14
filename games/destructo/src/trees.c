@@ -138,14 +138,14 @@ static void spruce(mb *w, mb *f, bool snow) {
   t3_color bark = C(0.06f, 0.04f, 0.03f), nd = C(0.05f, 0.13f, 0.07f), white = C(0.8f, 0.84f, 0.92f);
   tube(w, V3(0, -0.2f, 0), V3(0, 10.0f, 0), 0.26f, 0.05f, 6, bark, bark);
   for (int tier = 0; tier < 9; tier++) {
-    float y = 1.0f + 1.0f * (float)tier, l = 3.0f - 0.3f * (float)tier;
+    float y = 1.5f + 0.98f * (float)tier, l = 3.2f - 0.29f * (float)tier;
     int nb = 8 - tier / 3;
     for (int k = 0; k < nb; k++) {
       float a = 2 * PI_F * (float)k / (float)nb + (float)tier * 0.7f + rr(-0.2f, 0.2f);
-      t3_vec3 out = V3(cosf(a), -0.32f, sinf(a)), side = V3(-sinf(a), 0, cosf(a));
+      t3_vec3 out = V3(cosf(a), rr(-0.72f, -0.28f), sinf(a)), side = V3(-sinf(a), 0, cosf(a));
       t3_vec3 c = add(V3(0, y, 0), mul(out, l * 0.5f));
       t3_vec3 n = norm(V3(cosf(a) * 0.55f, 0.85f, sinf(a) * 0.55f));
-      t3_vec3 ax = mul(norm(out), l * 0.5f), ay = mul(norm(add(mul(side, 0.5f), V3(0, 1, 0))), l * 0.4f);
+      t3_vec3 ax = mul(norm(out), l * 0.5f), ay = mul(norm(add(mul(side, 0.5f), V3(0, 1, 0))), l * 0.52f);
       float sh = 0.62f + 0.05f * (float)tier;
       t3_color lo = cmul(nd, sh * 0.8f), hi = cmul(nd, sh * 1.15f);
       if (snow) hi = clerp(hi, white, 0.42f), lo = clerp(lo, white, 0.03f);
@@ -302,9 +302,18 @@ static void make_textures(void) {
   /* grass: blades from the bottom edge, leaning, each its own shade, darker at the foot */
   memset(px, 0, sizeof px);
   rs = 8191;
-  for (int i = 0; i < 150; i++) {
-    float x0 = N * rr(0.06f, 0.94f), lean = rr(-0.28f, 0.28f), h = N * rr(0.45f, 0.97f);
-    stroke(px, N, x0, N - 1, x0 + lean * h, N - h, rr(2.6f, 4.2f), rr(0.55f, 1.0f));
+  /* Several fans with a shared root, bent tips and clear air between
+   * them. Shorten the outside blades so even distant mips taper. */
+  for (int i = 0; i < 9; i++) {
+    float root = 0.14f + 0.09f * i, axis = root - 0.5f;
+    float height = (1 - 1.35f * fabsf(axis)) * rr(0.65f, 0.96f);
+    for (int j = 0; j < 12; j++) {
+      float x0 = N * (root + rr(-0.04f, 0.04f)), lean = axis * 0.4f + rr(-0.19f, 0.19f);
+      float h = N * height * rr(0.38f, 1), wd = rr(2.1f, 3.8f), v = rr(0.64f, 1.0f);
+      float xm = x0 + lean * h * 0.35f, ym = N - h * 0.65f;
+      stroke(px, N, x0, N - 1, xm, ym, wd, v * 0.84f);
+      stroke(px, N, xm, ym, x0 + lean * h, N - h, wd * 0.58f, v);
+    }
   }
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++) {
@@ -409,17 +418,17 @@ void grass_build(cw_node parent, const grass_tuft *t, int n) {
     for (int k = 0; k < 2; k++) {
       float a = t[i].yaw + k * PI_F * 0.5f, ca = cosf(a) * t[i].w * 0.5f, sa = sinf(a) * t[i].w * 0.5f;
       t3_vec3 up = V3(0, 1, 0); /* the cards shade like the ground they stand on */
-      t3_color lo = cmul(t[i].c, 0.8f), hi = t[i].c;
-      int v0 = mb_v(&b, V3(t[i].x - ca, t[i].y - 0.03f, t[i].z - sa), up, 0, 1, lo);
-      int v1 = mb_v(&b, V3(t[i].x + ca, t[i].y - 0.03f, t[i].z + sa), up, 1, 1, lo);
-      int v2 = mb_v(&b, V3(t[i].x + ca, t[i].y + t[i].h, t[i].z + sa), up, 1, 0, hi);
-      int v3 = mb_v(&b, V3(t[i].x - ca, t[i].y + t[i].h, t[i].z - sa), up, 0, 0, hi);
+      t3_color lo = cmul(t[i].c, 0.9f), hi = t[i].c;
+      int v0 = mb_v(&b, V3(t[i].x - ca, t[i].y - 0.03f, t[i].z - sa), up, 0, 0, lo);
+      int v1 = mb_v(&b, V3(t[i].x + ca, t[i].y - 0.03f, t[i].z + sa), up, 1, 0, lo);
+      int v2 = mb_v(&b, V3(t[i].x + ca, t[i].y + t[i].h, t[i].z + sa), up, 1, 1, hi);
+      int v3 = mb_v(&b, V3(t[i].x - ca, t[i].y + t[i].h, t[i].z - sa), up, 0, 1, hi);
       mb_quad(&b, v0, v1, v2, v3);
     }
   }
   t3_material *m = t3_mesh_standard_material_new(0xffffff);
-  m->vertex_colors = true, m->roughness = 0.95f, m->side = T3_DOUBLE_SIDE, m->alpha_test = 0.5f;
-  m->color = (t3_color){ 1.9f, 1.9f, 1.9f }; /* the blades catch the sun: richer than the ground under them */
+  m->vertex_colors = true, m->roughness = 0.95f, m->side = T3_DOUBLE_SIDE, m->alpha_test = 0.36f;
+  m->color = (t3_color){ 1.77f, 1.51f, 1.35f }; /* the blades catch the sun: richer than the ground under them */
   t3_material_set_map(m, TX[TX_GRASS]);
   t3_mesh *mesh = t3_mesh_new(mb_finish(&b), m);
   mesh->base.cast_shadow = false, mesh->base.receive_shadow = true;
