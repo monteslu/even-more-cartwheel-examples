@@ -2836,7 +2836,7 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.56f, 0.59f, 0.36f }, .ground_far = { 0.55f, 0.51f, 0.31f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
-  { .time = 8.4f, .north = 159, .sun_energy = 8.3f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .43f, .hemi = 0.092f, .lm_gain = 0.29f,
+  { .time = 8.4f, .north = 159, .sun_energy = 6.6f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .40f, .hemi = 0.21f, .lm_gain = 0.29f,
     .zenith = { 0.09f, 0.34f, 0.68f }, .horizon = { 1.0f, .82f, .66f }, .cloud = { 1.0f, .89f, .75f }, .fog = { 0.58f, 0.66f, 0.81f }, .fog_density = 0.0021f,
     .ground_near = { 0.45f, 0.62f, 0.32f }, .ground_far = { 0.5f, 0.58f, 0.42f }, .rock = { 0.6f, 0.58f, 0.55f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 1.0f, .glow = 1.2f },

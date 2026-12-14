@@ -1033,6 +1033,8 @@ static void view_park_begin(const park *k) {
         continue;
       }
       t3_color c = lin(t->col[0], t->col[1], t->col[2]);
+      /* A lighter limestone finish keeps the pavement readable with the softer morning sun. */
+      if (k->theme == PARK_PLAZA && m == MAT_TILE) c = lin(.99f,.91f,.79f);
       if (m == MAT_PAINT && t->surf == SURF_WALL)
         c = (t3_color){ .69f + .31f*c.r, .69f + .31f*c.g, .69f + .31f*c.b };
       const v3 *P[3] = { &t->a, &t->b, &t->c }, *N[3] = { &t->na, &t->nb, &t->nc };
