@@ -300,7 +300,7 @@ typedef struct skater {
   bool ollie_held_grind, ollie_armed;
   /* a manual */
   bool manual;
-  int manual_kind, manual_t, manual_item;
+  int manual_kind, manual_t, manual_item, spring_t;
   float mbal, mbal_v, mwob;
   /* a bail */
   int bail_t;
@@ -361,6 +361,8 @@ void sk_combo_text(const skater *s, char *out, size_t cap);
 void sk_combo_bank(skater *s);
 int sk_combo_value(const combo *c);
 #define PUMP_TICKS 6
+#define SPRING_TICKS (TPS * 3 / 5)
+#define SPRING_CENTER .20f
 #define DROP_HEIGHT .25f
 float sk_drop_eta(const skater *s, const park *k);
 #define RAIL_POP_WINDOW .20f

@@ -21,6 +21,11 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Spring Pop.** In a manual or nose manual, use forward and back to keep the cursor between
+the gold marks for 0.6 seconds. When they fill, tap flip for a full-height jump without crouching.
+Try it on the way out of a rail line to clear the next obstacle. A wobble drains some charge.
+An early flip still works at normal height.
+
 **Drop Pump.** Build speed into Sunnyside’s North Quarter and ride straight off the lip.
 On the way down, press manual as the white cursor reaches gold. You’ll gain speed on a clean
 re-entry. Release to bank at the bottom or keep holding to roll into a manual and flip out.

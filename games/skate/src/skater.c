@@ -512,7 +512,7 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
 static void manual_start(skater *s, int kind) {
   s->manual = true;
   s->manual_kind = kind;
-  s->manual_t = 0;
+  s->manual_t = s->spring_t = 0;
   s->mbal = (rng_f(&s->rng) - 0.5f) * 0.2f;
   s->mbal_v = 0;
   s->manual_item = combo_add(s, MANUAL_NAMES[kind], 60);
@@ -525,6 +525,11 @@ static void manual_tick(skater *s, const input *in) {
   s->mbal_v += (s->mbal * 1.7f + s->mwob - in->sy * 6.0f) * TICK_DT;
   s->mbal_v *= 0.97f;
   s->mbal += s->mbal_v * TICK_DT;
+  /* Ease back out of the charge on a wobble so a small correction
+   * doesn't cost the entire approach. */
+  if (fabsf(s->mbal) <= SPRING_CENTER) {
+    if (s->spring_t < SPRING_TICKS) s->spring_t++;
+  } else s->spring_t = s->spring_t > 2 ? s->spring_t - 2 : 0;
   if (s->manual_item >= 0 && s->manual_item < s->cb.n && s->manual_t % 6 == 0) s->cb.it[s->manual_item].points += 8;
 }
 
@@ -552,13 +557,15 @@ static void takeoff(skater *s, v3 n) {
 }
 
 static void pop(skater *s, v3 n) {
-  float k = 3.2f + 1.5f * s->crouch;
+  bool spring = s->manual && s->spring_t == SPRING_TICKS;
+  float k = 3.2f + 1.5f * (spring ? 1.f : s->crouch);
   v3 d = n.y > 0.5f ? n : V(0, 1, 0);
   takeoff(s, n);
   s->v = vmad(s->v, d, k);
   s->crouch = 0;
   s->ev |= EV_POP;
-  combo_add(s, "Pop", 25);
+  if (spring) s->ev |= EV_TIMED;
+  combo_add(s, spring ? "Spring Pop" : "Pop", spring ? 125 : 25);
 }
 
 /* the board's orientation through the air */
@@ -807,7 +814,6 @@ void sk_step(skater *s, const park *k, const input *in) {
     if (!in->ollie) s->crouch_t = 0;
     if (want_pop) {
       if (s->buf_flip > 0) s->crouch = fmaxf(s->crouch, 0.55f);
-      if (s->manual) s->manual = false;
       pop(s, n);
       s->link_t = 0;
       break;

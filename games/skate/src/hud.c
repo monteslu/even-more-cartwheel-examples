@@ -247,7 +247,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   bool done = S->last_line && !(S->last_line & (1u << i));
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
-  if (!done && (S->tick < TPS * 9 || rail || link || practice) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  if (!done && (S->tick < TPS * 9 || rail || link || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
@@ -260,6 +260,11 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (link) {
       line = s->vert ? "{manual} press on gold, hold to manual" :
                        "{manual} tap just before landing to pump";
+      a = 1;
+    }
+    if (s->manual) {
+      line = s->spring_t == SPRING_TICKS ? "{flip} Spring Pop   {manual} bank" :
+                                          "Balance near centre for Spring Pop";
       a = 1;
     }
     if (rail) {
@@ -325,7 +330,21 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
       timing_strip(mid,y+22*u,span,1-left,s->grind_t >= 15 ? RAIL_POP_WINDOW : 0,u,ink);
     }
   }
-  else if (s->manual) meter(cx + fminf(R.w * 0.22f, 220 * u), R.y + R.h * 0.55f, fminf(R.h * 0.35f, 260 * u), 16 * u, clampf(s->mbal, -1, 1), true, u);
+  else if (s->manual) {
+    float x=cx+fminf(R.w*.22f,220*u), y=R.y+R.h*.55f, span=fminf(R.h*.35f,260*u);
+    meter(x,y,span,16*u,clampf(s->mbal,-1,1),true,u);
+    /* Brackets match the centre ticks. Fill from both ends toward the cursor. */
+    float zone=span*.46f*SPRING_CENTER, charge=(float)s->spring_t/SPRING_TICKS;
+    cw_color gold=rgba(1,.78f,.22f,1);
+    for(int side=-1;side<=1;side+=2) {
+      float bx=x+side*22*u;
+      cw_r2d_rect(cw_rect_make(bx-4*u,y-zone-2*u,8*u,2*zone+4*u),ink);
+      for(int end=-1;end<=1;end+=2) {
+        float by=y+end*zone;
+        cw_r2d_rect(cw_rect_make(bx-2*u,by-(end>0 ? zone*charge : 0)-u,4*u,zone*charge+2*u),gold);
+      }
+    }
+  }
   /* what a combo left when it banked, or the bail */
   float next_y=R.y+R.h, left_y=goals.y+goals.h+6*u;
   float right_y=R.y+pad+h+6*u;
