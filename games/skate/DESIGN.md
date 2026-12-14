@@ -236,7 +236,9 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   front foot drags up the grip and levels it by a fifth of a second, the knees pull up at the top, the legs stretch
   for the landing and the knees take it (to over 100 degrees on a hard one) and come back up.
 - **Flips**: the front foot flicks off the nose (over the heel edge for the kickflip way, the toe edge the other) and
-  both feet lift while the board turns under them about its own axes; the back foot catches first.
+  both feet lift while the board turns beneath them. The front ankle pivots about the sole. A toe flick
+  points the toe down and a heel flick lifts it. A shove adds a rear-foot scoop and a counterturn of the
+  shoulders. On flat ground the rider glances at the bolts, then looks ahead. The back foot catches first.
 - **Grabs**: the knees pull the board up to the hand at the grab's place (nose, tail, toe or heel edge), the free arm
   out or up. **Grinds**: knees bent over the grinding truck, arms out and seesawing with the balance. **Manuals**:
   the hips over the rolling truck, that knee bent, the other leg straighter.
@@ -281,6 +283,7 @@ second, to the side it last swung to. They pull in when a wall is in the way. No
 | tests/skate-soak.mjs | 30 game minutes at 1 to 4 players, every park; a NaN control |
 | tests/skate-brake.mjs | checks rear sole height, clearance, weight shift and direct push reversals in regular and goofy stances |
 | tests/skate-strides.mjs | tracks both forefeet through four pavement contacts and a staggered remount, checks forward board travel in regular and goofy stances |
+| tests/skate-flips.mjs | checks both stances after mirroring, including the flick direction, tail scoop, shoe clearance during rotation and rear-first catch |
 | tests/skate-feel.mjs | a person's twelve seconds on a pad, and a bot on a rail and on a quarter pipe: every trick lands, the camera never jerks, the feet stay on the deck and stand where a skater's do in every state (each sole over the front bolts to the nose or the back bolts to the tail, across the deck's middle, on its top: measured on the posed skeleton); a mistimed flip and the feet together in the deck's middle as the controls |
 | tests/skate-gates.json | the auto cart on every host, frames and simulation state exact |
 | tests/skate-perf.mjs | the 890M at 1080p High, four-way split |

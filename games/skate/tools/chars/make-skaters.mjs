@@ -1422,11 +1422,26 @@ function build(sp) {
     // skate shoes: a thick cupsole, a padded high collar round the ankle, a tongue, a roomy toe box; mapped heel to toe (v)
     // and round (u) onto the rider's shoe texture (garments.mjs shoeTex: the upper over v 0..0.78, the sole's wall below)
     const Zs = (z) => f[2] + z * fs * 0.82, wsk = wsh * 1.06, uz = (p) => cl01(((p[2] - f[2]) / (fs * 0.82) + 0.108) / 0.346);
-    const shoeW = (k, P) => { const t = 0.4 * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; };
+    // Give the ankle room to flex without dragging the toe box away
+    // from the rigid sole. Only the high part of the collar follows the shin.
+    const shoeW = (k, P) => {
+      const t = .46 * ss(.065,.143,P[1]) * ss(Zs(.087),Zs(.016),P[2]);
+      return [[F, 1 - t], [BI['LowerLeg' + sd], t]];
+    };
     const sh = [[-0.104, 0.03, 0.036], [-0.1, 0.046, 0.07], [-0.086, 0.054, 0.09], [-0.056, 0.058, 0.098], [-0.02, 0.06, 0.098], [0.02, 0.061, 0.09], [0.06, 0.062, 0.078], [0.1, 0.063, 0.066], [0.14, 0.061, 0.056], [0.175, 0.055, 0.048], [0.2, 0.045, 0.04], [0.218, 0.03, 0.032], [0.23, 0.01, 0.022]];
     m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.026 + h * 0.5 * fs, Zs(z)], U: X, V: Y, ru: w * wsk, rv: h * 0.5 * fs, e: 2.5 })), { n: 22, weights: shoeW, uvFn: (p, k, j, n) => [j / n, 0.78 * uz(p)] });
-    { const yc = 0.026 + 0.094 * fs, cz = Zs(-0.042); // the padded collar and the tongue
-      m.loft('shoe', [[-0.014, 0.96, 0.0], [-0.004, 1.06, 0.004], [0.006, 1.0, 0.004], [0.01, 0.88, 0.0]].map(([dy, k, ad]) => ({ c: [f[0], yc + dy, cz], U: X, V: Z, ru: 0.05 * wsk * k + ad, rv: 0.064 * fs * k + ad, e: 2.2 })), { n: 22, weights: shoeW, uvFn: (p, k, j, n) => [j / n, 0.78 * 0.12] });
+    { const yc = 0.026 + 0.094 * fs;
+      // Start inside the heel counter, flare around the ankle, then
+      // roll the rim over and return down the inside of the upper.
+      const collar = [
+        [-.052,-.029,.048,.056],[-.025,-.021,.056,.067],
+        [-.006,-.017,.058,.069],[.004,-.015,.056,.068],
+        [.009,-.014,.05,.062],[.006,-.014,.044,.056],[-.018,-.014,.041,.053]
+      ];
+      m.loft('shoe',collar.map(([dy,z,w,d])=>({
+        c:[f[0],yc+dy,Zs(z)], U:X, V:Z, ru:w*wsk, rv:d*fs, e:2.2,
+        dy:a=>-.012*Math.cos(a)**2
+      })), { n:22, weights:shoeW, uvFn:(p,k,j,n)=>[j/n,.78*.12] });
       m.ellipsoid('shoe', [f[0], yc - 0.004, Zs(0.045)], 0.032 * wsk, 0.03, 0.011, { weights: shoeW, steps: 5, n: 12, axis: norm([0, 1, 0.45]), U: X, V: norm([0, -0.45, 1]), uvFn: () => [0.25, 0.78 * 0.5] }); }
     m.loft('sole', [[-0.108, 0.034], [-0.105, 0.05], [-0.088, 0.059], [-0.045, 0.063], [0.04, 0.064], [0.12, 0.068], [0.18, 0.062], [0.212, 0.05], [0.23, 0.032], [0.238, 0.012]].map(([z, w]) => ({ c: [f[0], 0.0145 + 0.009 * ss(0.17, 0.238, z), Zs(z)], U: X, V: Y, ru: w * wsk, rv: 0.0185, e: 3.4 })),
       { n: 22, bone: F, uvFn: (p, k, j, n) => [j / n, 0.8 + 0.2 * uz(p)] });

@@ -258,6 +258,16 @@ static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3
   }
 }
 
+/* Roll the ankle about the middle of the sole, keeping the IK
+ * contact point fixed. Positive pitch points the toes down. */
+static void flick_ankle(const rig *r, t3_quat rest, float pitch, float bank, v3 *ankle, t3_quat *rot) {
+  t3_quat foot = qm(*rot,qconj(rest));
+  t3_quat bent = qm(foot,qm(qax(V(1,0,0),pitch),qax(V(0,0,1),bank)));
+  v3 offset = V(0,-r->ankle_h,FOOT_C);
+  *ankle = vadd(*ankle,vsub(qv(foot,offset),qv(bent,offset)));
+  *rot = qm(bent,rest);
+}
+
 /* a foot's ankle target and its rotation (model space) for the sole's middle at board point (x, z) turned yaw toward
    the nose, hovering h over the deck */
 static void foot_on_deck(const rig *r, t3_quat bq, v3 bp, float x, float z, float yaw, float h, t3_quat rest, v3 *ankle, t3_quat *frot) {
@@ -559,6 +569,23 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
     if (flipping) {
       w.tuck = fmaxf(w.tuck, 0.14f), w.pitch = 0.24f, w.head_pitch = 0.55f;
       w.arm_out = 0.9f, w.elbow = -0.7f;
+      /* Oppose the tail scoop with the shoulders. Open the arms
+       * through the rotation and bring them down into the catch. */
+      const trick_def *trick = &FLIPS[k->flip];
+      float spread = sstep(0,.24f,fe)*(1-sstep(.51f,.9f,fe));
+      float wind = trick->yaw ? sstep(0,.2f,fe)-1.55f*sstep(.2f,.65f,fe)+.55f*sstep(.65f,.96f,fe) : 0;
+      w.chest -= .31f*wind;
+      w.arm_fwd -= .4f*wind;
+      w.arm_back += .4f*wind;
+      w.arm_out += .34f*spread;
+      /* Watch the front bolts, then pick up the landing before
+       * the shoes come down. A vert air keeps its coping sightline. */
+      if (!k->vert) {
+        float glance = sstep(0,.15f,fe)*(1-sstep(.44f,.75f,fe));
+        w.look += (.33f-w.look)*glance;
+        w.head_pitch += .36f*glance;
+        w.pitch += .14f*spread;
+      }
     }
     if (k->vert) w.head_pitch = 0.2f + 0.5f * sstep(0.0f, -3.0f, k->v.y); /* down to the coping on the way back */
   } else if (k->st == SK_GRIND) {
@@ -812,16 +839,25 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
      * before the rear foot catches and the front foot settles. */
     const trick_def *d = &FLIPS[k->flip];
     float catch_at = 1 - 3.0f / d->len;
-    float lift = d->pitch ? .30f : d->roll ? .16f : .092f;
+    float lift = d->pitch ? .30f : d->roll ? .16f : .108f;
     float front = sstep(0,.20f,fe) * (1 - sstep(catch_at-.17f,1,fe));
     float rear = sstep(0,.16f,fe) * (1 - sstep(catch_at-.19f,catch_at,fe));
     float flick = sstep(0,.23f,fe) * (1 - sstep(.24f,.72f,fe));
     float side = d->roll > 0 ? -1 : d->roll < 0 ? 1 : 0;
+    float snap = sstep(.02f,.2f,fe)*(1-sstep(.22f,.54f,fe));
+    // Lift the lead knee a little further while the toes point down.
+    float toe_lift = side < 0 ? .013f*snap : 0;
     float scoop = d->yaw ? sstep(0,.16f,fe) * (1 - sstep(.17f,.58f,fe)) : 0;
     foot_on_deck(r, bq, bpos, s->front_x + (d->roll ? .108f : .04f)*flick,
-                 s->front_z + .155f*side*flick, s->front_yaw + .32f*flick, lift*front, r->foot_rot_l, &al, &ql);
+                 s->front_z + .155f*side*flick, s->front_yaw + .32f*flick, lift*front+toe_lift, r->foot_rot_l, &al, &ql);
     foot_on_deck(r, bq, bpos, s->back_x + .043f*rear, s->back_z + .124f*scoop,
                  s->back_yaw - .31f*scoop, (lift-.012f)*rear, r->foot_rot_r, &ar, &qr);
+    /* Toe flick and heel flick roll in opposite directions. Let
+     * the shoe flatten over the bolts before the catch. */
+    float draw = sstep(.18f,.44f,fe)*(1-sstep(.44f,.76f,fe));
+    float pitch = side < 0 ? .39f : side > 0 ? -.31f : .095f;
+    flick_ankle(r,r->foot_rot_l,pitch*snap-.12f*draw,-.22f*side*snap,&al,&ql);
+    flick_ankle(r,r->foot_rot_r,.17f*scoop+.09f*draw,.14f*scoop,&ar,&qr);
     r->free_l = front, r->free_r = rear;
   }
   float off_board = s->push_w + s->brake_w;
@@ -894,25 +930,6 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
     r->push_err = vlen(vsub(ball,target));
   }
   /* how far the feet are from where they belong (the deck, the ground for a push): a reach the legs cannot make */
-  if (flipping && getenv("SKATE_FLIPLOG")) {
-    /* Measure the posed sole centres along the unflipped deck normal.
-     * Bound the rotated maple (including both kicks) and wheel assemblies. */
-    v3 axis = qv(qconj(dq),up);
-    float high = vdot(vsub(dpos,bpos),up) + fmaxf(
-      .405f*fabsf(axis.x) + .102f*fabsf(axis.z) + (axis.y > 0 ? .150f : .094f)*axis.y,
-      BOARD_AXLE_X*fabsf(axis.x) + .102f*fabsf(axis.z) + BOARD_WHEEL_R*(axis.y+1));
-    float sole[2], contact[2];
-    for (int i=0; i<2; i++) {
-      int bone = i ? r->f_r : r->f_l;
-      t3_quat rel = qm(cw_pose_model_rotation(p,bone),qconj(i ? r->foot_rot_r : r->foot_rot_l));
-      v3 pt = vadd(cw_pose_model_position(p,bone),qv(rel,V(0,-r->ankle_h,FOOT_C)));
-      pt.y += DECK_Y;
-      sole[i] = vdot(vsub(pt,bpos),up);
-      v3 local = qv(qconj(dq),vsub(pt,dpos));
-      contact[i] = local.y - deck_top(local.x);
-    }
-    fprintf(stderr,"flip-gap %d %d %d %.5f %.5f %.5f %.5f\n",k->flip,k->flip_t,FLIPS[k->flip].len,sole[0]-high,sole[1]-high,contact[0],contact[1]);
-  }
   r->foot_err = fmaxf(vlen(vsub(cw_pose_model_position(p, r->f_l), al)), vlen(vsub(cw_pose_model_position(p, r->f_r), ar)));
 #ifdef SKATE_AUTOPILOT
   if (k->st == SK_ROLL && getenv("SKATE_MANUALLOG")) {
@@ -992,6 +1009,31 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
   }
   if (r->goofy) rig_mirror(r);
 #ifdef SKATE_AUTOPILOT
+  if (flipping && getenv("SKATE_FLIPLOG")) {
+    /* Sample the final pose after mirroring. Project both shoe ends
+     * onto the deck normal and compare with the rotating board. */
+    v3 normal = qv(r->deck_q,V(0,1,0));
+    v3 axis = qv(qconj(r->board_q),normal);
+    float high = vdot(vsub(r->board_p,r->deck_p),normal) + fmaxf(
+      .405f*fabsf(axis.x) + .102f*fabsf(axis.z) + (axis.y > 0 ? .150f : .094f)*axis.y,
+      BOARD_AXLE_X*fabsf(axis.x) + .102f*fabsf(axis.z) + BOARD_WHEEL_R*(axis.y+1));
+    float sole[2], contact[2], slope[2], clearance[2];
+    for (int i=0; i<2; i++) {
+      bool right = (i!=0) != r->goofy;
+      int bone = right ? r->f_r : r->f_l;
+      t3_quat rel = qm(cw_pose_model_rotation(p,bone),qconj(right ? r->foot_rot_r : r->foot_rot_l));
+      v3 pt = vadd(cw_pose_model_position(p,bone),qv(rel,V(0,-r->ankle_h,FOOT_C)));
+      pt.y += DECK_Y;
+      sole[i] = vdot(vsub(pt,r->deck_p),normal)-high;
+      v3 local = qv(qconj(r->board_q),vsub(pt,r->board_p));
+      contact[i] = local.y - deck_top(local.x);
+      slope[i] = vdot(qv(rel,V(0,0,1)),normal);
+      // Enclose the largest shoe with a 32 by 16 cm footprint.
+      clearance[i] = sole[i]-.16f*fabsf(slope[i])-.08f*fabsf(vdot(qv(rel,V(1,0,0)),normal));
+    }
+    fprintf(stderr,"flip-gap %d %d %d %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",k->flip,k->flip_t,
+      FLIPS[k->flip].len,sole[0],sole[1],contact[0],contact[1],slope[0],slope[1],clearance[0],clearance[1]);
+  }
   if (run && getenv("SKATE_RUNLOG")) for (int h = 0; h < 2; h++) {
     bool right = h != r->goofy;
     int foot = right ? r->f_r : r->f_l;
