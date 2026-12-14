@@ -497,17 +497,59 @@ static void g_foliage(float u, float v, texel *t) {
 }
 /* a pine branch card (alpha cut): the twig along u from the trunk (u 0) out to its tip, needles across it, drooping */
 static void g_pinecard(float u, float v, texel *t) {
-  float droop = 0.18f * u * u, w = 0.42f * (1 - u * 0.85f);
-  float dy = v - 0.5f + droop;
-  float needle = fractf(u * 70 + fabsf(dy) * 9) < 0.55f ? 1 : 0;
-  bool twig = fabsf(dy) < 0.02f;
-  /* a full silhouette with a ragged edge (thin cards lose their gaps to the mipmaps anyway): the needles are its shading */
-  float edge = w * (0.8f + 0.35f * fbm(u, v, 12, 3, 231)) - 0.04f * needle;
-  t->a = (twig || fabsf(dy) < edge) ? 1 : 0;
-  float c = 0.42f + 0.25f * (1 - fabsf(dy) / (w + 0.01f)) + 0.1f * (fbm(u, v, 6, 2, 232) - 0.5f) + 0.12f * needle;
-  if (twig) rgb(t, 0.35f, 0.25f, 0.18f);
-  else rgb(t, c * 0.55f, c * 0.85f, c * 0.55f);
-  t->h = 0.5f, t->rough = 0.85f, t->ao = 0.7f + 0.3f * (1 - fabsf(dy) / (w + 0.01f));
+  /* Sweep staggered fans of needles down from the central twig. */
+  float dy = v - .5f + .12f*u*u;
+  float w = .46f*(1-.82f*u);
+  float r = fabsf(dy)/w;
+  float grain = fbm(u,v,24,3,231);
+  float fan = fractf(u*8 - r*.73f + .26f*grain + (dy>0 ? .37f : 0));
+  float fringe = 1 - fabsf(2*fan-1);
+  float edge = .38f + .49f*fringe + .46f*grain;
+  bool twig = fabsf(dy)<.014f;
+  t->a = twig || r<edge;
+  float c = .39f+.22f*grain+.18f*fringe+.13f*dy/w;
+  if (twig) rgb(t,.35f,.25f,.18f);
+  else rgb(t,c*.57f,c*.79f,c*.63f);
+  t->h = .5f, t->rough = .85f, t->ao = .7f+.3f*clamp01(r);
+}
+/* Two half-width spruce profiles, base at v=0. Trace overlapping boughs
+ * back to their sockets on the leader. Broad sprays remain connected in
+ * the lower mip levels, with the finest tips confined to the edges. */
+static void g_spruce(float u, float v, texel *t) {
+  int tree = u >= .5f;
+  float x = (u*2-tree)*2-1, h = v-.03f;
+  float axis = .027f*cw_sin(h*9+tree)*h;
+  int side = x > axis;
+  float r = fabsf(x-axis);
+  float grain = h01((int)(u*256),(int)(v*256),927);
+  float spray = fbm(u,v,32,3,821);
+  float light = 0;
+  int tier = (int)(h*23);
+  for (int i=tier-2;i<=tier+4;i++) {
+    if (i<2 || i>21) continue;
+    int id = tree*2+side;
+    float y = (i+.82f*h01(i,id,123))/23;
+    float len = (.98f-y)*(.85f+.52f*h01(i,id,124))+.055f;
+    len *= .76f+.24f*smooth(clamp01((y-.09f)/.17f));
+    float a = r/len;
+    if (a>1.12f) continue;
+    float drop = (.055f+.074f*h01(i,id,125))*(1-y);
+    float dy = h-y+drop*a*(1.4f-.48f*a);
+    float fringe = .022f*(spray-.5f)+.009f*(grain-.5f);
+    float width = (.054f-.021f*y)*(1-.75f*a)+fringe;
+    float edge = width-fabsf(dy+fringe);
+    if (edge>0 && a<.91f+.16f*spray+.11f*grain)
+      light = fmaxf(light,.37f+.24f*y+.17f*a+.18f*spray+.12f*dy/width);
+  }
+  bool trunk = r<.037f*(1-h)+.009f && h<.94f;
+  t->a = h>=0 && h<.951f && r<.946f && (trunk || light>0);
+  if (trunk && h<.08f) rgb(t,.29f,.205f,.136f);
+  else {
+    float c = light>0 ? light : .54f;
+    rgb(t,c*.45f,c*.68f,c*.52f);
+  }
+  t->rough=.92f;
+  t->ao=1;
 }
 /* Two banks of marine cloud in the same card. Erode the silhouettes
  * at several scales, then sample the bank uphill for light occlusion. */
@@ -576,10 +618,10 @@ static void g_mural(float u, float v, texel *t) {
 
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
-                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0 };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18 };
+                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone, g_spruce };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256, 256 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0, 0 };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18, 1 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;

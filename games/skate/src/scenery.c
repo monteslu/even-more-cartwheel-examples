@@ -918,14 +918,19 @@ static tree_geo pine_geo(void) {
     float y = 1.6f + 1.09f * tier, len = (3.45f - .29f*tier)*(.91f+.18f*sh01(tier,1,52));
     int nb = 6 - tier / 4;
     for (int k = 0; k < nb; k++) {
-      float a = 2 * PI_F * (float)k / (float)nb + (float)tier * 0.7f, sa, ca;
+      float a = 2*PI_F*(k+.45f*sh01(tier,k,63))/nb + tier*.7f, sa, ca;
       cw_sincos(a, &sa, &ca);
-      v3 out = V(ca, -.24f-.26f*sh01(tier,k,53), sa), side = V(-sa, 0, ca);
-      v3 c = vadd(V(0, y, 0), vmul(out, len * 0.5f));
-      v3 n = vnorm(V(ca * 0.6f, 0.8f, sa * 0.6f));
-      /* the card lies along the branch (u from the trunk), tilted up a little across it */
-      v3 ax = vmul(vnorm(out), len * 0.5f), ay = vmul(vnorm(vadd(vmul(side, 0.45f), V(0, 1, 0))), len * 0.42f); /* steep: a card lying flat vanishes edge on from the ground */
-      float shade = 0.6f + 0.045f * (float)tier;
+      /* Irregular sockets and hanging sprays break up the ladder of
+       * branches. Keep the bases on the trunk even on short boughs. */
+      float reach = len*(.73f+.42f*sh01(tier,k,61));
+      float socket = y+.81f*(sh01(tier,k,62)-.5f);
+      float slope = -.10f-.29f*sh01(tier,k,53)+.017f*tier;
+      v3 out = V(ca,slope,sa), side = V(-sa,0,ca);
+      v3 ax = vmul(out,reach*.5f);
+      v3 c = vadd(V(0,socket,0),ax);
+      v3 n = vnorm(V(ca*.76f,.72f,sa*.76f));
+      v3 ay = vmul(vnorm(vadd(vmul(side,.66f),V(0,1,0))),.21f+reach*.43f);
+      float shade = (.63f+.039f*tier)*(.8f+.37f*sh01(tier,k,64));
       card(&f, c, ax, ay, n, (t3_color){ nd.r * shade, nd.g * shade, nd.b * shade }, 0.8f);
     }
   }
@@ -947,10 +952,20 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
     t3_mat4 mm;
     t3_quat q = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
     float width = G_PARK == PARK_PLAZA ? s*(.82f+.27f*sh01(i,8,seed)) : s;
-    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(width, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
+    float depth = s;
+    if (G_PARK == PARK_BARN) {
+      float girth = .79f+.54f*sh01(i,8,seed);
+      width = s*girth;
+      depth = width*(.88f+.22f*sh01(i,9,seed));
+    }
+    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(width, s * (0.9f + 0.25f * sh01(i, 3, seed)), depth));
     t3_instanced_mesh_set_matrix_at(im, i, &mm);
     float k = 0.85f + 0.3f * sh01(i, 4, seed);
     t3_color tint = { k * (0.95f + 0.1f * sh01(i, 5, seed)), k, k * (0.9f + 0.15f * sh01(i, 6, seed)) };
+    if (G_PARK == PARK_BARN && m->alpha_test > 0) {
+      float sun = sh01(i,10,seed);
+      tint = (t3_color){ k*(.78f+.74f*sun), k*(.89f+.13f*sun), k*(1.26f-.58f*sun) };
+    }
     if (G_PARK == PARK_PLAZA && m->alpha_test > 0) {
       float gold = sh01(i,7,seed);
       tint = (t3_color){ k*1.32f, k*(.47f+.62f*gold), k*.84f };
@@ -964,8 +979,7 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
   cw_node3d_set_object(nd, &im->mesh.base);
   t3_release(im);
 }
-/* Two crossed profiles share the whole pine silhouette. Opaque tiers
- * retain a pointed crown when branch alpha would disappear in the mip chain. */
+/* Two crossed profiles share the whole pine silhouette. */
 static t3_geometry *far_geo(int leaf_tex) {
   mesh_build f = { 0 };
   bool pine = leaf_tex == TEX_PINECARD;
@@ -975,22 +989,19 @@ static t3_geometry *far_geo(int leaf_tex) {
     float a = (float)i * PI_F / planes, sa, ca;
     cw_sincos(a, &sa, &ca);
     if (pine) {
-      for (int j=0; j<5; j++) {
-        /* Turn successive tiers so that their faces never coincide. */
-        cw_sincos(a+.52f*j,&sa,&ca);
-        float y = -1.4f+j*2.65f, w = 3.25f-.56f*j;
-        float tip = y+6.9f-.53f*j;
-        v3 n = V(-sa*.6f,.8f,ca*.6f);
-        /* Use the opaque needle patch of the same instanced material. */
-        int left = mb_vert(&f,V(-ca*w,y,-sa*w),n,.1f,.4f);
-        int right = mb_vert(&f,V(ca*w,y+.37f,sa*w),n,.1f,.6f);
-        int top = mb_vert(&f,V(0,tip,0),n,.51f,.54f);
-        float k = .56f+.11f*j;
-        mb_color(&f,left,.24f*k,.47f*k,.38f*k);
-        mb_color(&f,right,.35f*k,.56f*k,.42f*k);
-        mb_color(&f,top,.58f*k,.77f*k,.68f*k);
-        mb_tri(&f,left,right,top);
+      /* Two halves per plane let the outer needles catch light from
+       * opposite directions. The seam shares the darker central leader. */
+      int edge[2][3];
+      for (int row=0;row<2;row++) for (int j=-1;j<=1;j++) {
+        float r = j*3.56f;
+        v3 n = vnorm(V(-sa*.35f+ca*j,.68f,ca*.35f+sa*j));
+        int v = mb_vert(&f,V(ca*r,row ? 13.6f : -.66f,sa*r),n,(float)i*.5f+.25f+j*.245f,row ? .996f : .004f);
+        float light = (row ? 1.08f : .63f)*(j ? 1 : .77f);
+        mb_color(&f,v,light*.74f,light,light*.92f);
+        edge[row][j+1]=v;
       }
+      for (int j=0;j<2;j++)
+        mb_quad(&f,edge[0][j],edge[0][j+1],edge[1][j+1],edge[1][j]);
     } else {
       if (G_PARK == PARK_SUNNY && i < 2) {
         /* The distant broadleaf cards only depict the canopy. Give it
@@ -1035,7 +1046,17 @@ static void forest(cw_node parent, tree_geo tg, const float *xz, int n, uint32_t
     }
     if (nf > 0) {
       t3_geometry *fg = far_geo(tg.leaf_tex);
-      forest_part(parent, fg, ml, fxz, nf, seed + 1, scale, false);
+      t3_material *far_mat = ml;
+      if (tg.leaf_tex == TEX_PINECARD) {
+        far_mat = t3_mesh_standard_material_new(0xffffff);
+        far_mat->vertex_colors = true;
+        far_mat->roughness = .91f;
+        far_mat->side = T3_DOUBLE_SIDE;
+        far_mat->alpha_test = .42f;
+        t3_material_set_texture(far_mat,T3_MAP,tex_get(TEX_SPRUCE)->map);
+      }
+      forest_part(parent, fg, far_mat, fxz, nf, seed + 1, scale, false);
+      if (far_mat != ml) t3_release(far_mat);
       t3_release(fg);
     }
     t3_release(ml);
