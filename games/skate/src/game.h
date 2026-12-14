@@ -317,7 +317,8 @@ typedef struct skater {
   /* the combo */
   combo cb;
   int link_t;         /* ticks left to link after landing */
-  int land_t;         /* ticks since the last landing */
+  int land_t;         /* ticks since touchdown, capped after recovery */
+  float land_yaw;     /* signed deck angle before alignment, for the ride-out pose */
   int land_kind;      /* 0 clean, 1 sketchy */
   int last_banked;    /* the last combo's points (the HUD shows it) */
   int last_banked_t;

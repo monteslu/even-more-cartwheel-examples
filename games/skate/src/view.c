@@ -1347,11 +1347,21 @@ static float sstep_v(float a, float b, float x) {
   float t = clampf((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 }
+/* Ease the visible deck and both shoes back onto the running line.
+ * Sample both ends of the fixed tick so pauses and fractional renders
+ * cannot restart a slide. A quick second pop carries the remaining turn. */
+static v3 ride_heading(const skater *k) {
+  if (!k->land_yaw || k->land_t >= 10 || k->st == SK_BAIL) return k->f;
+  float duration = 3+8*fabsf(k->land_yaw);
+  float yaw = k->land_yaw*(1-sstep_v(0,duration,k->land_t));
+  return vrot(k->f,k->u,yaw);
+}
+
 static void interp(const skater *a, const skater *b, float al, v3 *p, v3 *f, v3 *u) {
   bool jump = (b->ev & EV_RETRY) || vlen(vsub(a->p, b->p)) > 3.0f; /* a reset or a respawn: no slide across the park */
   if (jump) al = 1;
   *p = vlerp(a->p, b->p, al);
-  *f = vnorm(vlerp(a->f, b->f, al));
+  *f = vnorm(vlerp(ride_heading(a), ride_heading(b), al));
   *u = vnorm(vlerp(a->u, b->u, al));
   if (vlen(*f) < 0.5f) *f = b->f;
   if (vlen(*u) < 0.5f) *u = b->u;
@@ -1690,6 +1700,13 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       cw_node_set(s->sparks, "direction", cw_val_vec3(back.x, back.y, back.z));
     }
 #ifdef SKATE_AUTOPILOT
+    if (!i && s->rig.bound && getenv("SKATE_LANDLOG")) {
+      rig *r = &s->rig;
+      v3 nose = t3_vec3_apply_quat(V(1,0,0),qmul(cw_node3d_quaternion(s->root),cw_node3d_quaternion(s->board)));
+      fprintf(stderr,"landing %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+              S->tick,k->st,k->land_kind,nose.x,nose.z,k->f.x,k->f.z,vlen(k->v),
+              r->s.chest,r->pose.pos[r->hips].y,r->foot_err);
+    }
     if (!i && k->st==SK_ROLL && getenv("SKATE_CARVELOG")) trace_carve(s,S->tick);
     if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
       rig *r = &s->rig;

@@ -171,6 +171,7 @@ void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
   s->bail_t = 0;
   s->link_t = 0;
   s->ground_t = 0;
+  s->land_yaw = 0;
   reset_air(s);
   s->safe_p = p, s->safe_yaw = yaw;
 }
@@ -348,6 +349,9 @@ static bool land(skater *s, const park *k, const phit *h) {
   else s->f = ft;
   s->fakie = fk;
   s->st = SK_ROLL;
+  /* The wheels scrub sideways on contact. Retain the angle about the
+     surface normal, including the sign after a fakie landing. */
+  s->land_yaw = err > .02f ? copysignf(err,vdot(vcross(s->f,ft),n)) : 0;
   s->land_kind = err > 0.45f ? 1 : 0;
   if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
   /* grab_t also counts the release tick. Require a sustained hold
@@ -408,6 +412,7 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   const pedge *e = &k->e[best];
   if (from_ground && e->kind != EDGE_COPING) return false;
   s->st = SK_GRIND;
+  s->land_yaw = 0;
   s->edge = best;
   s->es = bs;
   float ev = vdot(s->v, e->t);
@@ -792,6 +797,7 @@ static void tokens(skater *s, const park *k) {
 void sk_step(skater *s, const park *k, const input *in) {
   s->ev = 0;
   s->brake = 0;
+  if (s->land_t < TPS) s->land_t++;
   if (s->last_banked_t > 0) s->last_banked_t--;
   bool ollie_rel = s->prev_ollie && !in->ollie;
   bool flip_p = in->flip && !s->prev_flip, grab_p = in->grab && !s->prev_grab, grind_p = in->grind && !s->prev_grind;

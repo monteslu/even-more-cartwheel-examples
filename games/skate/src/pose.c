@@ -397,7 +397,8 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
   /* the carve's lean: the heading's turn rate times the speed (the lean a turn needs, atan(v w / g)); > 0 toward the toes */
   float yawv = cw_atan2(-k->f.x, -k->f.z), lean = 0, pump = 0;
   if (!first_pose && k->st == SK_ROLL && sp > 1 && dt > 0) {
-    float dy = wrap_pi(yawv - r->last_yaw) / dt;
+    /* Aligning the wheels on landing is not a carve. */
+    float dy = (k->ev & EV_LAND) ? 0 : wrap_pi(yawv - r->last_yaw) / dt;
     lean = cw_atan(clampf(-dy * sp / GRAV, -1.2f, 1.2f)) * (k->fakie ? -1.0f : 1.0f) * (r->goofy ? -1.0f : 1.0f); /* (goofy: posed as regular, then mirrored) */
     /* a transition's curve loads the legs: the surface's normal turning back against the run (concave) */
     v3 du = vmul(vsub(k->u, r->last_u), 1.0f / dt);
@@ -495,6 +496,20 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
       /* Compression on entry and when the free wheels touch down. */
       w.knee += press*(k->manual ? .38f : .47f);
       w.pitch += .12f*press;
+    }
+    /* Spot the line as the trucks skid. The shoulders turn against
+     * the board first, then the trailing arm swings back past neutral.
+     * The pose is mirrored after IK, so reverse the local turn for goofy. */
+    if (k->land_yaw && k->land_t < 20) {
+      float turn = k->land_yaw*(r->goofy ? -1 : 1);
+      float brace = turn*(1-sstep(2,9,k->land_t));
+      float catch = turn*sstep(3,8,k->land_t)*(1-sstep(9,20,k->land_t));
+      w.chest += -.98f*brace+.46f*catch;
+      w.look -= .52f*brace;
+      w.arm_fwd += .84f*brace-.54f*catch;
+      w.arm_back -= .71f*brace-.62f*catch;
+      w.arm_out += .75f*fabsf(brace)+.34f*fabsf(catch);
+      w.elbow -= .34f*fabsf(brace);
     }
     /* the landing: the knees take it, deeper the harder it came down, then come back up */
     float lt = r->land_time, ab = r->impact * sstep(0, 0.07f, lt) * (1 - sstep(0.1f, 0.45f, lt));
