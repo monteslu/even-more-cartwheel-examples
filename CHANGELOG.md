@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.85.0
+
+- **Destructo**: windblown grass, foothills and clouds frame every city. The city and the harbour have their own rooflines, with clusters of towers inland and warehouses along the waterfront.
+- **Every game**: built against Cartwheel Engine v0.127.5. On WebGPU, characters whose skeletons differ by a few bones, and morphed meshes of any size, now share shader programs, so new characters cause fewer first-draw stalls.
+
 ## 0.84.0
 
 - **Skate**: grind lines branch across all five parks. Shift trucks mid-grind, transfer sideways between rails, flip out of a rail and pump the landing. Link different flips on the catch, time a Snap Catch from a flip into a grab, rescue a partial spin with a Scrub Slide and roll out through a manual; a steady manual earns a full-height Spring Pop. Each park start teaches its trick and replays a transfer line from rest, Free Skate keeps a spot best, and instant retries catch a fresh ollie. Riders start in their own stance, plant each stride, animate toe and heel flicks and carry their weight between rails. Rooftops gets a lit skyline with fire escapes and two elevated metro lines, Big Sky fills its grandstands and layers its canyon, Sunnyside adds beach courts and picnic groves, Timber Yard opens a loading bay under a forest skyline, and Civic Plaza gets a fountain with a station clock. Every rider has a printed deck.
