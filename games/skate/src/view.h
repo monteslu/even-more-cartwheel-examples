@@ -112,7 +112,7 @@ typedef struct rig {
   t3_vec3 last_u, air_v;
   int last_st, pose_tick;
   bool popped, from_grind, on_bar;
-  float bar_entry, bar_exit, bar_pitch;
+  float bar_entry, bar_exit, bar_pitch, hop_side;
   float air_time, land_time, impact;
   float free_l, free_r; /* a foot lifted off the deck on purpose (a flip's flick) */
   /* the board under the rider (root space): as drawn (with a flip's turn), and the deck the feet stand on */

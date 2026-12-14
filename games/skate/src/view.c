@@ -1694,7 +1694,16 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     /* Turn across the bar during the catch and unwind on the way out.
      * The camera still follows the line of travel. */
     bool bar = k->st == SK_GRIND && VW.k && VW.k->e[k->edge].kind == EDGE_RAIL;
-    if (k->grind_kind == 3 && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
+    /* Measure the lateral impulse in the departing deck frame. Keep it
+     * through the catch even after the simulation clears rail_pop. */
+    if (k->st != s->rig.last_st && !(bar && s->rig.last_st == SK_AIR)) {
+      s->rig.hop_side = 0;
+      if (k->st == SK_AIR && k->rail_pop && s->rig.on_bar && k->grind_kind != 3) {
+        float lateral = vdot(k->v,vcross(s->drawn_f,V(0,1,0)));
+        if (fabsf(lateral) > .3f) s->rig.hop_side = clampf(lateral/3,-1,1);
+      }
+    }
+    if ((k->grind_kind == 3 || s->rig.hop_side != 0) && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
       int age = bar ? k->grind_t : k->air_t;
       if (age < BAR_CATCH && s->rig.last_st != k->st) {
         v3 old = vlen(s->drawn_f) > .5f ? s->drawn_f : prev[i].f;
@@ -1768,6 +1777,16 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
               r->s.chest,r->pose.pos[r->hips].y,r->foot_err);
     }
     if (!i && k->st==SK_ROLL && getenv("SKATE_CARVELOG")) trace_carve(s,S->tick);
+    if (!i && s->rig.bound && (bar || k->rail_pop) && getenv("SKATE_HOPLOG")) {
+      rig *r = &s->rig;
+      v3 head = cw_pose_model_position(&r->pose,r->head);
+      v3 hip = cw_pose_model_position(&r->pose,r->hips);
+      v3 front = cw_pose_model_position(&r->pose,r->goofy ? r->h_r : r->h_l);
+      v3 rear = cw_pose_model_position(&r->pose,r->goofy ? r->h_l : r->h_r);
+      fprintf(stderr,"hop-pose %d %d %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+              S->tick,bar ? k->grind_t : -1-k->air_t,cw_atan2(f.z,f.x),r->foot_err,
+              hip.y,r->deck_p.y,hip.z,head.z,front.y,rear.y,r->board_q.z);
+    }
     if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
       rig *r = &s->rig;
       fprintf(stderr,"rail-pose %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d\n",

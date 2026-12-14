@@ -313,7 +313,7 @@ static void init(void *u) {
 #if AUTO
 /* development (the posing's frame strips, games/skate/tools/strip.mjs): the first skater's pad from a script keyed by the
    run's tick, so a paused and stepped run plays it the same: lines "<tick> <sx> <sy> <buttons>", buttons any of o (pop),
-   f (flip), g (grab), i (grind), m (manual), or - for none; each line holds from its tick on */
+   f (flip), g (grab), i (grind), m (manual), r (next start), or - for none; each line holds from its tick on */
 static bool pad_script(int tick, input *in) {
   static struct { int t; float sx, sy; char b[8]; } L[256];
   static int n = -1;
@@ -333,6 +333,7 @@ static bool pad_script(int tick, input *in) {
   in->sx = L[k].sx, in->sy = L[k].sy;
   in->ollie = strchr(L[k].b, 'o') != NULL, in->flip = strchr(L[k].b, 'f') != NULL, in->grab = strchr(L[k].b, 'g') != NULL;
   in->grind = strchr(L[k].b, 'i') != NULL, in->manual = strchr(L[k].b, 'm') != NULL;
+  in->reset = strchr(L[k].b, 'r') != NULL;
   return true;
 }
 #endif

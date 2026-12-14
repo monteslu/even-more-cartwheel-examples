@@ -535,6 +535,21 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
       w.tuck = (k->vert ? 0.16f : 0.1f) * sstep(0.0f, 0.25f, at) * ext;
       w.drop_air = 0.12f;
     }
+    /* Lead the transfer with the shoulders. Pull both knees clear,
+     * then open the stance again as the trucks reach the next bar. */
+    if (r->hop_side && !flipping && k->grab < 0) {
+      float load = fabsf(r->hop_side)*sstep(0,.14f,at)*ext;
+      float side = r->hop_side*(r->goofy ? -1 : 1)*(1-sstep(.2f,1.2f,fabsf(k->spin)));
+      w.tuck += .083f*load;
+      w.drop_air += .056f*load;
+      w.hz += .11f*side*ext;
+      w.pitch += (side < 0 ? .065f : .24f)*load;
+      w.look -= .46f*side;
+      w.chest -= .38f*side*ext;
+      w.arm_fwd += .48f*side;
+      w.arm_back -= .48f*side;
+      w.arm_out += .26f*load;
+    }
     if (k->grab >= 0) {
       w.tuck = .40f, w.pitch = .79f, w.head_pitch = .42f, w.drop_air = .215f;
       /* Leave room for the hand beyond the shoe on end grabs. */
@@ -562,6 +577,11 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
         w.arm_out += .24f*shift;
         w.chest += (k->grind_kind == 1 ? .18f : -.18f)*shift;
       }
+      float drift = r->hop_side*(r->goofy ? -1 : 1)*catch_w;
+      w.hz += .075f*drift;
+      w.chest += .32f*drift;
+      w.arm_fwd -= .36f*drift;
+      w.arm_back += .36f*drift;
       w.knee += .65f*catch_w;
       w.pitch += .23f*catch_w;
       w.arm_out += .26f*catch_w;
@@ -688,6 +708,8 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
     float at = r->air_time;
     bpitch = 0.45f * sstep(0.0f, 0.06f, at) * (1 - sstep(0.07f, 0.22f, at));
     tail = -fminf(k->p.y - k->takeoff_y, 0.2f) * (1 - sstep(0.03f, 0.09f, at)); /* the tail on the ground a few frames */
+  } else if (k->st == SK_AIR && r->hop_side && !flipping && k->grab < 0) {
+    bpitch = .29f*fabsf(r->hop_side)*sstep(0,.09f,r->air_time)*(1-sstep(.1f,.25f,r->air_time));
   }
   /* Nose and tail holds move the deck and shoulders in opposite directions. */
   float hold = sstep(0,1,s->grab_w);
