@@ -21,6 +21,11 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Rail Transfer.** Take Sunnyside’s Flat Bar start. Grind the red rail until the gold
+one is alongside you. Push the stick all the way toward it as you tap pop, then
+center the stick and tap grind on the way down. Catch the second rail for 250 points
+and another combo step. Try a Last Bolt off the end of the first rail for extra height.
+
 **Snap Catch.** Flip off a ramp. As the cursor reaches gold, press and hold grab through
 the end of the flip for 125 points and an extra combo step. Holding early still grabs the
 board. Release before landing to bank the line, or try chaining into Late Release.

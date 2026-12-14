@@ -249,7 +249,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   bool grabbing = s->st == SK_AIR && s->grab >= 0;
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
-  if (!done && (S->tick < TPS * 9 || rail || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  if (!done && (S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
@@ -258,6 +258,10 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (practice) {
       line = "{grab} + {reset} save start    {grind} + {reset} retry";
       a = clampf((TPS*15-S->tick)/24.f,0,1);
+    }
+    if (s->rail_pop && S->park_id == 0) {
+      line = "{grind} catch the other rail on descent";
+      a = 1;
     }
     if (link) {
       line = s->vert ? "{manual} press on gold, hold to manual" :
@@ -281,6 +285,8 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (rail) {
       line = sk_rail_exit(s,&S->k) < 0 ? "{flip} flip out   {ollie} pop" :
           "{flip} flip out   {ollie} pop   Aim for gold";
+      if (S->park_id == 0 && S->k.e[s->edge].kind == EDGE_RAIL)
+        line = "Full sideways + {ollie} transfer   {grind} catch";
       a = 1;
     }
     float size = 26 * u;

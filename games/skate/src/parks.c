@@ -251,6 +251,9 @@ static void build_sunny(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(-24, 0.45f, 31), V(-10, 0.45f, 31), 0, 0, C_RED);
   int rail_run = k->e[k->ne - 1].run;
+  /* Offset the gold bar so a sideways ollie can extend the red line in either direction. */
+  kit_piece(b);
+  kit_rail_on(b, V(-18, 0.45f, 33.1f), V(-4, 0.45f, 33.1f), 0, 0, C_YELLOW);
   /* a manual pad */
   kit_piece(b);
   kit_box(b, -4, 14, 0, 2.2f, 7, 0, 0.22f, MAT_CONCRETE, MAT_CONCRETE, C_DECK, C_GRANITE);

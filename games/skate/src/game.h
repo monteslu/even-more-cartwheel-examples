@@ -297,6 +297,7 @@ typedef struct skater {
   int grind_kind, grind_t, grind_dir, grind_item;
   float grind_total_s; /* this grind's seconds (the grind goal) */
   int grind_run;
+  bool rail_pop; /* airborne from a deliberate rail exit */
   bool ollie_held_grind, ollie_armed;
   /* a manual */
   bool manual;

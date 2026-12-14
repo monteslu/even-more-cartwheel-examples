@@ -144,6 +144,34 @@ static int cmd_links(void) {
   int errors = 0;
 #define EXPECT(x) do { if (!(x)) { fprintf(stderr,"links line %d: %s\n",__LINE__,#x); errors++; } } while(0)
   park_build(&k,0,PARKV_GAME);
+  /* Sunnyside red to gold and back, including the longer Last Bolt arc.
+     Neutral pops can re-lock the same bar but must never earn a transfer. */
+  for (int dir=-1;dir<=1;dir+=2) for (int timed=0;timed<=1;timed++) {
+    skater r={0};
+    sk_place(&r,&k,V(-14,0,31),0,0);
+    r.st=SK_AIR;
+    r.p=r.takeoff=V(-14-dir*7,1,dir>0 ? 31 : 33.1f);
+    r.v=V(6*dir,-1,0);
+    r.f=V(dir,0,0);
+    r.air_t=5;
+    sk_step(&r,&k,&(input){.grind=true});
+    for(int i=0;i<2*TPS && sk_rail_exit(&r,&k)>(timed ? .18f : 1.3f);i++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.st==SK_GRIND);
+    int start=r.grind_run;
+    for (int across=0;across<=1;across++) {
+      skater hop=r;
+      sk_step(&hop,&k,&(input){.ollie=true,.sx=across});
+      EXPECT(hop.st==SK_AIR && !!(hop.ev&EV_TIMED)==timed);
+      for(int i=0;i<70 && hop.st==SK_AIR;i++)
+        sk_step(&hop,&k,&(input){.grind=i==(timed ? 49 : 37)});
+      EXPECT(!(hop.rail_pop));
+      EXPECT(!!(hop.ev&EV_TIMED)==across);
+      if (across) {
+        EXPECT(hop.st==SK_GRIND && hop.grind_run!=start);
+        EXPECT(hop.cb.n==3+timed && !strcmp(hop.cb.it[1+timed].name,"Rail Transfer"));
+      } else if (!timed) EXPECT(hop.st==SK_GRIND && hop.grind_run==start && hop.cb.n==2);
+    }
+  }
   skater wall_start={0};
   sk_place(&wall_start,&k,V(30,0,-16),0,8.5f);
   skater coast_wall=wall_start;

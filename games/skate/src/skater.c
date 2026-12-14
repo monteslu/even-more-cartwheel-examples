@@ -149,6 +149,7 @@ static v3 dir_yaw(float yaw) {
 }
 
 static void reset_air(skater *s) {
+  s->rail_pop = false;
   s->flip = -1, s->flip_t = 0, s->grab = -1, s->grab_t = 0, s->spin = 0, s->spin_v = 0, s->vert = false, s->pitch = 0;
   s->flips_done = 0;
 }
@@ -421,6 +422,8 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   s->grind_kind = kind;
   s->grind_t = 0;
   s->grind_total_s = 0;
+  bool transfer = !from_ground && s->rail_pop && e->kind == EDGE_RAIL &&
+                  e->run != s->grind_run && s->air_t >= 15 && s->v.y <= 0;
   s->grind_run = e->run;
   /* the board along the edge (or across it for a board glide), standing on it */
   s->u = e->up;
@@ -430,6 +433,10 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   /* a grind lands the air's tricks */
   add_spin(s);
   if (s->flip >= 0 && s->flip_t < FLIPS[s->flip].len - 3) { s->bail_why = "grind mid flip"; bail(s); return true; }
+  if (transfer) {
+    combo_add(s, "Rail Transfer", 250);
+    s->ev |= EV_TIMED;
+  }
   reset_air(s);
   char b[32];
   snprintf(b, sizeof b, "%s%s", e->kind == EDGE_COPING && kind == 0 ? "Lip " : "", GRIND_NAMES[kind]);
@@ -498,7 +505,15 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
     }
     v3 side = vmul(vnorm(vcross(e->t, e->up)), signf(s->gv));
     s->buf_grind = 0; /* a buffered catch must not undo a deliberate exit */
-    grind_leave(s, k, vadd(V(0, timed ? 4.55f : 3.6f, 0), vmul(side, in->sx * 1.4f)));
+    /* Keep small corrections gentle. Full stick clears the 2.1 m between
+       parallel bars in one flight, including the longer Last Bolt arc. */
+    float up = timed ? 4.55f : 3.6f;
+    float drift = 1.4f;
+    if (e->kind == EDGE_RAIL) {
+      s->rail_pop = true;
+      drift += (2.1f * GRAV / (2 * up) - drift) * clampf((fabsf(in->sx) - .5f) * 2, 0, 1);
+    }
+    grind_leave(s, k, vadd(V(0, up, 0), vmul(side, in->sx * drift)));
     s->ev |= EV_POP;
     return;
   }
