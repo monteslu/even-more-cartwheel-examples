@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.0
+
+- **Skate**: grind lines branch across all five parks. Shift trucks mid-grind, transfer sideways between rails, flip out of a rail and pump the landing. Link different flips on the catch, time a Snap Catch from a flip into a grab, rescue a partial spin with a Scrub Slide and roll out through a manual; a steady manual earns a full-height Spring Pop. Each park start teaches its trick and replays a transfer line from rest, Free Skate keeps a spot best, and instant retries catch a fresh ollie. Riders start in their own stance, plant each stride, animate toe and heel flicks and carry their weight between rails. Rooftops gets a lit skyline with fire escapes and two elevated metro lines, Big Sky fills its grandstands and layers its canyon, Sunnyside adds beach courts and picnic groves, Timber Yard opens a loading bay under a forest skyline, and Civic Plaza gets a fountain with a station clock. Every rider has a printed deck.
+- CI installs its build packages from the Ubuntu archives only, so an unavailable third-party package feed no longer stops a build.
+
 ## 0.83.0
 
 - **Skate**: Sunnyside riders stay readable against the pier, and the seawall is painted. Scores, balance and goal progress stay legible in all four split-screen views. The trucks articulate under the rider and all four wheels stay grounded through carves. Parked cars sit on the road with modelled wheels, glass and bodywork, and Civic Plaza has branching maples with layered autumn crowns. The HUD uses the Bungee typeface (SIL Open Font License).
