@@ -51,6 +51,12 @@ centre the stick, then tap grind when the catch prompt changes to “catch now�
 the end of the flip for 125 points and an extra combo step. Holding early still grabs the
 board. Release before landing to bank the line, or try chaining into Late Release.
 
+**Flip Relay.** Start at Sunnyside’s North Quarter and push straight up the wall.
+Just as the wheels leave the lip, center the stick and tap flip. When the timing
+strip reaches gold, tap down and flip together for a Shove Spin. Finish both
+rotations for 175 extra points and another combo step. You can pair any two
+different flips if you have enough air. Land the line to keep the points.
+
 **Late Release.** Hold a grab for a fifth of a second. Release in the gold zone just before
 the wheels touch down for an extra 150 points and a combo step on a clean landing.
 Let go earlier to keep the ordinary grab points. Hold through touchdown and you bail.

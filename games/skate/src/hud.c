@@ -288,7 +288,14 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
       a = 1;
     }
     if (catching) {
+      /* Offer the longer route only with room for another rotation
+       * above the launch height. A short hop keeps the catch hint. */
+      int next = s->flip == 2 ? 0 : 2;
+      float dt = (flip_len - s->flip_t + FLIPS[next].len) * TICK_DT;
+      bool room = s->p.y + s->v.y*dt - .5f*GRAV*dt*dt > s->takeoff_y + .05f;
       line = "{grab} hold on gold for Snap Catch";
+      if (room) line = next ? "On gold   {steer_down} + {flip} relay   {grab} catch" :
+                              "On gold   neutral + {flip} relay   {grab} catch";
       a = 1;
     }
     float grab_eta = grabbing && s->grab_t >= GRAB_HOLD_TICKS ? sk_grab_eta(s,&S->k) : -1;
@@ -407,7 +414,17 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     float px=cx;
     /* At large text sizes the goal card can span the popup lane.
      * Stack awards at its lower left so they clear the rider. */
-    if(compact){
+    /* Pickups often happen at the apex. Keep their labels clear of
+     * the board and the timing strip while the rider is upside down. */
+    if (p->kind==2 && m.width+40*u<R.w*.4f &&
+        (!goals.w || goals.x+goals.w<R.x+R.w-pad-m.width-40*u)) {
+      float end=R.x+R.w-pad, width=m.width+32*u;
+      if (right_y+m.height+8*u>R.y+R.h*.5f) continue;
+      tag(end-width,right_y,width-8*u,m.height+8*u,8*u,rgba(.026f,.032f,.068f,.9f*a));
+      px=end-width*.5f;
+      py=right_y+4*u;
+      right_y=py+m.height+10*u;
+    } else if(compact){
       px=R.x+R.w-pad-m.width*.5f;
       py=right_y;
       if(py+m.height>R.y+R.h*.5f) continue;

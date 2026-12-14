@@ -290,6 +290,7 @@ typedef struct skater {
   /* a flip under way */
   int flip, flip_t, flip_len; /* FLIPS index or -1 */
   int flips_done;
+  bool relay; /* a different flip started directly from the previous catch */
   /* a grab */
   int grab, grab_t;   /* GRABS index or -1; ticks held */
   int grab_since;     /* ticks since release, zero on the release tick */

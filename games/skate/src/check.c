@@ -232,6 +232,50 @@ static int cmd_links(void) {
     for (int t=0;t<TPS && r.st==SK_AIR;t++) sk_step(&r,&k,&NOIN);
     EXPECT(r.st==SK_ROLL);
   }
+  /* North Quarter from rest. Compare a different flip
+   * with a repeat and test both edges of the gold catch window. */
+  for (int lead=-1;lead<=GRAB_BUFFER_TICKS;lead++) for (int change=0;change<=1;change++) {
+    skater r={0};
+    sk_spawn(&r,&k,3);
+    EXPECT(!strcmp(k.spawn[r.spawn_i].name,"North Quarter"));
+    int approach=0;
+    while (approach<10*TPS && r.st==SK_ROLL) {
+      sk_step(&r,&k,&(input){.sy=1});
+      approach++;
+    }
+    if (lead==0 && change) printf("North Quarter launch %d, speed %.2f\n",approach,vlen(r.v));
+    EXPECT(r.st==SK_AIR);
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<5 && r.flip<0;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.flip==0);
+    if (r.flip<0) continue;
+    int left=FLIPS[r.flip].len-r.flip_t, hits=0;
+    for (int t=1;t<touch && r.st==SK_AIR;t++) {
+      bool tap=t==left-lead;
+      sk_step(&r,&k,&(input){.flip=tap,.sy=tap && change ? -1 : 0});
+      if (r.ev&EV_TIMED) {
+        hits++;
+        EXPECT(r.flip==2 && r.flip_t==FLIPS[2].len);
+        EXPECT(r.cb.n>=3 && !strcmp(r.cb.it[r.cb.n-1].name,"Flip Relay"));
+      }
+    }
+    EXPECT(hits==(change && lead>=0 && lead<GRAB_BUFFER_TICKS));
+    EXPECT(r.st==SK_ROLL && r.cb.n>=1+(lead<GRAB_BUFFER_TICKS));
+    int value=sk_combo_value(&r.cb);
+    for (int t=0;t<TPS && r.cb.n;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.last_banked==value && value>0);
+  }
+  /* A flat flip runs out of air before Double Heelroll finishes. */
+  {
+    skater r=wall_start;
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<TPS && r.st!=SK_BAIL;t++) {
+      bool tap=r.flip==0 && r.flip_t==FLIPS[0].len-3;
+      sk_step(&r,&k,&(input){.sx=tap ? 1 : 0,.flip=tap,.sy=tap ? -1 : 0});
+      EXPECT(!(r.ev&EV_TIMED));
+    }
+    EXPECT(r.st==SK_BAIL && !r.cb.n && !r.last_banked);
+  }
   /* Follow the HUD on flat ground and link the release into a manual. */
   skater flat=wall_start;
   sk_step(&flat,&k,&NOIN);

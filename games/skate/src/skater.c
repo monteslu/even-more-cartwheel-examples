@@ -151,6 +151,13 @@ static void reset_air(skater *s) {
   s->rail_pop = false;
   s->flip = -1, s->flip_t = 0, s->grab = -1, s->grab_t = 0, s->spin = 0, s->spin_v = 0, s->vert = false, s->pitch = 0;
   s->flips_done = 0;
+  s->relay = false;
+}
+
+static void finish_air(skater *s) {
+  /* A relay queued before touchdown cannot pop off the next surface. */
+  if (s->flip >= 0 && s->flip_t <= FLIPS[s->flip].len) s->buf_flip = 0;
+  reset_air(s);
 }
 
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
@@ -383,7 +390,7 @@ static bool land(skater *s, const park *k, const phit *h) {
     s->link_t = TPS + LINK_TICKS;
     s->buf_manual = 0;
   }
-  reset_air(s);
+  finish_air(s);
   return true;
 }
 
@@ -444,7 +451,7 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
     combo_add(s, "Rail Transfer", 250);
     s->ev |= EV_TIMED;
   }
-  reset_air(s);
+  finish_air(s);
   char b[32];
   snprintf(b, sizeof b, "%s%s", e->kind == EDGE_COPING && kind == 0 ? "Lip " : "", GRIND_NAMES[kind]);
   s->grind_item = combo_add(s, b, 100);
@@ -881,7 +888,13 @@ void sk_step(skater *s, const park *k, const input *in) {
   else if (s->buf_grind > 0) s->buf_grind--;
   if (manual_p) s->buf_manual = 8;
   else if (s->buf_manual > 0) s->buf_manual--;
-  if (flip_p) s->buf_flip = 5, s->flip_dir = dir;
+  if (flip_p) {
+    /* A second flip starts one tick after the catch. Match the gold
+     * grab window without extending the ground or rail input buffer. */
+    bool turning = s->st == SK_AIR && s->flip >= 0 && s->flip_t < FLIPS[s->flip].len;
+    s->buf_flip = turning ? GRAB_BUFFER_TICKS + 1 : 5;
+    s->flip_dir = dir;
+  }
   else if (s->buf_flip > 0) s->buf_flip--;
   if (grab_p) s->buf_grab = GRAB_BUFFER_TICKS, s->grab_dir = dir;
   else if (s->buf_grab > 0) s->buf_grab--;
@@ -989,6 +1002,8 @@ void sk_step(skater *s, const park *k, const input *in) {
     s->air_t++;
     /* tricks */
     if (s->buf_flip > 0 && (s->flip < 0 || s->flip_t >= FLIPS[s->flip].len) && s->grab < 0 && s->air_t >= 2) {
+      s->relay = !flip_p && s->flip >= 0 && s->flip != s->flip_dir &&
+                 s->flip_t == FLIPS[s->flip].len;
       s->flip = s->flip_dir;
       s->flip_t = 0;
       s->buf_flip = 0;
@@ -996,7 +1011,13 @@ void sk_step(skater *s, const park *k, const input *in) {
     }
     if (s->flip >= 0) {
       s->flip_t++;
-      if (s->flip_t == FLIPS[s->flip].len) combo_add(s, FLIPS[s->flip].name, FLIPS[s->flip].points);
+      if (s->flip_t == FLIPS[s->flip].len) {
+        combo_add(s, FLIPS[s->flip].name, FLIPS[s->flip].points);
+        if (s->relay) {
+          combo_add(s, "Flip Relay", 175);
+          s->ev |= EV_TIMED;
+        }
+      }
     }
     bool flipping = s->flip >= 0 && s->flip_t < FLIPS[s->flip].len;
     if (s->grab < 0 && in->grab && (s->buf_grab > 0 || s->grab_since > 4) && !flipping && s->air_t >= 2) {
@@ -1006,6 +1027,7 @@ void sk_step(skater *s, const park *k, const input *in) {
         combo_add(s, "Snap Catch", 125);
         s->ev |= EV_TIMED;
       }
+      s->buf_flip = 0; /* holding grab takes priority over a queued relay */
       s->grab = s->buf_grab > 0 ? s->grab_dir : dir;
       s->grab_t = 0;
       s->buf_grab = 0;

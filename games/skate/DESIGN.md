@@ -31,6 +31,12 @@ onto ground flat enough to run on is a run-out: the rider steps off and runs it 
 at a jog after 0.9 s, where a fall takes 1.6 (tests/skate-runout.mjs). The same trick twice in one
 combo is worth half, then a quarter.
 
+The last six ticks of a flip offer two routes. Holding a fresh grab through the
+catch scores Snap Catch. Tapping a different flip in that window queues it for
+the next tick after the catch. Completing it adds Flip Relay (175 base points
+and one combo step). Grab takes priority if both are pressed. A late second flip
+can still score its ordinary points. A bail loses the whole line.
+
 ### Rail exits and landing timing
 
 On a rail with the board pointing along it, ride for 12 ticks, then tap grind with forward
