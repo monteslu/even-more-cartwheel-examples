@@ -2710,7 +2710,7 @@ static void set_barn(cw_node parent) {
       }
   }
   /* the sawmill: a long shed of corrugated sheet on a concrete plinth, a pitched roof, big doors */
-  static const float shed[3] = { 0.62f, 0.72f, 0.82f }, roofc[3] = { 0.78f, 0.3f, 0.22f }, door[3] = { 0.9f, 0.85f, 0.7f };
+  static const float shed[3] = { 0.62f, 0.72f, 0.82f }, roofc[3] = { 0.63f, 0.32f, 0.24f }, door[3] = { 0.9f, 0.85f, 0.7f };
   float sz = G_LO.z - 34;
   wbox(SB_CONC, V(0, 0.3f, sz), 0, V(36, 0.3f, 13), OFFWHITE, 0, true, false);
   wbox(SB_CORR, V(0, 4.6f, sz), 0, V(35, 4.0f, 12), shed, 0, false, false);
@@ -2735,15 +2735,49 @@ static void set_barn(cw_node parent) {
     wbox(SB_PAINT,V(x,7.44f,front+.06f),0,V(1.74f,.81f,.09f),frame,0,true,true);
     wbox(SB_CURTAIN,V(x,7.44f,front+.17f),0,V(1.6f,.67f,.04f),glass,0,true,true);
   }
+  /* Raised ridge monitor. The fascia masks where the curb meets the
+   * roof, with alternating panes of clear and smoke-stained glass. */
+  static const float slate[] = {.27f,.34f,.39f}, ash[] = {.61f,.65f,.63f};
+  static const float cream[] = {.79f,.76f,.66f}, ochre[] = {.77f,.47f,.16f};
+  wbox(SB_CORR,V(4,13.52f,sz),0,V(15,1.66f,3.4f),slate,0,false,false);
+  wbox(SB_CORR,V(4,15.28f,sz),0,V(15.54f,.15f,3.96f),roofc,0,true,true);
+  for (int i=-5; i<=5; i++) {
+    float x = 4+2.68f*i;
+    wbox(SB_CURTAIN,V(x,14.14f,sz+3.46f),0,V(1.25f,.77f,.09f),i%3 ? glass : ash,0,true,false);
+    wbox(SB_PAINT,V(x,14.14f,sz+3.57f),0,V(.04f,.78f,.045f),frame,0,true,false);
+  }
   for (int i=-1; i<=1; i++) {
     float x = i*18;
     wbox(SB_PAINT,V(x,3.4f,front+.1f),0,V(3.85f,3,.17f),frame,0,true,false);
-    wbox(SB_PAINT,V(x,3.2f,front+.29f),0,V(3.5f,2.86f,.05f),door,0,true,false);
-    wbox(SB_PAINT,V(x,3.2f,front+.36f),0,V(.09f,2.86f,.03f),frame,0,false,false);
     wbox(SB_CORR,V(x,6.4f,front+1),0,V(4.1f,.15f,1.08f),roofc,0,true,true);
-    for (int s=-1; s<=1; s+=2) {
-      wbox(SB_CURTAIN,V(x+1.75f*s,4.6f,front+.36f),0,V(1.43f,.48f,.03f),glass,0,true,true);
-      cyl(SB_PAINT,V(x+3.74f*s,4.91f,front+.26f),V(x+3.74f*s,6.3f,front+1.9f),.095f,5,frame,false);
+    /* Sectional doors. The west shutter stops above the timber waiting
+     * on the dock. Keep a dark reveal behind it even in morning sun. */
+    for (int panel=(i==-1 ? 4 : 0); panel<7; panel++) {
+      float y = .86f+.8f*panel;
+      wbox(SB_CORR,V(x,y,front+.35f),0,V(3.5f,.367f,.06f),
+           panel==0 ? slate : panel==1 ? ochre : i==1 ? ash : cream,0,true,true);
+    }
+    if (i==-1) {
+      static const float dark[] = {.066f,.077f,.093f};
+      wbox(SB_PAINT,V(x,2,front+.3f),0,V(3.52f,1.64f,.03f),dark,0,false,false);
+      wbox(SB_CONC,V(x,.41f,front+1.7f),0,V(3.85f,.3f,1.7f),slate,0,true,false);
+      wbox(SB_GLOW,V(x,3.4f,front+.35f),0,V(1.44f,.06f,.04f),cream,0,true,false);
+      for (int j=0; j<3; j++) {
+        float bx=x-.69f+.22f*j, y=1.05f+.69f*j;
+        wbox(SB_LUMBER,V(bx,y,front+1.53f),0,V(2.42f,.31f,.94f),cream,j,true,false);
+        for (int side=-1; side<=1; side+=2)
+          wbox(SB_PAINT,V(bx+side*1.62f,y,front+1.53f),0,V(.055f,.32f,.97f),frame,0,true,false);
+      }
+    }
+    for (int side=-1; side<=1; side+=2) {
+      float jamb=x+3.74f*side;
+      for (int j=0; j<3; j++)
+        wbox(SB_CURTAIN,V(x+(.54f+j*1.08f)*side,4.86f,front+.44f),0,V(.485f,.30f,.04f),glass,0,true,true);
+      wbox(SB_METAL,V(jamb,3.4f,front+.35f),0,V(.12f,2.94f,.16f),slate,0,true,false);
+      cyl(SB_PAINT,V(jamb,4.91f,front+.4f),V(jamb,6.3f,front+1.9f),.095f,5,frame,false);
+      float post=x+side*4.15f;
+      cyl(SB_PAINT,V(post,.45f,front+1.32f),V(post,2,front+1.32f),.17f,6,ochre,true);
+      cyl(SB_PAINT,V(post,1.5f,front+1.32f),V(post,1.74f,front+1.32f),.18f,6,frame,false);
     }
   }
   /* Dust collectors, return ducts and running lights on the saw line. */
@@ -2770,13 +2804,25 @@ static void set_barn(cw_node parent) {
   }
   for (int i=0; i<2; i++) {
     float x = 22+4*i, h = 20+5*i;
-    cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,10,frame,true);
+    cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,12,zinc,true);
+    cyl(SB_METAL,V(x,h,sz),V(x,h+.26f,sz),1.14f,12,slate,true);
+    for (int j=0; j<2; j++)
+      cyl(SB_METAL,V(x,14+j*2,sz),V(x,14.23f+j*2,sz),1.09f,12,frame,true);
     for (int k=0; k<2; k++)
-      cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,10,door,false);
+      cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,12,door,false);
+  }
+  /* Shared inspection deck and guard rail around the two stacks. */
+  wbox(SB_METAL,V(24,17.16f,sz),0,V(4.16f,.17f,1.86f),slate,0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    float z=sz+side*1.76f;
+    wbox(SB_PAINT,V(24,18.44f,z),0,V(4.06f,.062f,.062f),ochre,0,true,true);
+    wbox(SB_PAINT,V(24+side*4,18.44f,sz),0,V(.062f,.062f,1.72f),ochre,0,true,true);
+    for (int j=-2; j<=2; j++)
+      wbox(SB_PAINT,V(24+2*j,17.86f,z),0,V(.056f,.56f,.056f),ochre,0,false,false);
   }
   /* The mill's sorting line runs past the loading doors. Portal frames,
    * hoist and trolley rails put a second silhouette in front of the shed. */
-  static const float ochre[] = { .82f,.48f,.14f };
+
   for (int i=-1; i<=1; i++) {
     float x = i*24;
     for (int j=0; j<2; j++) {
@@ -2792,6 +2838,10 @@ static void set_barn(cw_node parent) {
     wbox(SB_METAL,V(0,9.7f,z),0,V(27,.39f,.22f),ochre,0,true,true);
     wbox(SB_METAL,V(0,10.12f,z),0,V(27,.06f,.33f),frame,0,true,true);
   }
+  /* Flange and web stiffeners on the near face of the travelling crane. */
+  wbox(SB_METAL,V(0,9.32f,front+11),0,V(27,.07f,.33f),slate,0,true,true);
+  for (int j=-13; j<=13; j++)
+    wbox(SB_METAL,V(2*j,9.72f,front+11.25f),0,V(.053f,.34f,.064f),ochre,0,true,false);
   wbox(SB_METAL,V(-9,10.5f,front+8),0,V(1.55f,.33f,3.46f),frame,0,true,true);
   for (int j=-1; j<=1; j+=2)
     cyl(SB_METAL,V(-9+j*.7f,10.2f,front+8),V(-9+j*.7f,6.1f,front+8),.054f,5,frame,false);

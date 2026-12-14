@@ -175,14 +175,6 @@ static float leg_at(const rig *r, float k) {
   return sqrtf(r->thigh * r->thigh + r->shin * r->shin + 2 * r->thigh * r->shin * c);
 }
 
-/* the targets a state asks for (eased into rider_pose) */
-typedef struct want {
-  float knee, hx, hz, open, pitch, chest, look, head_pitch;
-  float front_x, front_z, front_yaw, back_x, back_z, back_yaw;
-  float arm_out, arm_fwd, arm_back, elbow;
-  float push_w, grind_w, manual, tuck, air_w, drop_air, support; /* support: 1 the front leg carries the hips' height, -1 the back, 0 both */
-} want;
-
 /* the board's own placement under the rider (root space: the board's contact frame, x nose, y up, z toe), without the
    flip's turn (feet stand on this) and with it (drawn) */
 static void board_frame(rig *r, const skater *k, t3_quat *q_base, v3 *p_base, t3_quat *q_draw, v3 *p_draw) {
@@ -368,6 +360,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
   cw_pose *p = &r->pose;
   rider_pose *s = &r->s;
   float sp = vlen(k->v);
+  bool first_pose = r->last_st < 0;
   bool flipping = k->st == SK_AIR && k->flip >= 0 && k->flip_t < FLIPS[k->flip].len;
   float fe = flipping ? (float)k->flip_t / (float)FLIPS[k->flip].len : 0;
 
@@ -394,7 +387,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
   if (k->st == SK_AIR) r->air_v = k->v;
   /* the carve's lean: the heading's turn rate times the speed (the lean a turn needs, atan(v w / g)); > 0 toward the toes */
   float yawv = cw_atan2(-k->f.x, -k->f.z), lean = 0, pump = 0;
-  if (k->st == SK_ROLL && sp > 1 && dt > 0) {
+  if (!first_pose && k->st == SK_ROLL && sp > 1 && dt > 0) {
     float dy = wrap_pi(yawv - r->last_yaw) / dt;
     lean = cw_atan(clampf(-dy * sp / GRAV, -1.2f, 1.2f)) * (k->fakie ? -1.0f : 1.0f) * (r->goofy ? -1.0f : 1.0f); /* (goofy: posed as regular, then mirrored) */
     /* a transition's curve loads the legs: the surface's normal turning back against the run (concave) */
@@ -404,7 +397,7 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
   r->last_yaw = yawv, r->last_u = k->u;
 
   /* ── what the state asks for ─────────────────────────────────────────────────────────────────────────── */
-  want w = { .knee = 0.92f, .hx = -0.03f, .hz = -0.03f, .open = 0.36f, .pitch = 0.18f, .chest = 0.1f, .look = k->fakie ? -0.85f : 1.0f, .head_pitch = 0.085f,
+  rider_pose w = { .knee = 0.92f, .hx = -0.03f, .hz = -0.03f, .open = 0.36f, .pitch = 0.18f, .chest = 0.1f, .look = k->fakie ? -0.85f : 1.0f, .head_pitch = 0.085f,
              .front_x = 0.17f, .front_z = 0.0f, .front_yaw = 0.7f, .back_x = -0.22f, .back_z = 0.0f, .back_yaw = 0.12f,
              .arm_out = 0.32f, .arm_fwd = -0.12f, .arm_back = 0.08f, .elbow = -0.38f, .drop_air = 0.12f };
   /* Sink over the forward truck at speed, turn the shoulders into the
@@ -618,6 +611,11 @@ void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 ori
     w.arm_back -= style[r->style].lead;
     w.head_pitch -= style[r->style].pitch*relaxed;
   }
+
+  /* A newly bound rider has no preceding shoulder turn or gaze.
+   * Start in this rider's rolling stance even at zero simulation time.
+   * A push or a stunt still needs the normal foot transfer. */
+  if (first_pose && k->st == SK_ROLL && !brake && !w.push_w && !k->manual) *s = w;
 
   /* ── ease toward it (a quick blend; the pop and the landing quicker) ── */
   float fast = k->st == SK_AIR && r->air_time < 0.15f ? 26.0f : 14.0f;
