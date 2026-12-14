@@ -381,6 +381,9 @@ float sk_grab_eta(const skater *s, const park *k);
 #define DROP_HEIGHT .25f
 float sk_drop_eta(const skater *s, const park *k);
 #define RAIL_POP_WINDOW .20f
+enum { HOP_LEFT = 1, HOP_RIGHT = 2, HOP_STRAIGHT = 4 };
+float sk_transfer_eta(const skater *s, const park *k);
+int sk_rail_routes(const skater *s, const park *k);
 float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, -1 on a through segment */
 
 /* ── the run (sim.c): players, modes, the clock, goals ────────────── */

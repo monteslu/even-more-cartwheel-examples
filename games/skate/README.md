@@ -31,6 +31,17 @@ one is alongside you. Push the stick all the way toward it as you tap pop, then
 center the stick and tap grind on the way down. Catch the second rail for 250 points
 and another combo step. Try a Last Bolt off the end of the first rail for extra height.
 
+**Try a different route in each park.** From each named start, grind the first bar.
+The prompt shows the reachable side as you ride. Push all the way over as you pop,
+centre the stick, then tap grind when the catch prompt changes to “catch now”.
+
+| Start | Route |
+|---|---|
+| Civic Plaza · Flat Bar | Jump left onto the pink downhill rail. |
+| Big Sky · Practice Rail | Take the short teal rail on the left or stay on longer to reach orange on the right. |
+| Rooftops · Roof Rail | Jump right onto gold. Carry speed to the end, pop straight across the alley on gold and catch the lower rail. |
+| Timber Yard · Yard Rail | Jump right onto the high orange rail behind the halfpipe. |
+
 **Snap Catch.** Flip off a ramp. As the cursor reaches gold, press and hold grab through
 the end of the flip for 125 points and an extra combo step. Holding early still grabs the
 board. Release before landing to bank the line, or try chaining into Late Release.

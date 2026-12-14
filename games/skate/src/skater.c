@@ -481,6 +481,52 @@ float sk_rail_exit(const skater *s, const park *k) {
   return e->prev < 0 ? s->es/-s->gv : -1;
 }
 
+#define RAIL_SPACING 2.1f
+static float rail_lift(bool timed) { return timed ? 4.55f : 3.6f; }
+
+/* Project the board onto the plane of a sloping rail. This is a hint only.
+   Actual catches still require a button press and the usual capture radius. */
+static float transfer_eta(const skater *s, const park *k, v3 velocity) {
+  float nearest = 10;
+  for (int i=0; i<k->ne; i++) {
+    const pedge *r = &k->e[i];
+    if (r->kind != EDGE_RAIL || r->run == s->grind_run) continue;
+    float flat = 1-r->t.y*r->t.y;
+    if (flat < .01f) continue;
+    v3 delta = vsub(s->p,r->a);
+    float along = (delta.x*r->t.x + delta.z*r->t.z)/flat;
+    float speed = (velocity.x*r->t.x + velocity.z*r->t.z)/flat;
+    float vy = velocity.y - speed*r->t.y;
+    float disc = vy*vy + 2*GRAV*(delta.y-along*r->t.y);
+    if (disc <= 0) continue;
+    float t = (vy + sqrtf(disc))/GRAV;
+    float at = along + speed*t;
+    if (t < 0 || t >= nearest || at < 0 || at > r->len) continue;
+    v3 miss = vmad(vmad(delta,velocity,t),r->t,-at);
+    if (miss.x*miss.x + miss.z*miss.z < CAPTURE_R*CAPTURE_R) nearest = t;
+  }
+  return nearest;
+}
+
+float sk_transfer_eta(const skater *s, const park *k) {
+  return s->rail_pop && s->st == SK_AIR ? transfer_eta(s,k,s->v) : 10;
+}
+
+int sk_rail_routes(const skater *s, const park *k) {
+  float left = sk_rail_exit(s,k);
+  if (left < 0) return 0;
+  const pedge *e = &k->e[s->edge];
+  if (e->kind != EDGE_RAIL) return 0;
+  float up = rail_lift(s->grind_t >= 15 && left <= RAIL_POP_WINDOW);
+  v3 launch = vadd(vmul(e->t,s->gv),V(0,up,0));
+  v3 side = vmul(vcross(e->t,e->up),signf(s->gv)*RAIL_SPACING*GRAV/(2*up));
+  int routes = 0;
+  if (transfer_eta(s,k,launch)<1.5f) routes |= HOP_STRAIGHT;
+  if (transfer_eta(s,k,vsub(launch,side))<1.5f) routes |= HOP_LEFT;
+  if (transfer_eta(s,k,vadd(launch,side))<1.5f) routes |= HOP_RIGHT;
+  return routes;
+}
+
 static void grind_step(skater *s, const park *k, const input *in, bool pop) {
   const pedge *e = &k->e[s->edge];
   float left = pop ? sk_rail_exit(s,k) : -1;
@@ -513,11 +559,11 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
     s->buf_grind = 0; /* a buffered catch must not undo a deliberate exit */
     /* Keep small corrections gentle. Full stick clears the 2.1 m between
        parallel bars in one flight, including the longer Last Bolt arc. */
-    float up = timed ? 4.55f : 3.6f;
+    float up = rail_lift(timed);
     float drift = 1.4f;
     if (e->kind == EDGE_RAIL) {
       s->rail_pop = true;
-      drift += (2.1f * GRAV / (2 * up) - drift) * clampf((fabsf(in->sx) - .5f) * 2, 0, 1);
+      drift += (RAIL_SPACING * GRAV / (2 * up) - drift) * clampf((fabsf(in->sx) - .5f) * 2, 0, 1);
     }
     grind_leave(s, k, vadd(V(0, up, 0), vmul(side, in->sx * drift)));
     s->ev |= EV_POP;

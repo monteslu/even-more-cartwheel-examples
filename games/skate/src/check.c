@@ -162,6 +162,7 @@ static int cmd_links(void) {
       skater hop=r;
       sk_step(&hop,&k,&(input){.ollie=true,.sx=across});
       EXPECT(hop.st==SK_AIR && !!(hop.ev&EV_TIMED)==timed);
+      EXPECT((sk_transfer_eta(&hop,&k)<1.5f)==across);
       for(int i=0;i<70 && hop.st==SK_AIR;i++)
         sk_step(&hop,&k,&(input){.grind=i==(timed ? 49 : 37)});
       EXPECT(!(hop.rail_pop));
@@ -269,6 +270,46 @@ static int cmd_links(void) {
     EXPECT(release.score>0 && !release.cb.n);
   }
   park_free(&k);
+  /* Start on a descending approach to each original bar. Use the same
+     button sequence a player sees in the hint, including both fork exits. */
+  static const struct { int park; float x,y,z,side; int hints; } jumps[] = {
+    {1, 12, 0, 32, -1, HOP_LEFT},
+    {2, 22, 0, 36, -1, HOP_LEFT|HOP_RIGHT},
+    {2, 22, 0, 36,  1, HOP_LEFT|HOP_RIGHT},
+    {3,-40,10, -6,  1, HOP_RIGHT},
+    {4,-26, 0, 10,  1, HOP_RIGHT},
+  };
+  for (size_t j=0; j<sizeof jumps/sizeof jumps[0]; j++) {
+    memset(&k,0,sizeof k);
+    park_build(&k,jumps[j].park,PARKV_GAME);
+    skater r={0};
+    sk_place(&r,&k,V(jumps[j].x,jumps[j].y,jumps[j].z),0,0);
+    r.st=SK_AIR;
+    r.p=r.takeoff=V(jumps[j].x,jumps[j].y+1,jumps[j].z);
+    r.v=V(7,-1,0);
+    r.f=V(1,0,0);
+    r.air_t=5;
+    sk_step(&r,&k,&(input){.grind=true});
+    EXPECT(r.st==SK_GRIND && sk_rail_routes(&r,&k)==jumps[j].hints);
+    int first=r.grind_run;
+    sk_step(&r,&k,&(input){.ollie=true,.sx=jumps[j].side});
+    EXPECT(sk_transfer_eta(&r,&k)<1);
+    for(int i=0;i<60 && r.st==SK_AIR;i++)
+      sk_step(&r,&k,&(input){.grind=sk_transfer_eta(&r,&k)<=.22f});
+    EXPECT(r.st==SK_GRIND && r.grind_run!=first && r.cb.n==3 && !strcmp(r.cb.it[1].name,"Rail Transfer"));
+    EXPECT(fabsf(r.p.z-jumps[j].z-2.1f*jumps[j].side)<.02f);
+    if (jumps[j].park==3) {
+      for(int i=0;i<180 && sk_rail_exit(&r,&k)>.17f;i++) sk_step(&r,&k,&NOIN);
+      EXPECT(sk_rail_routes(&r,&k)==HOP_STRAIGHT);
+      sk_step(&r,&k,&(input){.ollie=true});
+      EXPECT(sk_transfer_eta(&r,&k)>1 && sk_transfer_eta(&r,&k)<1.5f);
+      for(int i=0;i<85 && r.st==SK_AIR;i++)
+        sk_step(&r,&k,&(input){.grind=sk_transfer_eta(&r,&k)<=.22f});
+      EXPECT(r.st==SK_GRIND && r.p.x>-16 && fabsf(r.p.y-8.45f)<.01f);
+      EXPECT(r.cb.n==6 && !strcmp(r.cb.it[3].name,"Last Bolt") && !strcmp(r.cb.it[4].name,"Rail Transfer"));
+    }
+    park_free(&k);
+  }
   memset(&k,0,sizeof k);
   test_rail(&k);
   for (int dir=-1; dir<=1; dir+=2) {

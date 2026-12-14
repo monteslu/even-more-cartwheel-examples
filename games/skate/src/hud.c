@@ -259,13 +259,14 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
       line = "{grab} + {reset} save start    {grind} + {reset} retry";
       a = clampf((TPS*15-S->tick)/24.f,0,1);
     }
-    if (s->rail_pop && S->park_id == 0) {
-      line = "{grind} catch the other rail on descent";
-      a = 1;
-    }
     if (link) {
       line = s->vert ? "{manual} press on gold, hold to manual" :
                        "{manual} tap just before landing to pump";
+      a = 1;
+    }
+    float transfer = sk_transfer_eta(s,&S->k);
+    if (transfer < 1.5f) {
+      line = transfer <= .22f ? "{grind} catch now" : "{grind} catch the other rail on descent";
       a = 1;
     }
     if (catching) {
@@ -285,9 +286,12 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     if (rail) {
       line = sk_rail_exit(s,&S->k) < 0 ? "{flip} flip out   {ollie} pop" :
           "{flip} flip out   {ollie} pop   Aim for gold";
-      if (S->park_id == 0 && S->k.e[s->edge].kind == EDGE_RAIL)
-        line = "Full sideways + {ollie} transfer   {grind} catch";
-      if (S->k.e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 &&
+      int routes = sk_rail_routes(s,&S->k);
+      if (routes & HOP_STRAIGHT) line = "{ollie} straight across   {grind} catch";
+      else if (routes == (HOP_LEFT | HOP_RIGHT)) line = "Either side + {ollie}   {grind} catch";
+      else if (routes & HOP_LEFT) line = "Full {steer_left} + {ollie}   {grind} catch";
+      else if (routes & HOP_RIGHT) line = "Full {steer_right} + {ollie}   {grind} catch";
+      else if (S->k.e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 &&
           (s->trucks_used & 6) != 6 && sk_rail_exit(s,&S->k) > .45f)
         line = (s->trucks_used & 2) ? "{steer_down} + {grind} Tail Drag   {flip} flip out" :
                (s->trucks_used & 4) ? "{steer_up} + {grind} Nose Run   {flip} flip out" :
