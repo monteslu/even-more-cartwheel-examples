@@ -1,6 +1,8 @@
 ; detexto's release builds: node <host sdk>/tools/cwexport.mjs --project games/detexto --preset <preset>
 name = "Detexto"
 app = "detexto"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Detexto"
 app_id = "org.cartwheel.detexto"
 export.linux-x64.platform = "linux-x64"

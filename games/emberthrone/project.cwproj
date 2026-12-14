@@ -1,6 +1,8 @@
 ; emberthrone's release builds: node <host sdk>/tools/cwexport.mjs --project games/emberthrone --preset <preset>
 name = "Ember Throne"
 app = "emberthrone"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 2
 title = "Ember Throne"
 app_id = "org.cartwheel.emberthrone"
 export.linux-x64.platform = "linux-x64"

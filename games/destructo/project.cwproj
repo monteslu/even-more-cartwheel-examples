@@ -1,6 +1,8 @@
 ; destructo's release builds: node <host sdk>/tools/cwexport.mjs --project games/destructo --preset <preset>
 name = "Destructo"
 app = "destructo"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Destructo"
 app_id = "org.cartwheel.destructo"
 export.linux-x64.platform = "linux-x64"

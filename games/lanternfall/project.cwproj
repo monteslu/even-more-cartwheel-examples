@@ -1,6 +1,8 @@
 ; lanternfall's release builds: node <host sdk>/tools/cwexport.mjs --project games/lanternfall --preset <preset>
 name = "Lanternfall"
 app = "lanternfall"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 2
 title = "Lanternfall"
 app_id = "org.cartwheel.lanternfall"
 export.linux-x64.platform = "linux-x64"

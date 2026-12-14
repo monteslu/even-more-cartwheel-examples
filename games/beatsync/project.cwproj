@@ -2,6 +2,8 @@
 ; node <host sdk>/tools/cwexport.mjs --project games/beatsync --preset <preset>
 name = beatsync
 app = beatsync
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 2
 title = beatsync
 main_scene = main.cwscene
 app_id = org.cartwheel.beatsync

@@ -1,6 +1,8 @@
 ; towers' release builds: node <host sdk>/tools/cwexport.mjs --project games/towers --preset <preset>
 name = "Towers"
 app = "towers"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Towers"
 app_id = "org.cartwheel.towers"
 export.linux-x64.platform = "linux-x64"

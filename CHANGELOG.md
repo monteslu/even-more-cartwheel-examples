@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.86.0
+
+- **Every game for more than one player** says in its cart how many can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer it to several people: four for Destructo, Detexto, Pinball, Skate and Towers, two for Beatsync, Ember Throne and Lanternfall. Erosion and Jewels are for one player and say nothing.
+- **Every game**: built against Cartwheel Engine v0.128.0, which writes that count into the cart from the game's project.
+
 ## 0.85.0
 
 - **Destructo**: windblown grass, foothills and clouds frame every city. The city and the harbour have their own rooflines, with clusters of towers inland and warehouses along the waterfront.

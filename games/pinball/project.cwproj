@@ -1,6 +1,8 @@
 ; pinball's release builds: node <host sdk>/tools/cwexport.mjs --project games/pinball --preset <preset>
 name = "Pinball"
 app = "pinball"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Pinball"
 app_id = "org.cartwheel.pinball"
 export.linux-x64.platform = "linux-x64"

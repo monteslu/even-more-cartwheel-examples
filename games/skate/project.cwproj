@@ -1,6 +1,8 @@
 ; skate's release builds: node <host sdk>/tools/cwexport.mjs --project games/skate --preset <preset>
 name = "Skate"
 app = "skate"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Skate"
 app_id = "org.cartwheel.skate"
 export.linux-x64.platform = "linux-x64"
