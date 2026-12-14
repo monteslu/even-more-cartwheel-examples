@@ -1525,6 +1525,63 @@ static void seawall(void) {
   }
 }
 
+/* Beyond the coping, a public beach park. Keep the path continuous
+ * from the west street to the planks, with open gaps in the planting. */
+static void beach_park(void) {
+  static const float sand[] = {.92f,.82f,.63f}, path[] = {.78f,.72f,.64f};
+  static const float tape[] = {.08f,.39f,.45f}, pad[] = {.99f,.34f,.12f};
+  static const float cord[] = {.19f,.17f,.15f};
+  for (int side=-1;side<=1;side+=2) {
+    float z = side*62;
+    flat(SB_PAINT,-43,side*49-2,43,side*49+2,.01f,path);
+    for (int i=0;i<3;i++) {
+      float x = 23-23*i;
+      flat(SB_PAINT,x-10,z-7,x+10,z+7,.012f,sand);
+      for (int k=-1;k<=1;k+=2) {
+        float p = x+8*k, q = z+4*k;
+        flat(SB_PAINT,p-.06f,z-4,p+.06f,z+4,.033f,tape);
+        flat(SB_PAINT,x-8,q-.06f,x+8,q+.06f,.033f,tape);
+        cyl(SB_METAL,V(x,0,z+5*k),V(x,2.65f,z+5*k),.068f,6,WHITE,true);
+        cyl(SB_PAINT,V(x,0,z+5*k),V(x,1.6f,z+5*k),.15f,6,pad,true);
+      }
+      /* A contrasting top band keeps the nets visible at ramp height. */
+      for (int j=0;j<=5;j++)
+        wbox(SB_PAINT,V(x,1.44f+.2f*j,z),0,V(.018f,j==5?.053f:.018f,5),j==5?WHITE:cord,0,true,true);
+      for (int j=-15;j<=15;j++)
+        wbox(SB_PAINT,V(x,1.94f,z+.3f*j),0,V(.015f,.5f,.015f),cord,0,false,false);
+    }
+    for (int i=0;i<10;i++) {
+      float x = -36+8*i;
+      if (i%3!=2) {
+        float edge = side*45;
+        for (int j=-3;j<=3;j++) {
+          float dz = rr(-.65f,.65f), r = rr(.45f,1.16f);
+          shrub(x+j,-.06f,edge+dz,r);
+        }
+        if (i%3==0) {
+          float height = rr(6,10), lean = rr(0,6);
+          palm(x,edge,height,lean);
+        }
+        for (int k=-1;k<=1;k+=2) {
+          wbox(SB_WOOD,V(x,.46f,side*73+k*.8f),0,V(1.35f,.06f,.22f),sand,0,true,true);
+          for (int leg=-1;leg<=1;leg+=2)
+            wbox(SB_METAL,V(x+leg,.16f,side*73+k*.8f),0,V(.08f,.24f,.16f),tape,0,false,false);
+        }
+        wbox(SB_WOOD,V(x,.82f,side*73),0,V(1.35f,.08f,.44f),sand,0,true,true);
+        cyl(SB_WOOD,V(x,0,side*73),V(x,3,side*73),.08f,6,WHITE,false);
+        cone(SB_PAINT,V(x,2.5f,side*73),2.6f,.63f,12,i%2?tape:pad,WHITE);
+      }
+      float d = side*rr(81,100);
+      float height = rr(7,14), lean = rr(0,6);
+      palm(x,d,height,lean);
+      for (int j=0;j<10;j++) {
+        float dx = rr(-5,5), dz = rr(-4,4), r = rr(1,3);
+        shrub(x+dx,-.07f,d+dz,r);
+      }
+    }
+  }
+}
+
 static void set_sunny(cw_node parent) {
   seawall();
   beach_seal();
@@ -1672,6 +1729,8 @@ static void set_sunny(cw_node parent) {
       if (row == 0 && rnd() < 0.5f) palm(x + d * 0.5f + 3, z + w + 0.5f, rr(6, 9), rr(0, 6));
       z += w + rr(0.5f, 3);
     }
+  RNG = 7832;
+  beach_park();
   /* hills behind the town: scrub and trees */
   static float xz[2 * 900];
   RNG = 4401;
@@ -2774,7 +2833,7 @@ static const scenery_mood MOODS[PARK_COUNT] = {
   /* Sunnyside: golden hour, the sea a deep teal */
   { .time = 16.8f, .north = 210, .sun_energy = 4.95f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -.44f, .hemi = 1.23f, .lm_gain = .32f,
     .zenith = { 0.045f, 0.392f, 0.76f }, .horizon = { 1.f, 0.685f, 0.38f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.78f, 0.76f, 0.73f }, .fog_density = 0.0028f,
-    .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
+    .ground_near = { 0.56f, 0.59f, 0.36f }, .ground_far = { 0.55f, 0.51f, 0.31f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
   { .time = 8.4f, .north = 159, .sun_energy = 8.3f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .43f, .hemi = 0.092f, .lm_gain = 0.29f,
