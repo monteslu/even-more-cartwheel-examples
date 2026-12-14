@@ -147,13 +147,27 @@ static int cmd_links(void) {
   skater wall_start={0};
   sk_place(&wall_start,&k,V(30,0,-16),0,8.5f);
   skater coast_wall=wall_start;
-  int touch=0;
+  int touch=0, pickups=0;
   while (touch<4*TPS && !(coast_wall.ev&EV_LAND)) {
     sk_step(&coast_wall,&k,&(input){.sy=1});
+    if (coast_wall.ev&EV_TOKEN) pickups++;
     touch++;
   }
   printf("North Quarter tick %d, height %.3f, speed %.3f, combo %d\n",touch,(double)coast_wall.max_air,(double)vlen(coast_wall.v),coast_wall.cb.n);
   EXPECT(touch<4*TPS && coast_wall.cb.n);
+  EXPECT(pickups==1 && coast_wall.tokens==(1<<1));
+  /* Same approach with another player, a repeat and a parallel miss. */
+  for (int pass=0;pass<3;pass++) {
+    skater rider=wall_start;
+    if (pass==1) rider.tokens=coast_wall.tokens;
+    if (pass==2) rider.p.x+=1.6f;
+    int events=0;
+    for (int t=0;t<touch;t++) {
+      sk_step(&rider,&k,&(input){.sy=1});
+      if (rider.ev&EV_TOKEN) events++;
+    }
+    EXPECT(events==(pass==0) && sk_token_count(&rider,&k)==(pass!=2));
+  }
   /* Same quarter pipe, varying only the release. Include a late tap
    * and holding through contact, neither of which earns the bonus. */
   for (int lead=-1;lead<=GRAB_RELEASE_TICKS+1;lead++) {

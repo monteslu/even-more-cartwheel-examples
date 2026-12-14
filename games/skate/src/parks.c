@@ -288,7 +288,8 @@ static void build_sunny(kit *b, int variant) {
   snprintf(k->goal_run_name, sizeof k->goal_run_name, "the long ledge");
   k->goal_gap = tg;
   token(k, V(bx, 1.2f, bz - bhz - 0.2f));
-  token(k, V(30, 5.2f, -32.6f));
+  /* On vert the rider extends out from the wall at z=-33. */
+  token(k, V(30, 5.0f, -32.3f));
   token(k, V(18, 2.2f, 0));
   token(k, V(-10.5f, 1.4f, 31));
   token(k, V(kx + ku + 3.0f, 2.6f, kz));

@@ -801,31 +801,60 @@ bool view_init_step(cw_node root, int *done, int *total) {
 
 /* ── the park ─────────────────────────────────────────────────────────── */
 
-/* Cut a triangular opening through each face. The outer gold edge and
- * its inner return remain visible as the pickup spins, all in one mesh. */
-static void gem_face(mesh_build *b, v3 a, v3 c, v3 d) {
-  v3 n = vnorm(vcross(vsub(c,a),vsub(d,a)));
-  int i = mb_vert(b,a,n,0,0);
-  mb_vert(b,c,n,1,0);
-  mb_vert(b,d,n,0,1);
-  mb_tri(b,i,i+1,i+2);
-}
+/* A wheel with an open axle. Trace each half from the tread centre
+ * to the bore, sharing the centre rings across both faces. */
 static t3_geometry *token_geo(void) {
   mesh_build b = {0};
-  static const v3 ring[] = {{.42f,0,0},{0,0,.42f},{-.42f,0,0},{0,0,-.42f}};
-  for (int side=-1; side<=1; side+=2) {
-    for (int j=0; j<4; j++) {
-      v3 p[3] = {V(0,side*.63f,0),ring[j],ring[(j+4-side)%4]};
-      v3 center = vmul(vadd(p[0],vadd(p[1],p[2])),1.f/3);
-      for (int i=0; i<3; i++) {
-        v3 a = p[i], c = p[(i+1)%3];
-        v3 d = vmul(vlerp(center,c,.57f),.94f), e = vmul(vlerp(center,a,.57f),.94f);
-        v3 f = vmul(d,.85f), g = vmul(e,.85f);
-        gem_face(&b,a,c,d); gem_face(&b,a,d,e);
-        gem_face(&b,e,d,f); gem_face(&b,e,f,g);
-        gem_face(&b,g,f,vmul(c,.8f)); gem_face(&b,g,vmul(c,.8f),vmul(a,.8f));
+  enum { GOLD, HONEY, RIM, SEAL, PRINT };
+  const t3_color colors[] = {
+    lin(1,.76f,.08f), lin(.91f,.33f,.01f), lin(1,.96f,.67f), lin(.06f,.1f,.19f)
+  };
+  static const struct { float r, z, nr, nz; int finish; } section[] = {
+    {.46f,    0,   1,   0,HONEY},
+    {.46f,.045f,   1,   0,GOLD},
+    {.46f,.068f,   1,   0,RIM},
+    {.46f,.095f,   1,   0,GOLD},
+    {.44f,.134f, .7f, .7f,GOLD},
+    {.41f,.145f, .2f,.98f,RIM},
+    {.39f,.145f,   0,   1,GOLD},
+    {.37f,.145f,   0,   1,PRINT},
+    {.34f,.145f,   0,   1,PRINT},
+    {.32f,.145f,   0,   1,GOLD},
+    {.29f,.145f,   0,   1,GOLD},
+    {.26f,.122f,-.7f, .7f,HONEY},
+    {.25f,.118f,   0,   1,SEAL},
+    {.22f,.118f,   0,   1,SEAL},
+    {.21f,.122f,   0,   1,RIM},
+    {.19f,.105f,-.8f, .6f,GOLD},
+    {.19f,    0,  -1,   0,HONEY},
+  };
+  enum { N=32, LAST=sizeof section/sizeof *section-1 };
+  int ring[2][LAST+1][N];
+  for (int i=0;i<N;i++) {
+    float sn,cs;
+    cw_sincos(2*PI_F*i/N,&sn,&cs);
+    for (int face=0;face<2;face++) {
+      int side=face ? 1 : -1;
+      for (int k=0;k<=LAST;k++) {
+        if (face && (k==0 || k==LAST)) {
+          ring[face][k][i]=ring[0][k][i];
+          continue;
+        }
+        float r=section[k].r, nr=section[k].nr;
+        int v=mb_vert(&b,V(cs*r,sn*r,side*section[k].z),V(cs*nr,sn*nr,side*section[k].nz),0,0);
+        ring[face][k][i]=v;
+        int finish=section[k].finish;
+        if (finish==PRINT) finish=i%8<5 ? SEAL : GOLD;
+        t3_color c=colors[finish];
+        mb_color(&b,v,c.r,c.g,c.b);
       }
-      gem_face(&b,vmul(p[0],.29f),vmul(p[1],.29f),vmul(p[2],.29f));
+    }
+  }
+  for (int face=0;face<2;face++) for (int k=1;k<=LAST;k++) {
+    int *outer=ring[face][k-1], *inner=ring[face][k];
+    for (int i=0;i<N;i++) {
+      int j=(i+1)%N, a=face ? i : j, c=face ? j : i;
+      mb_quad(&b,outer[a],outer[c],inner[c],inner[a]);
     }
   }
   return mb_finish(&b);
@@ -1069,10 +1098,11 @@ static void view_park_end(const park *k, int moved, int left) {
   const scenery_mood *md = scenery_mood_of(k->theme);
   cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
   /* the tokens */
-  t3_material *tm = t3_mesh_standard_material_new(0xffc020);
+  t3_material *tm = t3_mesh_standard_material_new(0xffffff);
+  tm->vertex_colors = true;
   tm->emissive = lin(1.0f, 0.62f, 0.1f);
-  tm->emissive_intensity = 1.37f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
-  tm->metalness = 0.7f, tm->roughness = 0.25f;
+  tm->emissive_intensity = 0.15f * fminf(1.0f, cw_pow(2.0f, -md->exposure));
+  tm->metalness = 0.32f, tm->roughness = 0.33f;
   t3_geometry *tg = token_geo();
   VW.ntoken = k->ntoken;
   for (int i = 0; i < k->ntoken; i++) {
@@ -1677,7 +1707,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     if (!cw_node_valid(VW.token[i])) continue;
     v3 b = VW.k->token[i];
     cw_node3d_set_position(VW.token[i], V(b.x, b.y + 0.12f * cw_sin(t * 2.0f + (float)i), b.z));
-    cw_node3d_set_rotation(VW.token[i], V(0, t * 2.4f + (float)i, 0));
+    cw_node3d_set_rotation(VW.token[i], V(0, t * 1.25f + (float)i, t * .82f));
   }
   /* one view per player, each with its sky dome and the tokens its player has not taken */
   cw_node cams[MAXP];

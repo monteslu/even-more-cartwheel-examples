@@ -429,7 +429,12 @@ static void run_update(void) {
     if (s->ev & EV_RETRY) hud_popup(i, "Retry", 0, 2);
     if (s->ev & EV_BAD_MARK) hud_popup(i, in[i].grab ? "Save on flat ground" : "Save a start first", 0, 1);
     if (s->ev & EV_LOST) hud_popup(i, "BAIL", 0, 1);
-    if (s->ev & EV_TOKEN) hud_popup(i, "TOKEN", 0, 2);
+    if (s->ev & EV_TOKEN) {
+      int found = sk_token_count(s, &G.S.k);
+      if (found == G.S.k.ntoken) snprintf(b, sizeof b, "All %d tokens!", found);
+      else snprintf(b, sizeof b, "Tokens  %d / %d", found, G.S.k.ntoken);
+      hud_popup(i, b, 0, 2);
+    }
     if ((s->ev & EV_GAP) && !(s->ev & EV_COMBO)) hud_popup(i, "GAP", 0, 2);
   }
   if (G.S.state == RUN_OVER) {

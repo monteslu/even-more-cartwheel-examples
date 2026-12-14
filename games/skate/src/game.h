@@ -349,6 +349,11 @@ extern physparams g_phys;
 
 void sk_spawn(skater *s, const park *k, int spawn_i);
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed);
+static inline int sk_token_count(const skater *s, const park *k) {
+  int found = 0;
+  for (int i = 0; i < k->ntoken; i++) found += (s->tokens >> i) & 1;
+  return found;
+}
 void sk_step(skater *s, const park *k, const input *in);
 void sk_force_bail(skater *s); /* development: a wipeout now (screenshots of the ragdoll) */
 #define RUNOUT_TICKS 54     /* a run-out's length (skater.c) */

@@ -134,8 +134,7 @@ static cw_rect goals_panel(const sim *S,int i,float x,float y,float width,float 
   }
   for(int g=GOAL_TOKENS;g<GOAL_COUNT;g++){
     if(g==GOAL_TOKENS){
-      int found=0;
-      for(int k=0;k<S->k.ntoken;k++) found+=(S->s[i].tokens>>k)&1;
+      int found=sk_token_count(&S->s[i],&S->k);
       snprintf(label[g],sizeof label[g],"Tokens  %d / %d",found,S->k.ntoken);
     } else sim_goal_text(S,g,label[g],sizeof label[g]);
     longest=fmaxf(longest,measure(label[g],size).width+inset);

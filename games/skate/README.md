@@ -31,6 +31,9 @@ the gold marks for 0.6 seconds. When they fill, tap flip for a full-height jump 
 Try it on the way out of a rail line to clear the next obstacle. A wobble drains some charge.
 An early flip still works at normal height.
 
+**Gold wheels.** Each park has five tokens. Aim for the wheel over Sunnyside’s North Quarter
+and carry enough speed to rise above the lip. Each player can collect the same wheel once per run.
+
 **Drop Pump.** Build speed into Sunnyside’s North Quarter and ride straight off the lip.
 On the way down, press manual as the white cursor reaches gold. You’ll gain speed on a clean
 re-entry. Release to bank at the bottom or keep holding to roll into a manual and flip out.
