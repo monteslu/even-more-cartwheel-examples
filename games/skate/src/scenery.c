@@ -211,6 +211,52 @@ static void apartments(v3 center, float yaw, float width, float depth, float h, 
   }
 }
 
+/* The station marks the fountain side of Civic Plaza. Its clock faces -X,
+ * visible above the maples even from the fountain ledge approach. */
+static void plaza_station(float z, float front, float w) {
+  static const float brick[] = {.48f,.225f,.15f}, stone[] = {.68f,.53f,.38f};
+  static const float iron[] = {.065f,.105f,.13f}, copper[] = {.11f,.34f,.32f};
+  float x = front + 2.6f;
+  wbox(SB_BRICK,V(x,14,z),0,V(3.9f,10,3.8f),brick,0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    float edge = z+side*3.68f;
+    wbox(SB_CONC,V(x-3.96f,14,edge),0,V(.21f,10,.31f),stone,0,true,true);
+    /* Recessed concourse glazing behind the stone mullions. */
+    float half = (w*.5f-4)*.5f;
+    float wing = z+side*(4+half);
+    wbox(SB_CURTAIN,V(front-.2f,8,wing),0,V(.12f,3.7f,half),copper,0,true,true);
+    for (int j=-2; j<=2; j++)
+      wbox(SB_CONC,V(front-.42f,8,wing+j*half*.46f),0,V(.18f,3.8f,.17f),stone,0,true,true);
+    wbox(SB_PAINT,V(front-.4f,11.9f,wing),0,V(.44f,.22f,half),iron,0,true,true);
+  }
+  for (int i=-2; i<=2; i++) {
+    float bx = z+1.26f*i;
+    wbox(SB_PAINT,V(x-3.94f,9.9f,bx),0,V(.06f,5.5f,.49f),iron,0,true,true);
+    wbox(SB_CURTAIN,V(x-4.02f,10,bx),0,V(.04f,5.2f,.32f),copper,0,true,true);
+  }
+  for (int i=0; i<2; i++) {
+    float y = 16.3f+7.4f*i;
+    wbox(SB_PAINT,V(x,y,z),0,V(4.32f,.24f,4.22f),iron,0,true,true);
+    wbox(SB_CONC,V(x,y+.32f,z),0,V(4.46f,.12f,4.36f),stone,0,true,true);
+  }
+  static const float ivory[] = {.67f,.58f,.44f};
+  v3 face = V(x-4.26f,20,z);
+  cyl(SB_PAINT,vadd(face,V(.42f,0,0)),face,2.97f,32,iron,true);
+  cyl(SB_PAINT,face,vadd(face,V(-.07f,0,0)),2.62f,32,ivory,true);
+  for (int i=0; i<12; i++) {
+    float s,c;
+    cw_sincos(i*PI_F/6,&s,&c);
+    cyl(SB_PAINT,vadd(face,V(-.1f,2*c,2*s)),vadd(face,V(-.1f,2.43f*c,2.43f*s)),.115f,5,iron,true);
+  }
+  v3 pivot = vadd(face,V(-.18f,0,0));
+  cyl(SB_PAINT,pivot,vadd(pivot,V(0,.81f,1.12f)),.16f,6,iron,true);
+  cyl(SB_PAINT,pivot,vadd(pivot,V(0,.94f,-1.63f)),.12f,6,iron,true);
+  cone_rotated(PI_F*.25f,SB_PAINT,V(x,24.14f,z),6.1f,4.8f,4,copper,copper);
+  for (int i=-2; i<=2; i++)
+    cyl(SB_PAINT,V(x-4.32f,24.14f,z+2.15f*i),V(x,28.94f,z),.082f,5,iron,false);
+  cyl(SB_METAL,V(x,28,z),V(x,31,z),.105f,6,iron,true);
+}
+
 /* a city building: facade (or brick, or glass) walls, a shopfront band with an awning, a cornice, a roof with its
  * parapet and its plant; yaw turns it, its front (shops) faces +F */
 static void building(float x, float z, float yaw, float w, float d, float h, int style, const float col[3], bool shops, float uo) {
@@ -218,12 +264,15 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   float s, c;
   cw_sincos(yaw, &s, &c);
   v3 F = V(s, 0, c), R = V(c, 0, -s);
+  bool distant = MOOD == scenery_mood_of(PARK_PLAZA) && x*x+z*z > 125*125;
   float base = shops ? 4.0f : 0.0f;
   if (shops) {
     /* the ground floor: shop glass set back a little, piers between, an awning over each shop */
     wbox(SB_SHOP, V(x, 2.0f, z), yaw, V(w * 0.5f - 0.2f, 2.0f, d * 0.5f - 0.2f), WHITE, uo, false, false);
     int n = (int)(w / 7.0f);
-    for (int i = 0; i <= n; i++) {
+    /* Keep the seeded colour sequence intact when omitting distant trim. */
+    if (distant) for (int i=0; i<n; i++) (void)rnd();
+    for (int i = 0; !distant && i <= n; i++) {
       float t = -w * 0.5f + w * (float)i / (float)(n > 0 ? n : 1);
       v3 p = vadd(V(x, 2.0f, z), vadd(vmul(R, t), vmul(F, d * 0.5f - 0.05f)));
       wbox(SB_CONC, p, yaw, V(0.35f, 2.0f, 0.3f), OFFWHITE, 0, false, false);
@@ -261,7 +310,7 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   float hh = (h - base) * 0.5f;
   wbox(wall, V(x, base + hh, z), yaw, V(w * 0.5f, hh, d * 0.5f), col, uo, false, false);
   if (style == 1 && shops && MOOD->windows_lit > 0) apartments(V(x,0,z),yaw,w,d,h,uo);
-  if (style == 0 && shops) {
+  if (style == 0 && shops && !distant) {
     /* depth on the near facades: a sill course at every floor and piers between the bays, standing out of the wall */
     for (float y = 7.0f; y < h - 1.0f; y += 3.5f)
       for (int e = 0; e < 2; e++) {
@@ -275,20 +324,26 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
       }
   }
   /* the cornice and the roof, its parapet and its plant */
-  wbox(SB_CONC, V(x, h + 0.25f, z), yaw, V(w * 0.5f + 0.3f, 0.25f, d * 0.5f + 0.3f), OFFWHITE, 0, false, true);
-  wbox(SB_ROOF, V(x, h + 0.45f, z), yaw, V(w * 0.5f, 0.02f, d * 0.5f), OFFWHITE, 0, true, false);
-  for (int e = 0; e < 4; e++) {
-    v3 n = e == 0 ? R : e == 1 ? vmul(R, -1) : e == 2 ? F : vmul(F, -1);
-    float off = e < 2 ? w * 0.5f : d * 0.5f, len = e < 2 ? d * 0.5f : w * 0.5f;
-    v3 p = vadd(V(x, h + 0.85f, z), vmul(n, off + 0.12f));
-    wbox(SB_CONC, p, yaw + (e < 2 ? 0 : PI_F * 0.5f), V(0.15f, 0.4f, len + 0.25f), OFFWHITE, 0, true, false);
+  if (distant) {
+    /* From street level the four parapets read as a single silhouette. */
+    wbox(SB_CONC,V(x,h+.61f,z),yaw,V(w*.5f+.24f,.64f,d*.5f+.24f),OFFWHITE,0,true,false);
+  } else {
+    wbox(SB_CONC, V(x, h + 0.25f, z), yaw, V(w * 0.5f + 0.3f, 0.25f, d * 0.5f + 0.3f), OFFWHITE, 0, false, true);
+    wbox(SB_ROOF, V(x, h + 0.45f, z), yaw, V(w * 0.5f, 0.02f, d * 0.5f), OFFWHITE, 0, true, false);
+    for (int e = 0; e < 4; e++) {
+      v3 n = e == 0 ? R : e == 1 ? vmul(R, -1) : e == 2 ? F : vmul(F, -1);
+      float off = e < 2 ? w * 0.5f : d * 0.5f, len = e < 2 ? d * 0.5f : w * 0.5f;
+      v3 p = vadd(V(x, h + 0.85f, z), vmul(n, off + 0.12f));
+      wbox(SB_CONC, p, yaw + (e < 2 ? 0 : PI_F * 0.5f), V(0.15f, 0.4f, len + 0.25f), OFFWHITE, 0, true, false);
+    }
   }
   int units = 1 + (int)(rnd() * 3);
   for (int i = 0; i < units; i++) {
     v3 p = vadd(V(x, h + 1.2f, z), vadd(vmul(R, rr(-w * 0.3f, w * 0.3f)), vmul(F, rr(-d * 0.3f, d * 0.3f))));
-    wbox(SB_METAL, p, yaw, V(rr(0.8f, 1.6f), 0.75f, rr(0.8f, 1.4f)), STEEL, 0, true, false);
+    v3 half = V(rr(0.8f, 1.6f), 0.75f, rr(0.8f, 1.4f));
+    if (!distant) wbox(SB_METAL, p, yaw, half, STEEL, 0, true, false);
   }
-  if (style == 1 && rnd() < 0.5f) { /* a water tank on legs */
+  if (style == 1 && rnd() < 0.5f && !distant) { /* a water tank on legs */
     v3 p = vadd(V(x, h + 0.45f, z), vadd(vmul(R, w * 0.2f), vmul(F, -d * 0.2f)));
     static const float tank[3] = { 0.55f, 0.4f, 0.28f };
     for (int l = 0; l < 4; l++) {
@@ -1251,6 +1306,7 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
           /* the rows facing along x stop short of the corners the rows facing along z hold */
           if (side >= 2 && fabsf(t) > len * 0.5f - dep - 3) continue;
           float h = hmin + (hmax - hmin) * (1 - near) * rnd() + rr(0, 10) + (rnd() < 0.15f ? rr(10, 30) * (1 - near) : 0);
+          bool station = G_PARK == PARK_PLAZA && bi == 1 && bj == 0 && side == 2 && i == n/2;
           if (neon) {
             float rise = sh01((int)px,(int)pz,47);
             h = 9 + rise*rise*10 + (1-near)*(h-12)*.64f;
@@ -1264,9 +1320,15 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
             h = 10 + scale*scale*14 + (1-near)*(h-12);
             float gray = style == 1 ? .41f : .71f;
             for (int a=0; a<3; a++) dusk[a] = .46f*col[a]+.54f*gray;
+            if (near > .7f) {
+              float shade = .51f+.29f*sh01((int)px,(int)pz,722);
+              for (int a=0; a<3; a++) dusk[a] *= shade;
+            }
+            if (station) h = 14;
             col = dusk;
           }
           building(px, pz, yaw, seg - 1.0f, dep, h, style, col, near > 0.3f, rr(0, 64));
+          if (station) plaza_station(pz,px-dep*.5f,seg-1);
           if (neon && near > 0.4f && rnd() < 0.7f) {
             /* a blade sign out from the facade, lit */
             float s, c;
@@ -1286,7 +1348,6 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
 }
 
 static bool beach_skip(float x, float z) { (void)z; return x > G_HI.x - 2; }
-static bool city_skip(float x, float z) { return rect_dist(x, z) < 420; }
 
 /* Inlaid sunrise and paired racing stripes through the two quarter-pipe approaches.
  * World UVs keep the finish continuous across the bands. */
@@ -1805,10 +1866,8 @@ static void set_plaza(cw_node parent) {
     forest(parent, broadleaf_geo(), pxz, 7, 23, 1.24f, true);
     FOREST_Y = NULL;
   }
-  static float far[2 * 600];
-  RNG = 991;
-  int m = scatter(far, 600, 300, 420, 1100, 500, city_skip);
-  forest(parent, broadleaf_geo(), far, m, 22, 1.8f, false);
+  /* The city blocks and skyline occlude the ground beyond the ring. Keep
+   * the multi-layer maple crowns only along the playable streets. */
   static const float tint[3] = { 0.62f, 0.68f, 0.78f };
   skyline(parent, 160, tint);
 }
