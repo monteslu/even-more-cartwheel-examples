@@ -265,6 +265,31 @@ static int cmd_links(void) {
     for (int t=0;t<TPS && r.cb.n;t++) sk_step(&r,&k,&NOIN);
     EXPECT(r.last_banked==value && value>0);
   }
+  /* Follow the timing strip all the way out of the quarter and across
+   * flat ground. The last flip must bank the original relay, not start over. */
+  {
+    skater r={0};
+    sk_spawn(&r,&k,3);
+    bool pump=false, spring=false;
+    char line[256]={0};
+    for (int t=0;t<12*TPS && !r.last_banked && !r.bails;t++) {
+      input pad={0};
+      if (!r.airs && r.st==SK_ROLL) pad.sy=1;
+      if (r.st==SK_AIR && !spring) {
+        if (r.flip<0) pad.flip=true;
+        if (r.flip==0 && r.flip_t==FLIPS[0].len-3) pad.flip=true,pad.sy=-1;
+        float eta=sk_drop_eta(&r,&k);
+        if (eta>=0 && eta<=PUMP_TICKS*TICK_DT) pump=true;
+      }
+      pad.manual=pump && !r.manual && !spring;
+      if (r.manual && r.spring_t==SPRING_TICKS) pad.flip=true,spring=true;
+      sk_step(&r,&k,&pad);
+      if (r.cb.n) sk_combo_text(&r,line,sizeof line);
+    }
+    printf("North Quarter: %s = %d\n",line,r.last_banked);
+    EXPECT(spring && !r.bails && r.last_banked>=6000);
+    EXPECT(strstr(line,"Flip Relay") && strstr(line,"Drop Pump") && strstr(line,"Spring Pop"));
+  }
   /* A flat flip runs out of air before Double Heelroll finishes. */
   {
     skater r=wall_start;

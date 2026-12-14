@@ -57,6 +57,10 @@ strip reaches gold, tap down and flip together for a Shove Spin. Finish both
 rotations for 175 extra points and another combo step. You can pair any two
 different flips if you have enough air. Land the line to keep the points.
 
+**North Quarter challenge.** Chain Flip Relay into Drop Pump. On the way down
+press manual on gold and hold through the transition. Center the balance meter,
+wait for Spring Pop to charge and flip out to bank all seven steps. Aim for 6,000.
+
 **Late Release.** Hold a grab for a fifth of a second. Release in the gold zone just before
 the wheels touch down for an extra 150 points and a combo step on a clean landing.
 Let go earlier to keep the ordinary grab points. Hold through touchdown and you bail.

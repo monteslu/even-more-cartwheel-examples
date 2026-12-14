@@ -246,6 +246,13 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   bool done = S->last_line && !(S->last_line & (1u << i));
   int flip_len = s->st == SK_AIR && s->flip >= 0 ? FLIPS[s->flip].len : 0;
   bool catching = flip_len && s->flip_t < flip_len;
+  /* A relay can finish only a few ticks before re-entry. Switch to
+   * the pump cue on descent if a grab would leave less than the full
+   * release window after its minimum hold. */
+  float drop = s->st == SK_AIR && s->vert && s->peak_y - s->takeoff_y > DROP_HEIGHT ?
+               sk_drop_eta(s,&S->k) : -1;
+  if (catching && s->relay && drop >= 0 && drop <= (flip_len-s->flip_t+GRAB_HOLD_TICKS+GRAB_RELEASE_TICKS)*TICK_DT)
+    catching = false;
   bool grabbing = s->st == SK_AIR && s->grab >= 0;
   bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
   bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
@@ -331,7 +338,7 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
       timing_strip(cx,cy-7*u,help.x*.8f,(float)s->flip_t/flip_len,(float)GRAB_BUFFER_TICKS/flip_len,u,ink);
       cy -= 14*u;
     } else if (grabbing || (link && s->vert)) {
-      float left = grabbing ? grab_eta : sk_drop_eta(s,&S->k);
+      float left = grabbing ? grab_eta : drop;
       int window = grabbing ? GRAB_RELEASE_TICKS : PUMP_TICKS;
       if (left >= 0) {
         timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,window*TICK_DT/.5f,u,ink);
