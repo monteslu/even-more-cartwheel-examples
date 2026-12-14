@@ -60,10 +60,16 @@ static float rr(float a, float b) { return a + (b - a) * rnd(); }
 enum { SB_FACADE, SB_BRICK, SB_CURTAIN, SB_ROOF, SB_CONC, SB_TILE, SB_ASPH, SB_PAINT, SB_METAL, SB_WOOD, SB_CORR, SB_LUMBER, SB_CAR, SB_UNDERCAR, SB_GLOW, SB_LEAF,
        SB_SHOP, SB_FOLIAGE, SB_COUNT };
 static mesh_build SB[SB_COUNT];
-static float TU[SB_COUNT] = { 32, 6, 12, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
-static float TV[SB_COUNT] = { 28, 6, 14, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
+static float TU[SB_COUNT] = { 32, 6, 12, 8, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
+static float TV[SB_COUNT] = { 28, 6, 14, 8, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
 
 static const scenery_mood *MOOD;
+static int G_PARK;
+
+/* Snap texture edges and projecting trim to the same complete bays. */
+static float bays(float span, float pitch) {
+  return fmaxf(1, floorf(span / pitch + .5f));
+}
 
 /* a box, turned by yaw about y, its sides mapped in metres along the wall (u) and up (v), its top in plan; uo offsets
  * the wall's u so neighbours do not repeat the same windows */
@@ -80,13 +86,24 @@ static void wbox(int sb, v3 c, float yaw, v3 h, const float col[3], float uo, bo
     v3 t = f == 0 ? F : f == 1 ? vmul(F, -1) : f == 2 ? vmul(R, -1) : R;
     float hn = f < 2 ? h.x : h.z, ht = f < 2 ? h.z : h.x;
     v3 o = vadd(c, vmul(n, hn));
+    /* Plaza cameras stay within the 42 m fence plus the chase arm. A wall facing
+     * away from that entire square never contributes to a view or a shadow. */
+    if (G_PARK == PARK_PLAZA && vdot(o, n) > 60 * (fabsf(n.x) + fabsf(n.z))) continue;
+    /* The longest roof runs east-west. Allow a full chase arm beyond
+     * the fence in either direction before dropping outward faces. */
+    if (G_PARK == PARK_ROOFS && vdot(o,n) > 105*fabsf(n.x)+55*fabsf(n.z)) continue;
     float u0 = uo + (f == 1 || f == 3 ? 40 : 0);
     v3 P[4] = { vadd(o, vadd(vmul(t, -ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, h.y, 0))),
                 vadd(o, vadd(vmul(t, -ht), V(0, h.y, 0))) };
     int v[4];
     for (int i = 0; i < 4; i++) {
       float along = (i == 1 || i == 2) ? 2 * ht : 0, up = (i >= 2) ? P[i].y : P[0].y;
-      v[i] = mb_vert(b, P[i], n, (u0 + along) / tu, up / tv);
+      if ((sb == SB_FACADE || sb == SB_SHOP) && G_PARK == PARK_ROOFS) {
+        float pitch = sb == SB_SHOP ? 2.4f : 4;
+        along = 4 * (floorf(u0 / 4) + (along > 0 ? bays(2*ht,pitch) : 0));
+        up = i >= 2 ? 3.5f * bays(2*h.y,3.5f) : 0;
+        v[i] = mb_vert(b, P[i], n, along / TU[SB_FACADE], up / TV[SB_FACADE]);
+      } else v[i] = mb_vert(b, P[i], n, (u0 + along) / tu, up / tv);
       mb_color(b, v[i], l.r, l.g, l.b);
     }
     mb_quad(b, v[0], v[3], v[2], v[1]);
@@ -177,6 +194,94 @@ static const float NEON[6][3] = { { 1.0f, 0.2f, 0.6f }, { 0.2f, 0.9f, 1.0f }, { 
 
 /* ── pieces ───────────────────────────────────────────────────────────── */
 
+/* One outward-facing pane per light. Use the same batch for the tower
+ * offices and the apartments, even when only one floor is occupied. */
+static void pane(v3 p, v3 right, v3 front, float w, float h, const float col[3]) {
+  t3_color l = lin(col[0],col[1],col[2]);
+  mesh_build *b = &SB[SB_GLOW];
+  int v[4];
+  for (int k=0; k<4; k++) {
+    v3 q = vmad(p,right,k==0 || k==3 ? -w : w);
+    q.y += k<2 ? -h : h;
+    v[k] = mb_vert(b,q,front,0,0);
+    mb_color(b,v[k],l.r,l.g,l.b);
+  }
+  mb_quad(b,v[0],v[1],v[2],v[3]);
+}
+
+/* Cast iron fire escapes on the inward walls of the first block.
+ * Alternate the flights and leave the opposite end clear for the landing. */
+static void escape_stairs(v3 wall, v3 right, v3 front, float yaw, float h) {
+  static const float iron[]={.10f,.135f,.18f}, rail[]={.37f,.26f,.19f};
+  v3 outer=vmad(wall,front,1.47f);
+  int side=1;
+  for (float y=3.92f; y<h-.1f; y+=3, side=-side) {
+    v3 deck=vmad(wall,front,.76f);
+    deck.y=y;
+    if (y<4) wbox(SB_METAL,deck,yaw,V(2.94f,.09f,.76f),iron,0,true,true);
+    else for (int e=-1;e<=1;e+=2) {
+      /* Keep the stairwell open between the two landings. */
+      wbox(SB_METAL,vmad(deck,right,2.42f*e),yaw,V(.52f,.09f,.76f),iron,0,true,true);
+      wbox(SB_METAL,vmad(deck,front,.62f*e),yaw,V(1.9f,.09f,.14f),iron,0,true,true);
+    }
+    outer.y=y;
+    for (int j=-6;j<=6;j++) {
+      v3 post=vmad(outer,right,j*.48f);
+      cyl(SB_METAL,post,vadd(post,V(0,1.06f,0)),j%3 ? .024f : .046f,4,iron,false);
+    }
+    for (int j=1;j<=2;j++){
+      v3 mid=vadd(outer,V(0,j*.52f,0));
+      wbox(SB_METAL,mid,yaw,V(2.94f,.041f,.046f),j==1 ? iron : rail,0,true,true);
+    }
+    for(int e=-1;e<=1;e+=2){
+      v3 end=vmad(deck,right,e*2.88f);
+      wbox(SB_METAL,vadd(end,V(0,1.04f,0)),yaw,V(.04f,.045f,.75f),rail,0,true,true);
+      cyl(SB_METAL,vmad(end,front,.58f),vadd(vmad(end,front,-.76f),V(0,-.96f,0)),.058f,5,iron,false);
+    }
+    if (y+3>=h-.1f) break;
+    v3 start=vmad(deck,right,-1.9f*side), step=V(0,3,0);
+    step=vmad(step,right,3.8f*side);
+    for(int j=1;j<14;j++)
+      wbox(SB_METAL,vmad(start,step,j/14.f),yaw,V(.15f,.036f,.44f),iron,0,true,true);
+    for (int e=-1;e<=1;e+=2) {
+      v3 a=vmad(start,front,e*.44f);
+      cyl(SB_METAL,a,vadd(a,step),.077f,5,iron,false);
+    }
+    v3 hand=vmad(start,front,.44f);
+    for(int j=0;j<=4;j++){
+      v3 a=vmad(hand,step,j*.25f);
+      cyl(SB_METAL,a,vadd(a,V(0,.91f,0)),.036f,4,iron,false);
+    }
+    hand.y+=.91f;
+    cyl(SB_METAL,hand,vadd(hand,step),.048f,5,rail,false);
+  }
+}
+
+/* Window caps repeat at the same two metre spacing as the brick
+ * texture. Leave the corners free for the downpipes. */
+static void masonry(v3 wall, v3 right, v3 front, float yaw, float w, float h, float off) {
+  static const float stone[]={.58f,.49f,.40f}, iron[]={.135f,.19f,.22f};
+  for (int j=1; 3*j+2.45f<h; j++) {
+    for (int i=0; i<w*.5f+1; i++) {
+      float u=2*i+1-off;
+      if (u<.6f || u>w-.6f) continue;
+      v3 p=vmad(wall,right,w*.5f-u);
+      p.y=3*j+1;
+      wbox(SB_CONC,p,yaw,V(.54f,.066f,.145f),stone,0,true,true);
+      p.y+=1.54f;
+      wbox(SB_CONC,p,yaw,V(.52f,.11f,.087f),stone,0,true,true);
+    }
+  }
+  for(int side=-1;side<=1;side+=2){
+    v3 p=vmad(vmad(wall,right,side*(w*.5f-.20f)),front,.17f);
+    cyl(SB_METAL,p,vadd(p,V(0,h,0)),.085f,7,iron,false);
+    for(float y=3;y<h;y+=3)
+      wbox(SB_METAL,vadd(p,V(0,y,0)),yaw,V(.12f,.07f,.23f),iron,0,true,true);
+  }
+  wbox(SB_METAL,vadd(wall,V(0,h,0)),yaw,V(w*.5f+.32f,.11f,.38f),iron,0,true,true);
+  wbox(SB_CONC,vadd(wall,V(0,h+.48f,0)),yaw,V(w*.5f+.42f,.095f,.46f),stone,0,true,true);
+}
+
 /* Only a few apartments have their lights on. Match the glass in
  * g_brick and leave a dark strip for a blind above each lit pane. */
 static void apartments(v3 center, float yaw, float width, float depth, float h, float uo) {
@@ -187,6 +292,12 @@ static void apartments(v3 center, float yaw, float width, float depth, float h, 
   int side = center.x*s+center.z*c < 0 ? 1 : -1;
   v3 wall = vadd(center,vmul(front,side*(depth*.5f+.035f)));
   float off = uo - 2*floorf(uo*.5f);
+  bool close = G_PARK==PARK_ROOFS && fabsf(center.x-10)<106 && fabsf(center.z)<75 &&
+               width>10 && vdot(center,front)<0;
+  if (close) {
+    masonry(wall,right,front,yaw,width,h,off);
+    escape_stairs(wall,right,front,yaw,h);
+  }
   for (int i=0; i<width*.5f+1; i++) {
     float u = 2*i+1-off;
     if (u < .48f || u > width-.48f) continue;
@@ -197,18 +308,58 @@ static void apartments(v3 center, float yaw, float width, float depth, float h, 
       v3 p = vadd(wall,vmul(right,side*(width*.5f-u)));
       p.y = 3*j+1.05f+half;
       const float *col = lit>.92f ? cool : warm;
-      t3_color l = lin(col[0],col[1],col[2]);
-      mesh_build *b = &SB[SB_GLOW];
-      int v[4];
-      for (int k=0; k<4; k++) {
-        v3 q = vadd(p,vmul(right,(k==0 || k==3 ? -.39f : .39f)*side));
-        q.y += k<2 ? -half : half;
-        v[k] = mb_vert(b,q,vmul(front,side),0,0);
-        mb_color(b,v[k],l.r,l.g,l.b);
-      }
-      mb_quad(b,v[0],v[1],v[2],v[3]);
+      if (close) {
+        for (int e=-1;e<=1;e+=2)
+          pane(vmad(p,right,e*.211f),right,front,.179f,half,col);
+      } else pane(p,vmul(right,side),vmul(front,side),.39f,half,col);
     }
   }
+}
+
+/* The station marks the fountain side of Civic Plaza. Its clock faces -X,
+ * visible above the maples even from the fountain ledge approach. */
+static void plaza_station(float z, float front, float w) {
+  static const float brick[] = {.48f,.225f,.15f}, stone[] = {.68f,.53f,.38f};
+  static const float iron[] = {.065f,.105f,.13f}, copper[] = {.11f,.34f,.32f};
+  float x = front + 2.6f;
+  wbox(SB_BRICK,V(x,14,z),0,V(3.9f,10,3.8f),brick,0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    float edge = z+side*3.68f;
+    wbox(SB_CONC,V(x-3.96f,14,edge),0,V(.21f,10,.31f),stone,0,true,true);
+    /* Recessed concourse glazing behind the stone mullions. */
+    float half = (w*.5f-4)*.5f;
+    float wing = z+side*(4+half);
+    wbox(SB_CURTAIN,V(front-.2f,8,wing),0,V(.12f,3.7f,half),copper,0,true,true);
+    for (int j=-2; j<=2; j++)
+      wbox(SB_CONC,V(front-.42f,8,wing+j*half*.46f),0,V(.18f,3.8f,.17f),stone,0,true,true);
+    wbox(SB_PAINT,V(front-.4f,11.9f,wing),0,V(.44f,.22f,half),iron,0,true,true);
+  }
+  for (int i=-2; i<=2; i++) {
+    float bx = z+1.26f*i;
+    wbox(SB_PAINT,V(x-3.94f,9.9f,bx),0,V(.06f,5.5f,.49f),iron,0,true,true);
+    wbox(SB_CURTAIN,V(x-4.02f,10,bx),0,V(.04f,5.2f,.32f),copper,0,true,true);
+  }
+  for (int i=0; i<2; i++) {
+    float y = 16.3f+7.4f*i;
+    wbox(SB_PAINT,V(x,y,z),0,V(4.32f,.24f,4.22f),iron,0,true,true);
+    wbox(SB_CONC,V(x,y+.32f,z),0,V(4.46f,.12f,4.36f),stone,0,true,true);
+  }
+  static const float ivory[] = {.67f,.58f,.44f};
+  v3 face = V(x-4.26f,20,z);
+  cyl(SB_PAINT,vadd(face,V(.42f,0,0)),face,2.97f,32,iron,true);
+  cyl(SB_PAINT,face,vadd(face,V(-.07f,0,0)),2.62f,32,ivory,true);
+  for (int i=0; i<12; i++) {
+    float s,c;
+    cw_sincos(i*PI_F/6,&s,&c);
+    cyl(SB_PAINT,vadd(face,V(-.1f,2*c,2*s)),vadd(face,V(-.1f,2.43f*c,2.43f*s)),.115f,5,iron,true);
+  }
+  v3 pivot = vadd(face,V(-.18f,0,0));
+  cyl(SB_PAINT,pivot,vadd(pivot,V(0,.81f,1.12f)),.16f,6,iron,true);
+  cyl(SB_PAINT,pivot,vadd(pivot,V(0,.94f,-1.63f)),.12f,6,iron,true);
+  cone_rotated(PI_F*.25f,SB_PAINT,V(x,24.14f,z),6.1f,4.8f,4,copper,copper);
+  for (int i=-2; i<=2; i++)
+    cyl(SB_PAINT,V(x-4.32f,24.14f,z+2.15f*i),V(x,28.94f,z),.082f,5,iron,false);
+  cyl(SB_METAL,V(x,28,z),V(x,31,z),.105f,6,iron,true);
 }
 
 /* a city building: facade (or brick, or glass) walls, a shopfront band with an awning, a cornice, a roof with its
@@ -218,12 +369,16 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   float s, c;
   cw_sincos(yaw, &s, &c);
   v3 F = V(s, 0, c), R = V(c, 0, -s);
+  bool distant = MOOD == scenery_mood_of(PARK_PLAZA) && x*x+z*z > 125*125;
+  if (G_PARK==PARK_ROOFS && x*x+z*z>165*165) distant=true;
   float base = shops ? 4.0f : 0.0f;
   if (shops) {
     /* the ground floor: shop glass set back a little, piers between, an awning over each shop */
     wbox(SB_SHOP, V(x, 2.0f, z), yaw, V(w * 0.5f - 0.2f, 2.0f, d * 0.5f - 0.2f), WHITE, uo, false, false);
     int n = (int)(w / 7.0f);
-    for (int i = 0; i <= n; i++) {
+    /* Keep the seeded colour sequence intact when omitting distant trim. */
+    if (distant) for (int i=0; i<n; i++) (void)rnd();
+    for (int i = 0; !distant && i <= n; i++) {
       float t = -w * 0.5f + w * (float)i / (float)(n > 0 ? n : 1);
       v3 p = vadd(V(x, 2.0f, z), vadd(vmul(R, t), vmul(F, d * 0.5f - 0.05f)));
       wbox(SB_CONC, p, yaw, V(0.35f, 2.0f, 0.3f), OFFWHITE, 0, false, false);
@@ -261,34 +416,43 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   float hh = (h - base) * 0.5f;
   wbox(wall, V(x, base + hh, z), yaw, V(w * 0.5f, hh, d * 0.5f), col, uo, false, false);
   if (style == 1 && shops && MOOD->windows_lit > 0) apartments(V(x,0,z),yaw,w,d,h,uo);
-  if (style == 0 && shops) {
+  if (style == 0 && shops && !distant) {
     /* depth on the near facades: a sill course at every floor and piers between the bays, standing out of the wall */
-    for (float y = 7.0f; y < h - 1.0f; y += 3.5f)
+    bool dusk = G_PARK == PARK_ROOFS;
+    float storey = dusk ? (h-base)/bays(h-base,3.5f) : 3.5f;
+    float bay = dusk ? w/bays(w,4) : 4;
+    for (float y = dusk ? base+storey : 7; y < h-1; y += storey)
       for (int e = 0; e < 2; e++) {
         v3 n = e ? F : vmul(F, -1);
-        wbox(SB_CONC, vadd(V(x, y + 0.12f, z), vmul(n, d * 0.5f + 0.06f)), yaw, V(w * 0.5f, 0.1f, 0.08f), OFFWHITE, 0, true, true);
+        wbox(SB_CONC, vadd(V(x, y + 0.12f, z), vmul(n, d * 0.5f + 0.06f)), yaw, V(w * 0.5f, 0.1f, 0.08f), dusk ? STEEL : OFFWHITE, 0, true, true);
       }
-    for (float a = -w * 0.5f + 4.0f; a < w * 0.5f - 1.0f; a += 8.0f)
+    for (float a = -w*.5f+bay; a < w*.5f-1; a += 2*bay)
       for (int e = 0; e < 2; e++) {
         v3 n = e ? F : vmul(F, -1);
-        wbox(SB_FACADE, vadd(V(x, base + hh, z), vadd(vmul(n, d * 0.5f + 0.1f), vmul(R, a))), yaw, V(0.35f, hh, 0.1f), col, uo + a, false, false);
+        wbox(dusk ? SB_CONC : SB_FACADE, vadd(V(x, base + hh, z), vadd(vmul(n, d * 0.5f + 0.1f), vmul(R, a))), yaw, V(0.35f, hh, 0.1f), col, uo + a, false, false);
       }
   }
   /* the cornice and the roof, its parapet and its plant */
-  wbox(SB_CONC, V(x, h + 0.25f, z), yaw, V(w * 0.5f + 0.3f, 0.25f, d * 0.5f + 0.3f), OFFWHITE, 0, false, true);
-  wbox(SB_ROOF, V(x, h + 0.45f, z), yaw, V(w * 0.5f, 0.02f, d * 0.5f), OFFWHITE, 0, true, false);
-  for (int e = 0; e < 4; e++) {
-    v3 n = e == 0 ? R : e == 1 ? vmul(R, -1) : e == 2 ? F : vmul(F, -1);
-    float off = e < 2 ? w * 0.5f : d * 0.5f, len = e < 2 ? d * 0.5f : w * 0.5f;
-    v3 p = vadd(V(x, h + 0.85f, z), vmul(n, off + 0.12f));
-    wbox(SB_CONC, p, yaw + (e < 2 ? 0 : PI_F * 0.5f), V(0.15f, 0.4f, len + 0.25f), OFFWHITE, 0, true, false);
+  if (distant) {
+    /* From street level the four parapets read as a single silhouette. */
+    wbox(SB_CONC,V(x,h+.61f,z),yaw,V(w*.5f+.24f,.64f,d*.5f+.24f),OFFWHITE,0,true,false);
+  } else {
+    wbox(SB_CONC, V(x, h + 0.25f, z), yaw, V(w * 0.5f + 0.3f, 0.25f, d * 0.5f + 0.3f), OFFWHITE, 0, false, true);
+    wbox(SB_ROOF, V(x, h + 0.45f, z), yaw, V(w * 0.5f, 0.02f, d * 0.5f), OFFWHITE, 0, true, false);
+    for (int e = 0; e < 4; e++) {
+      v3 n = e == 0 ? R : e == 1 ? vmul(R, -1) : e == 2 ? F : vmul(F, -1);
+      float off = e < 2 ? w * 0.5f : d * 0.5f, len = e < 2 ? d * 0.5f : w * 0.5f;
+      v3 p = vadd(V(x, h + 0.85f, z), vmul(n, off + 0.12f));
+      wbox(SB_CONC, p, yaw + (e < 2 ? 0 : PI_F * 0.5f), V(0.15f, 0.4f, len + 0.25f), OFFWHITE, 0, true, false);
+    }
   }
   int units = 1 + (int)(rnd() * 3);
   for (int i = 0; i < units; i++) {
     v3 p = vadd(V(x, h + 1.2f, z), vadd(vmul(R, rr(-w * 0.3f, w * 0.3f)), vmul(F, rr(-d * 0.3f, d * 0.3f))));
-    wbox(SB_METAL, p, yaw, V(rr(0.8f, 1.6f), 0.75f, rr(0.8f, 1.4f)), STEEL, 0, true, false);
+    v3 half = V(rr(0.8f, 1.6f), 0.75f, rr(0.8f, 1.4f));
+    if (!distant) wbox(SB_METAL, p, yaw, half, STEEL, 0, true, false);
   }
-  if (style == 1 && rnd() < 0.5f) { /* a water tank on legs */
+  if (style == 1 && rnd() < 0.5f && !distant) { /* a water tank on legs */
     v3 p = vadd(V(x, h + 0.45f, z), vadd(vmul(R, w * 0.2f), vmul(F, -d * 0.2f)));
     static const float tank[3] = { 0.55f, 0.4f, 0.28f };
     for (int l = 0; l < 4; l++) {
@@ -575,7 +739,6 @@ typedef struct ground_fn {
   float mtn_r;      /* where the mountains start */
 } ground_fn;
 static v3 G_LO, G_HI;
-static int G_PARK;
 static ground_fn GF;
 
 static float rect_dist(float x, float z) {
@@ -601,11 +764,15 @@ static float ground_h(float x, float z) {
   float mtn = GF.mtn * sstep(0.35f, 0.85f, m);
   h += hills * sstep(GF.flat, GF.flat + 180, d) + mtn * sstep(GF.mtn_r, GF.mtn_r + 400, d);
   if (G_PARK == PARK_SUNNY && x > G_HI.x - 30) h *= sstep(G_HI.x + 8, G_HI.x - 30, x); /* no hills on the beach side */
-  if (G_PARK == PARK_MEGA && d > 58) {
+  if (G_PARK == PARK_MEGA) {
+    /* Scale the hills about the gravel datum. Scaling the clearance
+     * too put the gravel within the depth tolerance of the outer slabs,
+     * so plane separation lifted the whole runway through its paint. */
+    h = -.05f + (h + .05f)*.22f;
     /* A low apron of scree and a second range visible through the gaps. */
     float ridge = 1-fabsf(2*sfbm(x/120,z/105,4,345)-1);
     float rock = sfbm(x/38,z/41,3,359);
-    h += sstep(58,108,d)*(1-sstep(111,184,d))*rock*rock*15;
+    h += sstep(58,108,d)*(1-sstep(111,184,d))*rock*rock*23;
     h += sstep(132,246,d)*(1-sstep(251,385,d))*(2+ridge*ridge*10+rock*8);
   }
   if (G_PARK == PARK_BARN) {
@@ -628,6 +795,13 @@ static int ground_zone(float x, float z, float h, float col[3]) {
   for (int i = 0; i < 3; i++) col[i] = m->ground_near[i] + (m->ground_far[i] - m->ground_near[i]) * far;
   for (int i = 0; i < 3; i++) col[i] *= 0.85f + 0.3f * n;
   if (h > 60) for (int i = 0; i < 3; i++) col[i] += (m->rock[i] - col[i]) * sstep(60, 220, h);
+  if (G_PARK == PARK_MEGA) {
+    /* Dark dry washes wind between brighter fans of scree. */
+    float wash = sstep(.08f,.34f,fabsf(2*sfbm(x/79,z/95,3,123)-1));
+    float t = sstep(22,68,d);
+    float v = .59f+.33f*wash+.18f*sstep(0,11,h);
+    for (int i=0;i<3;i++) col[i] *= 1+t*(v-1);
+  }
   if (G_PARK == PARK_BARN && h > 100) {
     float snow = sstep(192,245,h+54*(n-.5f));
     for (int i=0; i<3; i++) col[i] += (.98f-col[i])*snow;
@@ -685,7 +859,9 @@ static void build_ground(cw_node parent, t3_material *mats[3]) {
     rad[i] = i == 1 ? r0 * 0.5f : r0 * 0.5f + (RMAX - r0 * 0.5f) * t * t;
   }
   mesh_build mb[3] = { { 0 }, { 0 }, { 0 } };
-  for (int i = 0; i < NR; i++)
+  /* The closed outer scarp hides the plain beyond it. Stop once
+   * the whole rim is over ground, retaining the near placement grid. */
+  for (int i = 0; i < NR && (G_PARK != PARK_MEGA || rad[i] < 300); i++)
     for (int j = 0; j < NA; j++) {
       float a0 = 2 * PI_F * (float)j / NA, a1 = 2 * PI_F * (float)(j + 1) / NA, s0, c0, s1, c1;
       cw_sincos(a0, &s0, &c0), cw_sincos(a1, &s1, &c1);
@@ -759,9 +935,13 @@ static t3_material *sb_material(int sb) {
     return m;
   case SB_CURTAIN: return tex_mat(TEX_CURTAIN, 0.25f, 0.3f, 0.4f, true);
   case SB_SHOP:
-    m = tex_mat(TEX_CURTAIN, 0.3f, 0.2f, 0.4f, true);
+    m = tex_mat(G_PARK == PARK_ROOFS ? TEX_FACADE : TEX_CURTAIN, 0.3f, 0.2f, 0.4f, true);
     m->emissive = lin(1.0f, 0.85f, 0.6f);
-    m->emissive_intensity = MOOD->windows_lit > 0 ? 0.25f : 0.05f;
+    if (G_PARK == PARK_ROOFS) {
+      t3_material_set_texture(m, T3_EMISSIVE_MAP, tex_get(TEX_FACADE_LIT)->map);
+      m->color = lin(.29f,.35f,.4f);
+      m->emissive_intensity = .24f;
+    } else m->emissive_intensity = MOOD->windows_lit > 0 ? 0.25f : 0.05f;
     return m;
   case SB_ROOF: return tex_mat(MAT_ROOF, 1, 0, 1.0f, true);
   case SB_CONC: return tex_mat(MAT_CONCRETE, 1, 0, 0.8f, true);
@@ -907,14 +1087,19 @@ static tree_geo pine_geo(void) {
     float y = 1.6f + 1.09f * tier, len = (3.45f - .29f*tier)*(.91f+.18f*sh01(tier,1,52));
     int nb = 6 - tier / 4;
     for (int k = 0; k < nb; k++) {
-      float a = 2 * PI_F * (float)k / (float)nb + (float)tier * 0.7f, sa, ca;
+      float a = 2*PI_F*(k+.45f*sh01(tier,k,63))/nb + tier*.7f, sa, ca;
       cw_sincos(a, &sa, &ca);
-      v3 out = V(ca, -.24f-.26f*sh01(tier,k,53), sa), side = V(-sa, 0, ca);
-      v3 c = vadd(V(0, y, 0), vmul(out, len * 0.5f));
-      v3 n = vnorm(V(ca * 0.6f, 0.8f, sa * 0.6f));
-      /* the card lies along the branch (u from the trunk), tilted up a little across it */
-      v3 ax = vmul(vnorm(out), len * 0.5f), ay = vmul(vnorm(vadd(vmul(side, 0.45f), V(0, 1, 0))), len * 0.42f); /* steep: a card lying flat vanishes edge on from the ground */
-      float shade = 0.6f + 0.045f * (float)tier;
+      /* Irregular sockets and hanging sprays break up the ladder of
+       * branches. Keep the bases on the trunk even on short boughs. */
+      float reach = len*(.73f+.42f*sh01(tier,k,61));
+      float socket = y+.81f*(sh01(tier,k,62)-.5f);
+      float slope = -.10f-.29f*sh01(tier,k,53)+.017f*tier;
+      v3 out = V(ca,slope,sa), side = V(-sa,0,ca);
+      v3 ax = vmul(out,reach*.5f);
+      v3 c = vadd(V(0,socket,0),ax);
+      v3 n = vnorm(V(ca*.76f,.72f,sa*.76f));
+      v3 ay = vmul(vnorm(vadd(vmul(side,.66f),V(0,1,0))),.21f+reach*.43f);
+      float shade = (.63f+.039f*tier)*(.8f+.37f*sh01(tier,k,64));
       card(&f, c, ax, ay, n, (t3_color){ nd.r * shade, nd.g * shade, nd.b * shade }, 0.8f);
     }
   }
@@ -936,10 +1121,20 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
     t3_mat4 mm;
     t3_quat q = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
     float width = G_PARK == PARK_PLAZA ? s*(.82f+.27f*sh01(i,8,seed)) : s;
-    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(width, s * (0.9f + 0.25f * sh01(i, 3, seed)), s));
+    float depth = s;
+    if (G_PARK == PARK_BARN) {
+      float girth = .79f+.54f*sh01(i,8,seed);
+      width = s*girth;
+      depth = width*(.88f+.22f*sh01(i,9,seed));
+    }
+    t3_mat4_compose(&mm, V(x, FOREST_Y ? FOREST_Y[i] : forest_floor(x,z) - 0.25f, z), q, V(width, s * (0.9f + 0.25f * sh01(i, 3, seed)), depth));
     t3_instanced_mesh_set_matrix_at(im, i, &mm);
     float k = 0.85f + 0.3f * sh01(i, 4, seed);
     t3_color tint = { k * (0.95f + 0.1f * sh01(i, 5, seed)), k, k * (0.9f + 0.15f * sh01(i, 6, seed)) };
+    if (G_PARK == PARK_BARN && m->alpha_test > 0) {
+      float sun = sh01(i,10,seed);
+      tint = (t3_color){ k*(.78f+.74f*sun), k*(.89f+.13f*sun), k*(1.26f-.58f*sun) };
+    }
     if (G_PARK == PARK_PLAZA && m->alpha_test > 0) {
       float gold = sh01(i,7,seed);
       tint = (t3_color){ k*1.32f, k*(.47f+.62f*gold), k*.84f };
@@ -953,8 +1148,7 @@ static void forest_part(cw_node parent, t3_geometry *g, t3_material *m, const fl
   cw_node3d_set_object(nd, &im->mesh.base);
   t3_release(im);
 }
-/* Two crossed profiles share the whole pine silhouette. Opaque tiers
- * retain a pointed crown when branch alpha would disappear in the mip chain. */
+/* Two crossed profiles share the whole pine silhouette. */
 static t3_geometry *far_geo(int leaf_tex) {
   mesh_build f = { 0 };
   bool pine = leaf_tex == TEX_PINECARD;
@@ -964,22 +1158,19 @@ static t3_geometry *far_geo(int leaf_tex) {
     float a = (float)i * PI_F / planes, sa, ca;
     cw_sincos(a, &sa, &ca);
     if (pine) {
-      for (int j=0; j<5; j++) {
-        /* Turn successive tiers so that their faces never coincide. */
-        cw_sincos(a+.52f*j,&sa,&ca);
-        float y = -1.4f+j*2.65f, w = 3.25f-.56f*j;
-        float tip = y+6.9f-.53f*j;
-        v3 n = V(-sa*.6f,.8f,ca*.6f);
-        /* Use the opaque needle patch of the same instanced material. */
-        int left = mb_vert(&f,V(-ca*w,y,-sa*w),n,.1f,.4f);
-        int right = mb_vert(&f,V(ca*w,y+.37f,sa*w),n,.1f,.6f);
-        int top = mb_vert(&f,V(0,tip,0),n,.51f,.54f);
-        float k = .56f+.11f*j;
-        mb_color(&f,left,.24f*k,.47f*k,.38f*k);
-        mb_color(&f,right,.35f*k,.56f*k,.42f*k);
-        mb_color(&f,top,.58f*k,.77f*k,.68f*k);
-        mb_tri(&f,left,right,top);
+      /* Two halves per plane let the outer needles catch light from
+       * opposite directions. The seam shares the darker central leader. */
+      int edge[2][3];
+      for (int row=0;row<2;row++) for (int j=-1;j<=1;j++) {
+        float r = j*3.56f;
+        v3 n = vnorm(V(-sa*.35f+ca*j,.68f,ca*.35f+sa*j));
+        int v = mb_vert(&f,V(ca*r,row ? 13.6f : -.66f,sa*r),n,(float)i*.5f+.25f+j*.245f,row ? .996f : .004f);
+        float light = (row ? 1.08f : .63f)*(j ? 1 : .77f);
+        mb_color(&f,v,light*.74f,light,light*.92f);
+        edge[row][j+1]=v;
       }
+      for (int j=0;j<2;j++)
+        mb_quad(&f,edge[0][j],edge[0][j+1],edge[1][j+1],edge[1][j]);
     } else {
       if (G_PARK == PARK_SUNNY && i < 2) {
         /* The distant broadleaf cards only depict the canopy. Give it
@@ -1024,7 +1215,17 @@ static void forest(cw_node parent, tree_geo tg, const float *xz, int n, uint32_t
     }
     if (nf > 0) {
       t3_geometry *fg = far_geo(tg.leaf_tex);
-      forest_part(parent, fg, ml, fxz, nf, seed + 1, scale, false);
+      t3_material *far_mat = ml;
+      if (tg.leaf_tex == TEX_PINECARD) {
+        far_mat = t3_mesh_standard_material_new(0xffffff);
+        far_mat->vertex_colors = true;
+        far_mat->roughness = .91f;
+        far_mat->side = T3_DOUBLE_SIDE;
+        far_mat->alpha_test = .42f;
+        t3_material_set_texture(far_mat,T3_MAP,tex_get(TEX_SPRUCE)->map);
+      }
+      forest_part(parent, fg, far_mat, fxz, nf, seed + 1, scale, false);
+      if (far_mat != ml) t3_release(far_mat);
       t3_release(fg);
     }
     t3_release(ml);
@@ -1117,6 +1318,33 @@ static void sea(cw_node parent, float x0, float shore) {
 
 /* ── each park's setting ─────────────────────────────────────────────── */
 
+/* Groups of lit desks separated by the vertical ribs. Only the two
+ * elevations facing the park can be seen on these diagonal blocks. */
+static void office_lights(float x,float z,float y,float h,float r) {
+  static const float warm[]={.82f,.59f,.31f}, cool[]={.45f,.63f,.82f};
+  for(int e=0;e<2;e++) {
+    v3 n=e ? V(x<0 ? 1 : -1,0,0) : V(0,0,z<0 ? 1 : -1);
+    v3 right=V(n.z,0,-n.x), wall=vmad(V(x,y,z),n,r+.08f);
+    int bays=(int)(r*.83f/2.4f);
+    if (!bays) continue;
+    float pitch=(r*.83f-.88f)/bays;
+    for(int j=0;3.5f*j+3<h;j++) {
+      int floor=(int)y+j;
+      unsigned seed=sh((int)x,(int)z,750+e);
+      if(sh01(0,floor,seed)<.33f) continue;
+      for(int side=-1;side<=1;side+=2) {
+        float lit=sh01(side,floor,seed);
+        for(int b=0;b<bays;b++) {
+          if(sh01(side*(b+2),floor,seed)>.18f+.68f*lit) continue;
+          v3 p=vmad(wall,right,side*(.44f+pitch*(b+.5f)));
+          p.y+=3.5f*j+1.74f;
+          pane(p,right,n,pitch*.414f,.77f,lit>.64f ? warm : cool);
+        }
+      }
+    }
+  }
+}
+
 /* The spires each own a whole block. Their setbacks and vertical ribs
  * break up the rows of flat roofs. A single beacon marks the very top. */
 static void spire(float x, float z, float height, int tiers) {
@@ -1125,6 +1353,7 @@ static void spire(float x, float z, float height, int tiers) {
   float y = 0, r = 16;
   for (int i=0; i<tiers; i++) {
     float h = i ? 9 : height - 9*(tiers-1);
+    if (G_PARK==PARK_ROOFS) office_lights(x,z,y,h,r);
     wbox(SB_CURTAIN,V(x,y+h*.5f,z),0,V(r,h*.5f,r),glass,0,true,false);
     wbox(SB_GLOW,V(x,y+h-.6f,z),0,V(r+.12f,.26f,r+.12f),gold,0,false,false);
     for (int side=-1; side<=1; side+=2) {
@@ -1219,6 +1448,7 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
           /* the rows facing along x stop short of the corners the rows facing along z hold */
           if (side >= 2 && fabsf(t) > len * 0.5f - dep - 3) continue;
           float h = hmin + (hmax - hmin) * (1 - near) * rnd() + rr(0, 10) + (rnd() < 0.15f ? rr(10, 30) * (1 - near) : 0);
+          bool station = G_PARK == PARK_PLAZA && bi == 1 && bj == 0 && side == 2 && i == n/2;
           if (neon) {
             float rise = sh01((int)px,(int)pz,47);
             h = 9 + rise*rise*10 + (1-near)*(h-12)*.64f;
@@ -1232,9 +1462,15 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
             h = 10 + scale*scale*14 + (1-near)*(h-12);
             float gray = style == 1 ? .41f : .71f;
             for (int a=0; a<3; a++) dusk[a] = .46f*col[a]+.54f*gray;
+            if (near > .7f) {
+              float shade = .51f+.29f*sh01((int)px,(int)pz,722);
+              for (int a=0; a<3; a++) dusk[a] *= shade;
+            }
+            if (station) h = 14;
             col = dusk;
           }
           building(px, pz, yaw, seg - 1.0f, dep, h, style, col, near > 0.3f, rr(0, 64));
+          if (station) plaza_station(pz,px-dep*.5f,seg-1);
           if (neon && near > 0.4f && rnd() < 0.7f) {
             /* a blade sign out from the facade, lit */
             float s, c;
@@ -1254,7 +1490,6 @@ static void city(float ring, float block, float street, float r1, float hmin, fl
 }
 
 static bool beach_skip(float x, float z) { (void)z; return x > G_HI.x - 2; }
-static bool city_skip(float x, float z) { return rect_dist(x, z) < 420; }
 
 /* Inlaid sunrise and paired racing stripes through the two quarter-pipe approaches.
  * World UVs keep the finish continuous across the bands. */
@@ -1493,6 +1728,63 @@ static void seawall(void) {
   }
 }
 
+/* Beyond the coping, a public beach park. Keep the path continuous
+ * from the west street to the planks, with open gaps in the planting. */
+static void beach_park(void) {
+  static const float sand[] = {.92f,.82f,.63f}, path[] = {.78f,.72f,.64f};
+  static const float tape[] = {.08f,.39f,.45f}, pad[] = {.99f,.34f,.12f};
+  static const float cord[] = {.19f,.17f,.15f};
+  for (int side=-1;side<=1;side+=2) {
+    float z = side*62;
+    flat(SB_PAINT,-43,side*49-2,43,side*49+2,.01f,path);
+    for (int i=0;i<3;i++) {
+      float x = 23-23*i;
+      flat(SB_PAINT,x-10,z-7,x+10,z+7,.012f,sand);
+      for (int k=-1;k<=1;k+=2) {
+        float p = x+8*k, q = z+4*k;
+        flat(SB_PAINT,p-.06f,z-4,p+.06f,z+4,.033f,tape);
+        flat(SB_PAINT,x-8,q-.06f,x+8,q+.06f,.033f,tape);
+        cyl(SB_METAL,V(x,0,z+5*k),V(x,2.65f,z+5*k),.068f,6,WHITE,true);
+        cyl(SB_PAINT,V(x,0,z+5*k),V(x,1.6f,z+5*k),.15f,6,pad,true);
+      }
+      /* A contrasting top band keeps the nets visible at ramp height. */
+      for (int j=0;j<=5;j++)
+        wbox(SB_PAINT,V(x,1.44f+.2f*j,z),0,V(.018f,j==5?.053f:.018f,5),j==5?WHITE:cord,0,true,true);
+      for (int j=-15;j<=15;j++)
+        wbox(SB_PAINT,V(x,1.94f,z+.3f*j),0,V(.015f,.5f,.015f),cord,0,false,false);
+    }
+    for (int i=0;i<10;i++) {
+      float x = -36+8*i;
+      if (i%3!=2) {
+        float edge = side*45;
+        for (int j=-3;j<=3;j++) {
+          float dz = rr(-.65f,.65f), r = rr(.45f,1.16f);
+          shrub(x+j,-.06f,edge+dz,r);
+        }
+        if (i%3==0) {
+          float height = rr(6,10), lean = rr(0,6);
+          palm(x,edge,height,lean);
+        }
+        for (int k=-1;k<=1;k+=2) {
+          wbox(SB_WOOD,V(x,.46f,side*73+k*.8f),0,V(1.35f,.06f,.22f),sand,0,true,true);
+          for (int leg=-1;leg<=1;leg+=2)
+            wbox(SB_METAL,V(x+leg,.16f,side*73+k*.8f),0,V(.08f,.24f,.16f),tape,0,false,false);
+        }
+        wbox(SB_WOOD,V(x,.82f,side*73),0,V(1.35f,.08f,.44f),sand,0,true,true);
+        cyl(SB_WOOD,V(x,0,side*73),V(x,3,side*73),.08f,6,WHITE,false);
+        cone(SB_PAINT,V(x,2.5f,side*73),2.6f,.63f,12,i%2?tape:pad,WHITE);
+      }
+      float d = side*rr(81,100);
+      float height = rr(7,14), lean = rr(0,6);
+      palm(x,d,height,lean);
+      for (int j=0;j<10;j++) {
+        float dx = rr(-5,5), dz = rr(-4,4), r = rr(1,3);
+        shrub(x+dx,-.07f,d+dz,r);
+      }
+    }
+  }
+}
+
 static void set_sunny(cw_node parent) {
   seawall();
   beach_seal();
@@ -1640,6 +1932,8 @@ static void set_sunny(cw_node parent) {
       if (row == 0 && rnd() < 0.5f) palm(x + d * 0.5f + 3, z + w + 0.5f, rr(6, 9), rr(0, 6));
       z += w + rr(0.5f, 3);
     }
+  RNG = 7832;
+  beach_park();
   /* hills behind the town: scrub and trees */
   static float xz[2 * 900];
   RNG = 4401;
@@ -1651,6 +1945,10 @@ static void set_sunny(cw_node parent) {
 static void shrub(float x, float y, float z, float r) {
   t3_color l = lin(0.55f, 0.8f, 0.42f);
   float turn = r;
+  if (G_PARK == PARK_MEGA) {
+    float dry = sh01((int)x,(int)z,113);
+    l = lin(.32f+.39f*dry,.43f+.16f*dry,.29f);
+  }
   if (G_PARK == PARK_SUNNY) {
     turn += 3*sh01((int)x,(int)(z*10),379);
     l = lin(.57f,.73f,.47f);
@@ -1710,10 +2008,8 @@ static void set_plaza(cw_node parent) {
     forest(parent, broadleaf_geo(), pxz, 7, 23, 1.24f, true);
     FOREST_Y = NULL;
   }
-  static float far[2 * 600];
-  RNG = 991;
-  int m = scatter(far, 600, 300, 420, 1100, 500, city_skip);
-  forest(parent, broadleaf_geo(), far, m, 22, 1.8f, false);
+  /* The city blocks and skyline occlude the ground beyond the ring. Keep
+   * the multi-layer maple crowns only along the playable streets. */
   static const float tint[3] = { 0.62f, 0.68f, 0.78f };
   skyline(parent, 160, tint);
 }
@@ -1767,7 +2063,84 @@ static void mesa(mesh_build *b, float x, float z, float height, float rx, float 
   for (int i=0;i<N;i++) mb_tri(b,top,first+i+1,first+i);
 }
 
+/* Two fault scarps beyond the freestanding buttes. The same fracture
+ * offsets carry through every course. Vary the erosion along the rim
+ * so the cap disappears into saddles between the plateaus. */
+static void escarpment(mesh_build *b, int far) {
+  enum { N = 512 };
+  static const float rise[] = { -.18f, .43f, .58f, .62f, .91f, .96f, 1 };
+  static const float reach[] = { .69f, .84f, .91f, .94f, .96f, .95f, 1 };
+  static const float tone[] = { .24f,.81f,.51f,.96f,.62f,1,.87f };
+  int seed = 525 + far*80;
+  /* Stay inside the 380 m sky dome even at the ends of the run. */
+  float range = far ? 267 : 209;
+  t3_color stone = far ? lin(.41f,.48f,.75f) : lin(.68f,.41f,.46f);
+  for (int i=0;i<=N;i++) {
+    float s,c;
+    cw_sincos(2*PI_F*(i%N)/N,&s,&c);
+    float fracture = sh01(i%N,0,seed);
+    float cut = sfbm(9*c,9*s,4,seed);
+    float shelf = sstep(.38f,.58f,cut);
+    float r = range*(.87f+.115f*snoise(c*4,s*4,seed)+.031f*fracture);
+    float peak = range*(.025f+.067f*cut+.046f*shelf+.021f*fracture+far*.049f);
+    /* Leave the gap behind the festival sun open. */
+    if (s>0) peak *= .39f+.61f*sstep(.07f,.44f,fabsf(c));
+    /* The far ridge only needs the broad changes in slope. */
+    int stride = far ? 4 : 7;
+    for (int j=0;j<7;j+=far ? 2 : 1) {
+      float d = r*reach[j];
+      float h = peak*rise[j];
+      float tilt = j<3 ? .95f : .27f;
+      v3 normal = vnorm(V(-c,tilt,-s));
+      int k = mb_vert(b,V(d*c,h,d*s),normal,i*.22f,h/32);
+      float light = tone[j]*(.45f+.44f*fracture+.16f*cut);
+      mb_color(b,k,stone.r*light,stone.g*light,stone.b*light);
+      if (i && j) mb_quad(b,k-stride-1,k-1,k,k-stride);
+    }
+  }
+}
+
+/* Clusters of fallen sandstone at the foot of the cliffs. Bury the
+ * widest course, shade the base and leave a broken sunlit top. */
+static void talus(mesh_build *b) {
+  for (int i=0;i<95;i++) {
+    float s,c;
+    cw_sincos(2*PI_F*sh01(i,0,924),&s,&c);
+    float radius = 94+74*sh01(i,1,924);
+    for (int j=0;j<9;j++) {
+      int seed = 963+i;
+      float x = c*radius+38*(sh01(j,0,seed)-.5f);
+      float z = s*radius+38*(sh01(j,1,seed)-.5f);
+      if (rect_dist(x,z)<36) continue;
+      float y = forest_floor(x,z);
+      float size = (.46f+sh01(j,2,seed))*(j ? 1.7f : 5.1f);
+      float h = size*(.21f+.48f*sh01(j,3,seed));
+      float hue = .18f+.43f*sh01(j,4,seed);
+      int start = b->nv;
+      for (int k=0;k<5;k++) {
+        float u,v;
+        cw_sincos(2*PI_F*k/5+i+j,&u,&v);
+        float r = size*(.62f+.48f*sh01(j,k+5,seed));
+        for (int t=0;t<2;t++) {
+          float w = r*(t ? .22f+.41f*sh01(j,15,seed) : 1);
+          float dy = t ? h*(.58f+.52f*sh01(j,k+10,seed)) : -size*.61f;
+          v3 p = V(x+v*w,y+dy,z+u*w*.81f);
+          int a = mb_vert(b,p,vnorm(V(v,t ? .94f : .08f,u)),p.x/9,p.y/9);
+          float light = hue*(t ? .89f : .11f);
+          mb_color(b,a,light,.37f*light,.21f*light);
+        }
+      }
+      for (int k=0;k<5;k++) {
+        int a=start+2*k, next=start+2*((k+1)%5);
+        mb_quad(b,a,a+1,next+1,next);
+        if (k>0 && k<4) mb_tri(b,start+1,next+1,a+1);
+      }
+    }
+  }
+}
+
 static void canyon_rim(mesh_build *ground) {
+  talus(ground);
   /* The gap in the skyline frames the landing from the tower. */
   static const float bluffs[][5] = {
     {-75, 154, 49, 57, 38}, {-53, 149, 64, 15, 20}, {-35, 152, 32, 11, 9},
@@ -1788,6 +2161,9 @@ static void canyon_rim(mesh_build *ground) {
            6+10*sh01(i,2,511),p[3]*.45f,p[4]*.39f,819u+i);
     }
   }
+  /* Submit the long walls last so the buttes occlude them early. */
+  escarpment(ground,0);
+  escarpment(ground,1);
 }
 
 /* Portable lighting rigs beyond the fence. Build into the same two
@@ -1813,6 +2189,144 @@ static void floodlights(float x, float z, float yaw) {
     l = vadd(l,vmul(front,.46f));
     wbox(SB_GLOW,l,yaw,V(.49f,.48f,.08f),lens,0,true,true);
   }
+}
+
+/* Big Sky spectators. The seated legs belong to the stands. Only the
+ * upper bodies lean, each around its hip, in three instanced draws. */
+enum { FAN_POSES=3, STAND_ROWS=10, BLOCK_SEATS=11, STAND_CAPACITY=2*3*STAND_ROWS*BLOCK_SEATS };
+typedef struct {
+  v3 hip;
+  float yaw, height, phase, rate, shade;
+  int pose, row;
+} spectator;
+static struct {
+  spectator seats[STAND_CAPACITY];
+  int count, totals[FAN_POSES];
+  cw_node group[FAN_POSES];
+  float last;
+} audience;
+
+static void stand_row(float x, float y, float z, int row) {
+  t3_color denim=lin(.19f,.22f,.26f), shoe=lin(.52f,.49f,.43f);
+  for (int i=0; i<BLOCK_SEATS; i++) {
+    int col=(int)(x*10)+i;
+    /* Leave the steps between sections clear, with occasional groups
+     * of empty seats. Keep all randomness separate from the parked cars. */
+    if (sh01(col/3,row,331)<.16f || sh01(col,row,332)<.18f) continue;
+    spectator *p=&audience.seats[audience.count++];
+    p->row=row;
+    p->hip=V(x+(i-5)*.71f,y+.08f,z-.19f);
+    p->yaw=.006f*x+.32f*(sh01(col,row,333)-.5f);
+    p->height=.87f+.29f*sh01(col,row,334);
+    p->phase=6.28f*sh01(col,row,335);
+    p->rate=2.7f+2.8f*sh01(col,row,336);
+    /* The canopy shades the upper rows. */
+    p->shade=.90f-.38f*sstep(0,9,row);
+    float cheer=sh01(col,row,337);
+    p->pose=cheer<.47f ? 0 : cheer<.81f ? 1 : 2;
+    audience.totals[p->pose]++;
+    for (int side=-1; side<=1; side+=2) {
+      v3 hip=vadd(p->hip,V(side*.092f,0,0));
+      v3 knee=vadd(hip,V(side*.042f-.08f*p->yaw,-.03f,-.36f));
+      v3 ankle=vadd(knee,V(0,-.45f,.045f));
+      /* The seats are outside the fence. Only the tops of the thighs,
+       * fronts of the shins and toe boxes face the playable area. */
+      v3 across=V(-.081f,0,0), front=V(0,0,-1);
+      card(&SB[SB_PAINT],vmul(vadd(knee,hip),.5f),across,vmul(vsub(hip,knee),.5f),V(0,1,0),denim,.75f);
+      card(&SB[SB_PAINT],vmul(vadd(knee,ankle),.5f),across,vmul(vsub(knee,ankle),.5f),front,denim,.47f);
+      card(&SB[SB_PAINT],vadd(ankle,V(0,-.03f,-.084f)),across,V(0,.056f,.084f),front,shoe,.64f);
+    }
+  }
+}
+
+/* Low detail at the fence. Shape the shirt with contrasting shoulders
+ * and waist, then give each silhouette a different cap and arm gesture. */
+static t3_geometry *fan_body(int pose) {
+  static const float skin[][3]={{.87f,.55f,.37f},{.59f,.32f,.21f},{.96f,.71f,.49f}};
+  static const float shirt[][3]={{.95f,.93f,.88f},{.98f,.40f,.16f},{.14f,.65f,.77f}};
+  static const float cap[][3]={{.16f,.20f,.29f},{.94f,.8f,.46f},{.25f,.14f,.1f}};
+  const float *cloth=shirt[pose], *face=skin[pose];
+  v3 neck=V(0,.60f,-.095f);
+  wbox(SB_PAINT,V(0,.215f,-.045f),0,V(.156f,.265f,.112f),cloth,0,true,false);
+  cyl(SB_PAINT,V(-.18f,.466f,-.08f),V(.18f,.466f,-.08f),.131f,6,cloth,false);
+  cyl(SB_PAINT,neck,V(0,.798f,-.121f),.117f,6,face,false);
+  cyl(SB_PAINT,V(0,.743f,-.11f),V(0,.858f,-.116f),.129f,6,cap[pose],true);
+  if (pose!=2) wbox(SB_PAINT,V(0,.764f,-.25f),0,V(.094f,.019f,.077f),cap[pose],0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    v3 shoulder=V(.182f*side,.477f,-.076f);
+    bool raised=pose==2 || (pose==1 && side==1);
+    v3 elbow=raised ? V(.37f*side,.689f,-.13f) : V(.241f*side,.237f,-.21f);
+    v3 hand=raised ? V((pose==2 ? .435f : .25f)*side,1.002f,-.21f) : V(.135f*side,.176f,-.457f);
+    cyl(SB_PAINT,shoulder,elbow,.082f,5,cloth,false);
+    cyl(SB_PAINT,elbow,hand,.057f,4,face,true);
+  }
+  return mb_finish(&SB[SB_PAINT]);
+}
+
+void scenery_fans_pose(float seconds, const sim *run) {
+  if (!audience.count || seconds==audience.last || !cw_node_valid(audience.group[0])) return;
+  audience.last=seconds;
+  /* A landed combo lifts the crowd in a short wave. In split screen
+   * follow the strongest response once, shared across every view. */
+  float cheer[STAND_ROWS]={0};
+  if (run) for (int j=0;j<run->players;j++) {
+    const skater *s=&run->s[j];
+    if (!s->last_banked_t) continue;
+    float strength=sstep(100,1400,s->last_banked);
+    for (int row=0;row<STAND_ROWS;row++) {
+      float age=(BANK_TICKS-s->last_banked_t)*TICK_DT-.035f*row;
+      float rise=sstep(.07f,.36f,age)*(1-sstep(.49f,1.43f,age));
+      cheer[row]=fmaxf(cheer[row],strength*rise);
+    }
+  }
+  t3_instanced_mesh *group[FAN_POSES];
+  int at[FAN_POSES]={0};
+  for (int k=0;k<FAN_POSES;k++) group[k]=(t3_instanced_mesh *)cw_node3d_object(audience.group[k]);
+  for (int i=0;i<audience.count;i++) {
+    const spectator *p=&audience.seats[i];
+    float sy,cy,sr,cr;
+    float lean=(p->pose ? .13f : .048f)*cw_sin(seconds*p->rate+p->phase);
+    cw_sincos(.5f*p->yaw,&sy,&cy);
+    cw_sincos(.5f*lean,&sr,&cr);
+    t3_mat4 m;
+    t3_quat turn={sy*sr,sy*cr,cy*sr,cy*cr};
+    if (cheer[p->row]>0) {
+      float sn,cs;
+      cw_sincos(.5f*cheer[p->row]*(p->pose ? .34f : .21f),&sn,&cs);
+      turn=t3_quat_multiply(turn,(t3_quat){sn,0,0,cs});
+    }
+    t3_mat4_compose(&m,p->hip,turn,V(1,p->height,1));
+    t3_instanced_mesh_set_matrix_at(group[p->pose],at[p->pose]++,&m);
+  }
+  for (int k=0;k<FAN_POSES;k++) group[k]->instance_matrix->version++;
+}
+
+static void build_audience(cw_node parent) {
+  t3_material *m=t3_mesh_standard_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->roughness=1;
+  for (int k=0;k<FAN_POSES;k++) {
+    t3_geometry *g=fan_body(k);
+    t3_instanced_mesh *im=t3_instanced_mesh_new(g,m,audience.totals[k]);
+    int index=0;
+    for (int i=0;i<audience.count;i++) {
+      const spectator *p=&audience.seats[i];
+      if (p->pose!=k) continue;
+      float value=p->shade*(.45f+.55f*sh01(i,k,341));
+      t3_color c=lin(value*(.52f+.48f*sh01(i,k,344)),value*(.63f+.37f*sh01(i,k,342)),value);
+      t3_instanced_mesh_set_color_at(im,index++,c);
+    }
+    t3_sphere sphere={V(0,4,78),48};
+    t3_instanced_mesh_set_bounding_sphere(im,&sphere);
+    cw_node node=audience.group[k]=cw_node_new("Node3D","Grandstand");
+    cw_node_add_child(parent,node);
+    cw_node3d_set_object(node,&im->mesh.base);
+    t3_release(im);
+    t3_release(g);
+  }
+  t3_release(m);
+  audience.last=-1;
+  scenery_fans_pose(0,NULL);
 }
 
 /* The event stage sits behind the far fence. Steel passes behind the
@@ -1864,12 +2378,30 @@ static void festival_stage(void) {
    * panelled canopies read as separate layers on the descent. */
   for (int side=-1;side<=1;side+=2) {
     float x=side*33;
-    for (int j=0;j<10;j++) {
+    for (int j=0;j<STAND_ROWS;j++) {
       float y=.75f+.61f*j, row=73+1.1f*j;
       wbox(SB_CONC,V(x,y*.5f-.12f,row),0,V(14,y*.5f+.12f,.55f),POLE,0,true,false);
-      for (int k=0;k<3;k++)
+      for (int k=0;k<3;k++) {
+        stand_row(x+9.2f*(k-1),y+.49f,row,j);
         wbox(SB_PAINT,V(x+9.2f*(k-1),y+.23f,row),0,V(3.96f,.26f,.36f),(j+k)%4 ? panel : flame,0,true,true);
+      }
     }
+    /* The two aisles share their pitch with the seat terraces. */
+    for (int aisle=-1; aisle<=1; aisle+=2) {
+      float px=x+4.6f*aisle;
+      for (int j=0;j<STAND_ROWS;j++) {
+        float y=.75f+.61f*j, row=73+1.1f*j;
+        wbox(SB_PAINT,V(px,y+.023f,row-.45f),0,V(.58f,.02f,.096f),gold,0,true,false);
+        if (j%3==0) cyl(SB_METAL,V(px,y,row),V(px,y+1.02f,row),.049f,5,iron,false);
+      }
+      cyl(SB_METAL,V(px,1.77f,73),V(px,7.26f,82.9f),.065f,6,OFFWHITE,true);
+    }
+    /* A dark fascia under the front rail separates the crowd from the run. */
+    wbox(SB_PAINT,V(x,.76f,71.59f),0,V(14,.58f,.08f),panel,0,true,false);
+    wbox(SB_PAINT,V(x,1.26f,71.46f),0,V(14,.075f,.04f),flame,0,true,false);
+    for (int j=-7;j<=7;j++)
+      cyl(SB_METAL,V(x+2*j,.50f,71.58f),V(x+2*j,1.78f,71.58f),.046f,5,iron,false);
+    cyl(SB_METAL,V(x-14,1.78f,71.58f),V(x+14,1.78f,71.58f),.056f,6,STEEL,true);
     for (int j=-2;j<=2;j++) {
       float px=x+7*j;
       cyl(SB_METAL,V(px,-.3f,85),V(px,14,85),.22f,6,iron,true);
@@ -1885,31 +2417,63 @@ static void festival_stage(void) {
   }
 }
 
+/* Repeat the striped sun above the grandstand on the two aprons.
+ * Clip each paint band to a circle, leaving asphalt between colours. */
+static void runway_sun(float x, float z) {
+  sun_band(x,z,4.6f,.44f,64,0,lin(.06f,.47f,.48f));
+  sun_band(x,z,5.24f,.12f,64,0,lin(.93f,.78f,.54f));
+  sun_band(x,z,5.6f,.79f,64,2,lin(.92f,.46f,.18f));
+  mesh_build *b = &SB[SB_PAINT];
+  for (int i=0; i<10; i++) {
+    t3_color c = lin(.94f,.26f+.057f*i,.11f+.025f*i);
+    int last[2] = {0};
+    for (int j=0; j<=6; j++) {
+      float dz = (i-4.5f)*.84f + (j-3)*(.093f+.003f*i);
+      float span = sqrtf(4.2f*4.2f-dz*dz);
+      int row[2];
+      for (int k=0; k<2; k++) {
+        float u = x+(k ? span : -span);
+        row[k] = mb_vert(b,V(u,.006f,z+dz),V(0,1,0),u/TU[SB_PAINT],(z+dz)/TU[SB_PAINT]);
+        mb_color(b,row[k],c.r,c.g,c.b);
+      }
+      if (j) mb_quad(b,last[0],row[0],row[1],last[1]);
+      last[0]=row[0], last[1]=row[1];
+    }
+  }
+}
+
 /* Painted edges of the runway and the two practice bays. Keep the
  * 8 m board line clear. The markings point down the landing lane. */
 static void runway(void) {
   static const float teal[] = { .06f,.46f,.48f }, rust[] = { .84f,.25f,.13f }, bone[] = { .93f,.78f,.54f };
   for (int s=-1;s<=1;s+=2) {
     float x = 6.45f*s;
-    flat(SB_PAINT,x-.33f,-61,x+.33f,43,.006f,teal);
+    runway_sun(16*s,-22);
+    runway_sun(15*s,10);
+    /* Butt the colours together so the depth pass cannot lift a
+     * course-length stripe over the individual orange intervals. */
+    float start = -61;
     for (int i=0;i<13;i++) {
       float z = -59+i*8;
-      flat(SB_PAINT,x-.33f,z,x+.33f,z+1.36f,.013f,rust);
+      flat(SB_PAINT,x-.33f,start,x+.33f,z,.006f,teal);
+      start = z+1.36f;
+      flat(SB_PAINT,x-.33f,z,x+.33f,start,.006f,rust);
       for (int k=0;k<3;k++) {
         float a=x-s*(.68f+.28f*k);
         flat(SB_PAINT,a-.09f,z+1,a+.09f,z+2.48f-k*.34f,.006f,bone);
       }
     }
+    flat(SB_PAINT,x-.33f,start,x+.33f,43,.006f,teal);
     /* Outside the practice ramps, weathered staging lot stripes. */
-    for (int i=0;i<8;i++) {
+    for (int i=0;i<7;i++) {
       float z=-60+i*5;
       flat(SB_PAINT,s<0?-29:15,z,s<0?-14:39,z+.13f,.006f,bone);
     }
   }
   for (int s=-1;s<=1;s+=2) {
     float x=26+s*6.3f;
-    flat(SB_PAINT,x-.24f,-15,x+.24f,9,.006f,teal);
-    flat(SB_PAINT,x+.4f,-15,x+.51f,9,.006f,bone);
+    flat(SB_PAINT,x-.24f,-15,x+.24f,5,.006f,teal);
+    flat(SB_PAINT,x+.4f,-15,x+.51f,5,.006f,bone);
   }
   for (int i=0;i<16;i++) {
     float x=-4+i*.5f, z=13+(i%2)*.5f;
@@ -1967,6 +2531,19 @@ static void set_mega(void) {
     cyl(SB_METAL, V(x, 0, z), V(x, 7, z), 0.06f, 5, WHITE, false);
     wbox(SB_PAINT, V(x, 5.6f, z + 0.7f), 0, V(0.02f, 1.2f, 0.6f), NEON[i % 6], 0, false, false);
   }
+  /* Islands of sage around the washes, clear of the event parking. */
+  for (int i=0;i<152;i++) {
+    float s,c;
+    cw_sincos(i*2.4f,&s,&c);
+    float radius = 73+57*sh01(i,0,721);
+    for (int k=0;k<6;k++) {
+      float x = c*radius+17*(sh01(i,k,722)-.5f);
+      float z = s*radius+13*(sh01(i,k,723)-.5f);
+      if (rect_dist(x,z)<(x>0 ? 35 : 19)) continue;
+      float r = .51f+1.08f*sh01(i,k,724);
+      shrub(x,forest_floor(x,z)-.19f*r,z,r);
+    }
+  }
   /* Saguaros and their offshoots break up the foot of the cliffs.
    * Root them on the rendered terrain so they follow its coarser slope. */
   static const float sage[] = { .28f, .47f, .33f };
@@ -1990,9 +2567,9 @@ static void set_mega(void) {
 
 /* Elevated rail on the far side of the fence. Put all four abutments
  * clear of the street traffic, and leave the roof-to-roof gaps alone. */
-static void skytrain(float x, float z, float yaw, int spans, float h, int train) {
+static void skytrain(float x, float z, float yaw, int spans, float h) {
   static const float steel[] = {.19f,.26f,.32f}, rust[] = {.48f,.21f,.12f};
-  static const float glass[] = {.08f,.14f,.20f}, lamp[] = {1,.66f,.35f}, trim[] = {.07f,.43f,.53f};
+  static const float lamp[] = {1,.66f,.35f};
   float sn,cs;
   cw_sincos(yaw,&sn,&cs);
   v3 right=V(cs,0,-sn),front=V(sn,0,cs);
@@ -2018,25 +2595,108 @@ static void skytrain(float x, float z, float yaw, int spans, float h, int train)
       wbox(SB_GLOW,vmad(q,right,7),yaw,V(1.35f,.08f,.13f),lamp,0,true,true);
     }
   }
-  /* Stagger the lit carriage windows. */
-  for (int i=train;i<train+3;i++) {
-    v3 p=vmad(V(x,h+2.17f,z),right,14*i+7-r);
-    wbox(SB_METAL,vadd(p,V(0,-1.71f,0)),yaw,V(6.6f,.22f,1.34f),steel,0,true,true);
-    wbox(SB_METAL,p,yaw,V(6.85f,1.58f,1.68f),STEEL,0,true,true);
-    wbox(SB_METAL,vadd(p,V(0,1.66f,0)),yaw,V(6.6f,.14f,1.47f),POLE,0,true,true);
-    for (int j=-1;j<=1;j+=2) {
-      v3 q=vmad(p,front,j*1.705f);
-      wbox(SB_PAINT,vadd(q,V(0,-.64f,0)),yaw,V(6.84f,.27f,.05f),trim,0,true,true);
-      wbox(SB_PAINT,vadd(q,V(0,.47f,0)),yaw,V(6.82f,.70f,.04f),glass,0,true,true);
-      for (int k=-4;k<=4;k++) {
-        v3 a=vmad(vmad(vadd(q,V(0,.47f,0)),front,j*.056f),right,k*1.46f);
-        bool lit=sh01(i,k,722)>.28f;
-        wbox(lit?SB_GLOW:SB_CURTAIN,a,yaw,V(.58f,.49f,.022f),lit?lamp:STEEL,0,true,true);
-        if (lit)
-          wbox(SB_PAINT,vmad(a,front,j*.035f),yaw,V(.029f,.51f,.018f),glass,0,true,true);
+  for (int s=-1;s<=1;s+=2) {
+    v3 rail=vmad(V(x,h+.405f,z),front,s*.77f);
+    wbox(SB_METAL,rail,yaw,V(r,.065f,.074f),POLE,0,true,false);
+    for(int end=-1;end<=1;end+=2)
+      wbox(SB_PAINT,vmad(vadd(rail,V(0,.36f,0)),right,end*(r-.55f)),yaw,V(.32f,.36f,.19f),rust,0,true,true);
+  }
+}
+
+static cw_node shuttle[2][2];
+
+/* Local X along the line. The axles are .38 m above the railhead.
+ * Each line batches its cars into one body and one light mesh. */
+static void metro_car(int line, int i, int count) {
+  static const float shell[]={.83f,.86f,.84f}, belt[][3]={{.04f,.40f,.47f},{.64f,.125f,.065f}}, gold[]={1,.53f,.085f};
+  static const float rubber[]={.065f,.085f,.11f}, pane[]={.12f,.22f,.29f}, silver[]={.51f,.58f,.62f};
+  static const float lamp[]={1,.71f,.42f}, tail[]={1,.07f,.024f};
+  const float *trim=belt[line];
+  float x=14*i-7*(count-1);
+  wbox(SB_PAINT,V(x,2.44f,0),0,V(6.79f,1.36f,1.5f),shell,0,true,true);
+  wbox(SB_PAINT,V(x,3.83f,0),0,V(6.68f,.11f,1.36f),silver,0,true,false);
+  wbox(SB_PAINT,V(x,3.98f,0),0,V(6.37f,.06f,1.09f),shell,0,true,false);
+  wbox(SB_PAINT,V(x,1.07f,0),0,V(6.81f,.14f,1.43f),rubber,0,true,true);
+  if(i+1<count) wbox(SB_PAINT,V(x+7,2.29f,0),0,V(.23f,1.13f,1.16f),rubber,0,true,true);
+  for (int s=-1;s<=1;s+=2) {
+    float bogie=x+s*4.62f;
+    wbox(SB_PAINT,V(bogie,.91f,0),0,V(1.44f,.22f,1.19f),rubber,0,true,true);
+    for(int j=-1;j<=1;j+=2) {
+      v3 axle=V(bogie+j*.85f,.85f,0);
+      cyl(SB_PAINT,vadd(axle,V(0,0,-.91f)),vadd(axle,V(0,0,.91f)),.38f,8,rubber,true);
+    }
+    wbox(SB_PAINT,V(x+s*3.65f,4.13f,0),0,V(1.21f,.11f,.87f),silver,0,true,false);
+    wbox(SB_PAINT,V(x+s*3.65f,4.245f,0),0,V(.98f,.024f,.67f),rubber,0,true,false);
+    // Inset pairs of doors interrupt the enamel belt and the glazing.
+    for(int k=-1;k<=1;k++) {
+      float mid=x+k*5.12f, half=k?1.65f:2.16f;
+      wbox(SB_PAINT,V(mid,1.71f,s*1.51f),0,V(half,.245f,.024f),trim,0,true,true);
+      wbox(SB_PAINT,V(mid,2.04f,s*1.51f),0,V(half,.046f,.022f),gold,0,true,true);
+      wbox(SB_PAINT,V(mid,2.81f,s*1.515f),0,V(half,.64f,.025f),rubber,0,true,true);
+      int panes=k?3:4;
+      for(int j=0;j<panes;j++) {
+        float u=mid+half*((2*j+1.f)/panes-1);
+        bool lit=sh01(i*11+k,j,722+line)>.31f;
+        card(&SB[lit?SB_GLOW:SB_PAINT],V(u,2.83f,s*1.59f),V(s*(half/panes-.085f),0,0),
+             V(0,.475f,0),V(0,0,s),lit?lin(.76f,.59f,.41f):lin(.22f,.36f,.42f),lit?.37f:.53f);
+      }
+    }
+    for(int j=-1;j<=1;j+=2) {
+      float door=x+j*2.82f;
+      wbox(SB_PAINT,V(door,2.32f,s*1.518f),0,V(.64f,1.15f,.04f),pane,0,true,true);
+      for(int d=-1;d<=1;d+=2) {
+        float u=door+d*.30f;
+        wbox(SB_PAINT,V(u,2.30f,s*1.57f),0,V(.268f,1.075f,.022f),silver,0,true,true);
+        card(&SB[SB_PAINT],V(u,2.8f,s*1.635f),V(s*.205f,0,0),V(0,.43f,0),V(0,0,s),lin(.19f,.32f,.4f),.44f);
+      }
+    }
+    if(i==(s<0?0:count-1)) {
+      float end=x+s*6.8f;
+      wbox(SB_PAINT,V(end,2.79f,0),0,V(.072f,.88f,1.43f),rubber,0,true,true);
+      wbox(SB_PAINT,V(end,1.63f,0),0,V(.13f,.29f,1.46f),trim,0,true,true);
+      wbox(SB_GLOW,V(end+s*.1f,3.48f,0),0,V(.04f,.09f,.49f),gold,0,true,true);
+      for(int j=-1;j<=1;j+=2) {
+        wbox(SB_PAINT,V(end+s*.08f,2.69f,j*.658f),0,V(.035f,.55f,.61f),pane,0,true,true);
+        wbox(SB_GLOW,V(end+s*.14f,1.65f,j*1.08f),0,V(.047f,.108f,.19f),s>0?lamp:tail,0,true,true);
       }
     }
   }
+}
+
+void scenery_train_pose(float seconds) {
+  if(!cw_node_valid(shuttle[0][0])) return;
+  for(int line=0;line<2;line++) {
+    // Ease to rest at either buffer and wait before the return trip.
+    float travel=line?9:18, leg=travel+5;
+    float t=fmodf(seconds+(line?10:3),2*leg);
+    float u=fminf(1,(t>leg?t-leg:t)/travel);
+    u=u*u*(3-2*u);
+    float offset=(t>leg?1-2*u:2*u-1)*(line?19:47);
+    v3 p=line?V(90,8.6f,-offset):V(9+offset,10.8f,-39);
+    for(int k=0;k<2;k++) cw_node3d_set_position(shuttle[line][k],p);
+  }
+}
+
+void scenery_train_build(cw_node parent) {
+  for(int line=0;line<2;line++) {
+    int count=line?2:3;
+    for(int i=0;i<count;i++) metro_car(line,i,count);
+    for(int k=0;k<2;k++) {
+      int batch=k?SB_GLOW:SB_PAINT;
+      t3_geometry *geo=mb_finish(&SB[batch]);
+      t3_material *mat=sb_material(batch);
+      t3_mesh *mesh=t3_mesh_new(geo,mat);
+      mesh->base.cast_shadow=mesh->base.receive_shadow=false;
+      cw_node n=shuttle[line][k]=cw_node_new("Node3D",k?"MetroLights":"Metro");
+      cw_node_add_child(parent,n);
+      cw_node3d_set_object(n,&mesh->base);
+      if(line) cw_node3d_set_rotation(n,V(0,PI_F*.5f,0));
+      t3_release(mesh);
+      t3_release(geo);
+      t3_release(mat);
+    }
+  }
+  scenery_train_pose(0);
 }
 
 /* Lattice mast, cantilever, hoist and warning beacons. */
@@ -2097,9 +2757,112 @@ static void condenser(float x,float z,float yaw,int fans) {
   }
 }
 
+/* Dress only freestanding rails. The stairs have linked sections and
+ * their feet meet individual steps. Keep all hardware below the grind. */
+static void rail_mounts(const park *k) {
+  static const float iron[]={.23f,.27f,.31f}, zinc[]={.68f,.72f,.74f};
+  for (int i=0;i<k->ne;i++) {
+    const pedge *e=&k->e[i];
+    if (e->kind!=EDGE_RAIL || e->prev>=0 || e->next>=0) continue;
+    for (int j=0;j<k->nrest;j++) {
+      if (k->rest_piece[j]!=e->piece) continue;
+      v3 foot=k->rest[j];
+      wbox(SB_METAL,foot,0,V(.087f,.018f,.14f),iron,0,true,false);
+      cyl(SB_METAL,vadd(foot,V(0,.017f,0)),vadd(foot,V(0,.076f,0)),.042f,8,zinc,true);
+      for (int s=-1;s<=1;s+=2)
+        wbox(SB_METAL,vadd(foot,V(0,.024f,.098f*s)),0,V(.016f,.007f,.016f),zinc,0,true,false);
+    }
+    for (int s=-1;s<=1;s+=2) {
+      v3 end=vadd(s<0 ? e->a : e->b,V(0,-.03f,0));
+      cyl(SB_METAL,vmad(end,e->t,-s*.075f),vmad(end,e->t,s*.004f),.031f,8,zinc,true);
+    }
+  }
+}
+
+/* A broken chevron reads from either a high trick camera or a low
+ * chase camera. Only the overlap of the two bars gets lateral cues. */
+static void roof_arrow(float x,float z,float y,float size,bool right,const float tint[3]) {
+  mesh_build *b=&SB[SB_PAINT];
+  t3_color c=lin(tint[0],tint[1],tint[2]);
+  for (int side=-1;side<=1;side+=2) {
+    int a=b->nv;
+    for (int j=0;j<4;j++) {
+      float v=(j<2 ? .04f : .5f)*side;
+      float u=(j==1 || j==2 ? .24f : -.02f)-.64f*fabsf(v);
+      float px=x+size*(right ? -v : u), pz=z+size*(right ? u : v);
+      int t=mb_vert(b,V(px,y,pz),V(0,1,0),px*.5f,pz*.5f);
+      mb_color(b,t,c.r,c.g,c.b);
+    }
+    if (side<0) mb_quad(b,a,a+1,a+2,a+3);
+    else mb_quad(b,a,a+3,a+2,a+1);
+  }
+}
+
+/* Stencilled sunset on the tar. Separate strips expose the seams
+ * between the warm disc and its reflection. The same motif fits inside
+ * the existing landing circle two roofs down. */
+static void roof_sunset(float x,float z,float y,float r) {
+  static const float bands[][3]={
+    {.11f,.43f,.48f},{.12f,.55f,.60f},{.17f,.66f,.66f},{.42f,.77f,.72f},
+    {.94f,.33f,.19f},{.99f,.47f,.18f},{1,.64f,.24f},{1,.76f,.34f}
+  };
+  mesh_build *b=&SB[SB_PAINT];
+  for (int i=0;i<8;i++) {
+    t3_color c=lin(bands[i][0],bands[i][1],bands[i][2]);
+    float lo=-1+i*.25f+(i<4 ? .085f-.012f*i : .025f);
+    float hi=-.75f+i*.25f-.016f;
+    int a=b->nv;
+    for (int j=0;j<=5;j++) {
+      float h=lo+(hi-lo)*j*.2f;
+      float w=sqrtf(1-h*h);
+      for (int side=-1;side<=1;side+=2) {
+        float px=x+r*h,pz=z+side*r*w;
+        int v=mb_vert(b,V(px,y,pz),V(0,1,0),px*.5f,pz*.5f);
+        mb_color(b,v,c.r,c.g,c.b);
+      }
+      if (j) { mb_quad(b,a,a+1,a+3,a+2); a+=2; }
+    }
+  }
+  for (int side=-1;side<=1;side+=2)
+    for (int i=0;i<4;i++) {
+      float near=z+side*r*1.06f, far=z+side*r*(1.68f+.14f*i);
+      float h=x+r*(.24f*i-.38f);
+      flat(SB_PAINT,h,fminf(near,far),h+.105f*r,fmaxf(near,far),y,bands[2+i]);
+    }
+}
+
+static void roof_transfer(void) {
+  static const float gold[]={1,.68f,.13f}, red[]={.87f,.21f,.12f},
+                     chalk[]={.83f,.80f,.67f}, petrol[]={.085f,.34f,.38f};
+  /* The gold stripe picks up again across the open alley. */
+  for (int i=0;i<2;i++) {
+    float a=i ? -15.15f : -37, b=i ? -3 : -20.85f, y=i ? 8.008f : 10.008f;
+    flat(SB_PAINT,a,-3.19f,b,-2.98f,y,gold);
+    flat(SB_PAINT,a,-2.89f,b,-2.83f,y,chalk);
+    for (float x=a+.35f;x<b-.2f;x+=1)
+      flat(SB_PAINT,x-.085f,-4.68f,x+.085f,-4.45f,y,gold);
+  }
+  for (int i=0;i<ROOF_MARKS;i++) {
+    roof_arrow(roof_switch_x(i),-5.05f,10.013f,1.33f,true,gold);
+    roof_arrow(roof_launch_x(i),-3.91f,10.009f,1.19f,false,chalk);
+    roof_arrow(3.8f+1.55f*i,0,8.009f,2.68f,false,gold);
+  }
+  for (int side=-1;side<=1;side+=2) {
+    float z=-6+side*.68f;
+    flat(SB_PAINT,-46,z-.074f,-37.1f,z+.074f,10.008f,red);
+    /* Contrasting bands on the run-up frame the launch ramp. */
+    z=side*1.79f;
+    flat(SB_PAINT,-1,z-.22f,11,z+.22f,8.008f,petrol);
+    flat(SB_PAINT,-1,z-.055f,11,z+.055f,8.014f,chalk);
+  }
+}
+
 static void set_roofs(cw_node parent) {
-  skytrain(9,-39,0,10,10.8f,2);
-  skytrain(90,0,PI_F*.5f,5,8.6f,0);
+  roof_transfer();
+  roof_sunset(-29.4f,4.3f,10.008f,3.14f);
+  roof_sunset(31,-4,6.008f,1.91f);
+  skytrain(9,-39,0,10,10.8f);
+  skytrain(90,0,PI_F*.5f,5,8.6f);
   tower_crane(85,39,41,PI_F-.42f);
   tower_crane(-69,-29,34,-.17f);
   tower_crane(66,-42.9f,38,-.26f);
@@ -2113,9 +2876,10 @@ static void set_roofs(cw_node parent) {
   static const float ivory[] = { .84f,.82f,.66f };
   for (int s=-1; s<=1; s+=2) {
     float z = -6+s*.94f;
-    flat(SB_PAINT,-46.8f,z-.057f,-29.2f,z+.057f,10.005f,ivory);
+    flat(SB_PAINT,-46.8f,z-.057f,s>0 ? -37.1f : -29.2f,z+.057f,10.005f,ivory);
     for (int i=0; i<=8; i++) {
       float x = -46+2*i;
+      if (s>0 && x>-37) continue;
       flat(SB_PAINT,x-.12f,z+.15f*s-.09f,x+.12f,z+.15f*s+.09f,10.005f,amber);
     }
   }
@@ -2283,7 +3047,7 @@ static void set_barn(cw_node parent) {
       }
   }
   /* the sawmill: a long shed of corrugated sheet on a concrete plinth, a pitched roof, big doors */
-  static const float shed[3] = { 0.62f, 0.72f, 0.82f }, roofc[3] = { 0.78f, 0.3f, 0.22f }, door[3] = { 0.9f, 0.85f, 0.7f };
+  static const float shed[3] = { 0.62f, 0.72f, 0.82f }, roofc[3] = { 0.63f, 0.32f, 0.24f }, door[3] = { 0.9f, 0.85f, 0.7f };
   float sz = G_LO.z - 34;
   wbox(SB_CONC, V(0, 0.3f, sz), 0, V(36, 0.3f, 13), OFFWHITE, 0, true, false);
   wbox(SB_CORR, V(0, 4.6f, sz), 0, V(35, 4.0f, 12), shed, 0, false, false);
@@ -2308,15 +3072,49 @@ static void set_barn(cw_node parent) {
     wbox(SB_PAINT,V(x,7.44f,front+.06f),0,V(1.74f,.81f,.09f),frame,0,true,true);
     wbox(SB_CURTAIN,V(x,7.44f,front+.17f),0,V(1.6f,.67f,.04f),glass,0,true,true);
   }
+  /* Raised ridge monitor. The fascia masks where the curb meets the
+   * roof, with alternating panes of clear and smoke-stained glass. */
+  static const float slate[] = {.27f,.34f,.39f}, ash[] = {.61f,.65f,.63f};
+  static const float cream[] = {.79f,.76f,.66f}, ochre[] = {.77f,.47f,.16f};
+  wbox(SB_CORR,V(4,13.52f,sz),0,V(15,1.66f,3.4f),slate,0,false,false);
+  wbox(SB_CORR,V(4,15.28f,sz),0,V(15.54f,.15f,3.96f),roofc,0,true,true);
+  for (int i=-5; i<=5; i++) {
+    float x = 4+2.68f*i;
+    wbox(SB_CURTAIN,V(x,14.14f,sz+3.46f),0,V(1.25f,.77f,.09f),i%3 ? glass : ash,0,true,false);
+    wbox(SB_PAINT,V(x,14.14f,sz+3.57f),0,V(.04f,.78f,.045f),frame,0,true,false);
+  }
   for (int i=-1; i<=1; i++) {
     float x = i*18;
     wbox(SB_PAINT,V(x,3.4f,front+.1f),0,V(3.85f,3,.17f),frame,0,true,false);
-    wbox(SB_PAINT,V(x,3.2f,front+.29f),0,V(3.5f,2.86f,.05f),door,0,true,false);
-    wbox(SB_PAINT,V(x,3.2f,front+.36f),0,V(.09f,2.86f,.03f),frame,0,false,false);
     wbox(SB_CORR,V(x,6.4f,front+1),0,V(4.1f,.15f,1.08f),roofc,0,true,true);
-    for (int s=-1; s<=1; s+=2) {
-      wbox(SB_CURTAIN,V(x+1.75f*s,4.6f,front+.36f),0,V(1.43f,.48f,.03f),glass,0,true,true);
-      cyl(SB_PAINT,V(x+3.74f*s,4.91f,front+.26f),V(x+3.74f*s,6.3f,front+1.9f),.095f,5,frame,false);
+    /* Sectional doors. The west shutter stops above the timber waiting
+     * on the dock. Keep a dark reveal behind it even in morning sun. */
+    for (int panel=(i==-1 ? 4 : 0); panel<7; panel++) {
+      float y = .86f+.8f*panel;
+      wbox(SB_CORR,V(x,y,front+.35f),0,V(3.5f,.367f,.06f),
+           panel==0 ? slate : panel==1 ? ochre : i==1 ? ash : cream,0,true,true);
+    }
+    if (i==-1) {
+      static const float dark[] = {.066f,.077f,.093f};
+      wbox(SB_PAINT,V(x,2,front+.3f),0,V(3.52f,1.64f,.03f),dark,0,false,false);
+      wbox(SB_CONC,V(x,.41f,front+1.7f),0,V(3.85f,.3f,1.7f),slate,0,true,false);
+      wbox(SB_GLOW,V(x,3.4f,front+.35f),0,V(1.44f,.06f,.04f),cream,0,true,false);
+      for (int j=0; j<3; j++) {
+        float bx=x-.69f+.22f*j, y=1.05f+.69f*j;
+        wbox(SB_LUMBER,V(bx,y,front+1.53f),0,V(2.42f,.31f,.94f),cream,j,true,false);
+        for (int side=-1; side<=1; side+=2)
+          wbox(SB_PAINT,V(bx+side*1.62f,y,front+1.53f),0,V(.055f,.32f,.97f),frame,0,true,false);
+      }
+    }
+    for (int side=-1; side<=1; side+=2) {
+      float jamb=x+3.74f*side;
+      for (int j=0; j<3; j++)
+        wbox(SB_CURTAIN,V(x+(.54f+j*1.08f)*side,4.86f,front+.44f),0,V(.485f,.30f,.04f),glass,0,true,true);
+      wbox(SB_METAL,V(jamb,3.4f,front+.35f),0,V(.12f,2.94f,.16f),slate,0,true,false);
+      cyl(SB_PAINT,V(jamb,4.91f,front+.4f),V(jamb,6.3f,front+1.9f),.095f,5,frame,false);
+      float post=x+side*4.15f;
+      cyl(SB_PAINT,V(post,.45f,front+1.32f),V(post,2,front+1.32f),.17f,6,ochre,true);
+      cyl(SB_PAINT,V(post,1.5f,front+1.32f),V(post,1.74f,front+1.32f),.18f,6,frame,false);
     }
   }
   /* Dust collectors, return ducts and running lights on the saw line. */
@@ -2343,13 +3141,25 @@ static void set_barn(cw_node parent) {
   }
   for (int i=0; i<2; i++) {
     float x = 22+4*i, h = 20+5*i;
-    cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,10,frame,true);
+    cyl(SB_METAL,V(x,10,sz),V(x,h,sz),1,12,zinc,true);
+    cyl(SB_METAL,V(x,h,sz),V(x,h+.26f,sz),1.14f,12,slate,true);
+    for (int j=0; j<2; j++)
+      cyl(SB_METAL,V(x,14+j*2,sz),V(x,14.23f+j*2,sz),1.09f,12,frame,true);
     for (int k=0; k<2; k++)
-      cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,10,door,false);
+      cyl(SB_PAINT,V(x,h-1-2*k,sz),V(x,h-2*k,sz),1.04f,12,door,false);
+  }
+  /* Shared inspection deck and guard rail around the two stacks. */
+  wbox(SB_METAL,V(24,17.16f,sz),0,V(4.16f,.17f,1.86f),slate,0,true,true);
+  for (int side=-1; side<=1; side+=2) {
+    float z=sz+side*1.76f;
+    wbox(SB_PAINT,V(24,18.44f,z),0,V(4.06f,.062f,.062f),ochre,0,true,true);
+    wbox(SB_PAINT,V(24+side*4,18.44f,sz),0,V(.062f,.062f,1.72f),ochre,0,true,true);
+    for (int j=-2; j<=2; j++)
+      wbox(SB_PAINT,V(24+2*j,17.86f,z),0,V(.056f,.56f,.056f),ochre,0,false,false);
   }
   /* The mill's sorting line runs past the loading doors. Portal frames,
    * hoist and trolley rails put a second silhouette in front of the shed. */
-  static const float ochre[] = { .82f,.48f,.14f };
+
   for (int i=-1; i<=1; i++) {
     float x = i*24;
     for (int j=0; j<2; j++) {
@@ -2365,6 +3175,10 @@ static void set_barn(cw_node parent) {
     wbox(SB_METAL,V(0,9.7f,z),0,V(27,.39f,.22f),ochre,0,true,true);
     wbox(SB_METAL,V(0,10.12f,z),0,V(27,.06f,.33f),frame,0,true,true);
   }
+  /* Flange and web stiffeners on the near face of the travelling crane. */
+  wbox(SB_METAL,V(0,9.32f,front+11),0,V(27,.07f,.33f),slate,0,true,true);
+  for (int j=-13; j<=13; j++)
+    wbox(SB_METAL,V(2*j,9.72f,front+11.25f),0,V(.053f,.34f,.064f),ochre,0,true,false);
   wbox(SB_METAL,V(-9,10.5f,front+8),0,V(1.55f,.33f,3.46f),frame,0,true,true);
   for (int j=-1; j<=1; j+=2)
     cyl(SB_METAL,V(-9+j*.7f,10.2f,front+8),V(-9+j*.7f,6.1f,front+8),.054f,5,frame,false);
@@ -2406,23 +3220,23 @@ static const scenery_mood MOODS[PARK_COUNT] = {
   /* Sunnyside: golden hour, the sea a deep teal */
   { .time = 16.8f, .north = 210, .sun_energy = 4.95f, .sky_energy = 1.6f, .mie = 0.55f, .rayleigh = 1.1f, .exposure = -.44f, .hemi = 1.23f, .lm_gain = .32f,
     .zenith = { 0.045f, 0.392f, 0.76f }, .horizon = { 1.f, 0.685f, 0.38f }, .cloud = { 1.0f, 0.86f, 0.72f }, .fog = { 0.78f, 0.76f, 0.73f }, .fog_density = 0.0028f,
-    .ground_near = { 0.42f, 0.66f, 0.28f }, .ground_far = { 0.36f, 0.56f, 0.26f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
+    .ground_near = { 0.56f, 0.59f, 0.36f }, .ground_far = { 0.55f, 0.51f, 0.31f }, .rock = { 0.66f, 0.56f, 0.46f }, .water = { 0.04f, 0.42f, 0.55f },
     .shadow_soft = 0.0f, .glow = 1.4f },
   /* Civic Plaza: a bright hazy morning */
-  { .time = 8.4f, .north = 159, .sun_energy = 8.3f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .43f, .hemi = 0.092f, .lm_gain = 0.29f,
+  { .time = 8.4f, .north = 159, .sun_energy = 6.6f, .sky_energy = 1.95f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = .51f, .hemi = 0.21f, .lm_gain = 0.29f,
     .zenith = { 0.09f, 0.34f, 0.68f }, .horizon = { 1.0f, .82f, .66f }, .cloud = { 1.0f, .89f, .75f }, .fog = { 0.58f, 0.66f, 0.81f }, .fog_density = 0.0021f,
     .ground_near = { 0.45f, 0.62f, 0.32f }, .ground_far = { 0.5f, 0.58f, 0.42f }, .rock = { 0.6f, 0.58f, 0.55f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 1.0f, .glow = 1.2f },
   /* Big Sky: a late afternoon in red rock country */
   { .time = 17.55f, .north = 278, .sun_energy = 7.4f, .sky_energy = 1.9f, .mie = 0.48f, .rayleigh = 1.4f, .exposure = 0.02f, .hemi = 0.27f, .lm_gain = 0.64f,
-    .zenith = { 0.045f, 0.28f, 0.65f }, .horizon = { 1.0f, 0.58f, 0.32f }, .cloud = { 1.0f, 0.65f, 0.46f }, .fog = { 0.95f, 0.52f, 0.28f }, .fog_density = 0.0027f,
+    .zenith = { 0.045f, 0.28f, 0.65f }, .horizon = { 1.0f, 0.58f, 0.32f }, .cloud = { 1.0f, 0.65f, 0.46f }, .fog = { 0.84f, 0.54f, 0.53f }, .fog_density = 0.0026f,
     .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
-  { .time = 18.34f, .north = 154, .sun_energy = 3.7f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.76f, .hemi = 0.53f, .lm_gain = 1.16f,
-    .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.0034f,
+  { .time = 18.34f, .north = 154, .sun_energy = 2.35f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.99f, .hemi = 0.64f, .lm_gain = 1.16f,
+    .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.00285f,
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
-    .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
+    .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .39f },
   /* Timber Yard: early morning, gold light through cool air */
   { .time = 8.1f, .north = 300, .sun_energy = 6.15f, .sky_energy = 1.38f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.57f, .hemi = 0.07f, .lm_gain = 0.56f,
     .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0047f,
@@ -2437,11 +3251,12 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
   /* the fence round each park (park.c's kit_fence in parks.c): the setting starts at it */
   static const float FENCE[PARK_COUNT][4] = { { -42, -42, SEAWALL_X, 42 }, { -42, -42, 42, 42 }, { -30, -80, 40, 70 }, { -64, -34, 84, 34 }, { -40, -40, 40, 40 } };
   G_LO = V(FENCE[G_PARK][0], 0, FENCE[G_PARK][1]), G_HI = V(FENCE[G_PARK][2], 0, FENCE[G_PARK][3]);
-  (void)k;
   static const ground_fn GFS[PARK_COUNT] = { { 140, 60, 140, 500 }, { 420, 25, 60, 700 }, { 60, 40, 320, 450 }, { 380, 25, 60, 700 }, { 70, 120, 380, 500 } };
   GF = GFS[G_PARK];
   RNG = 12345u + (uint32_t)G_PARK * 7919u;
+  memset(&audience,0,sizeof audience);
   memset(SB, 0, sizeof SB);
+  rail_mounts(k);
   t3_material *gm[3];
   gm[0] = tex_mat(TEX_GROUND, 1, 0, 1.0f, true);
   gm[1] = tex_mat(G_PARK == PARK_MEGA ? TEX_SANDSTONE : TEX_SAND, 1, 0, 0.8f, true);
@@ -2468,4 +3283,5 @@ void scenery_build(cw_node parent, const park *k, int park_index) {
     cw_node3d_set_object(n, &me->base);
     t3_release(me), t3_release(g), t3_release(m);
   }
+  if (G_PARK==PARK_MEGA) build_audience(parent);
 }

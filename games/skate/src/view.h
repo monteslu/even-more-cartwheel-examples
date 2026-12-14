@@ -15,11 +15,12 @@
 typedef struct tex_set { t3_texture *map, *normal, *rough, *ao; } tex_set;
 bool tex_warm(int kind); /* a band of rows of texture set `kind`; true when it is made */
 const tex_set *tex_get(int kind);
+t3_texture *deck_print(int skin, const float col[3]);
 void tex_apply(t3_material *m, int kind, float normal_scale, float ao_intensity);
 #define DITHER_K 0.03f /* the sky dither's depth: its mean is 1 - DITHER_K, its spread twice that (a pixel blends a few texels: about half that) */
 t3_texture *tex_dither(void); /* the sky's dither noise (gfx.c) */
 /* the scenery's own texture sets, after the park's (scenery.c) */
-enum { TEX_SAND = MAT_KINDS, TEX_FACADE, TEX_FACADE_LIT, TEX_CURTAIN, TEX_CORRUGATED, TEX_LUMBER, TEX_GROUND, TEX_WATER, TEX_SKYLINE, TEX_DECALS, TEX_FOLIAGE, TEX_PINECARD, TEX_CLOUD, TEX_MURAL, TEX_SANDSTONE, TEX_KINDS };
+enum { TEX_SAND = MAT_KINDS, TEX_FACADE, TEX_FACADE_LIT, TEX_CURTAIN, TEX_CORRUGATED, TEX_LUMBER, TEX_GROUND, TEX_WATER, TEX_SKYLINE, TEX_DECALS, TEX_FOLIAGE, TEX_PINECARD, TEX_CLOUD, TEX_MURAL, TEX_SANDSTONE, TEX_SPRUCE, TEX_KINDS };
 extern const float MAT_TILE_M[TEX_KINDS];
 extern uint32_t tex_hash;
 t3_color lin(float r, float g, float b);
@@ -49,6 +50,7 @@ typedef struct skview {
 } skview;
 
 /* ── view.c ────────────────────────────────────────────────────────────── */
+void view_shutdown(void *user);
 bool view_init_step(cw_node root, int *done, int *total); /* builds the scene a step at a time (loading screen) */
 void view_park(const park *k);                            /* the park's meshes, its tokens (frees the last park's) */
 bool view_park_step(const park *k); /* the same a stage a call, for a loading screen (true: built) */
@@ -80,8 +82,11 @@ typedef struct scenery_mood {
 const scenery_mood *scenery_mood_of(int park);
 void scenery_palm_crown(mesh_build *b, t3_vec3 crown);
 void scenery_build(cw_node parent, const park *k, int park_index);
+void scenery_train_build(cw_node parent);
+void scenery_train_pose(float seconds);
 void scenery_pier_build(cw_node parent);
 void scenery_pier_pose(float seconds);
+void scenery_fans_pose(float seconds, const sim *run);
 
 /* ── pose.c: the rider's body from the board's state ───────────────────── */
 typedef struct rider_pose {
@@ -89,7 +94,7 @@ typedef struct rider_pose {
   float knee, hx, hz, open, pitch, chest, look, head_pitch;     /* the body: knee bend, the hips, the turn toward the nose, the lean */
   float front_x, front_z, front_yaw, back_x, back_z, back_yaw;  /* the feet on the deck, in the board's frame */
   float arm_out, arm_fwd, arm_back, elbow;
-  float trail, push_phase, push_w, brake_w, manual, grind_w, bal, grab_w, lean, tuck, air_w, drop_air, support;
+  float trail, push_drive, push_w, brake_w, manual, grind_w, bal, grab_w, lean, tuck, air_w, drop_air, support;
   float board_pitch, tail_drop;                                 /* the ollie's pop, on the board */
   int grab;
 } rider_pose;
@@ -107,7 +112,7 @@ typedef struct rig {
   t3_vec3 last_u, air_v;
   int last_st, pose_tick;
   bool popped, from_grind, on_bar;
-  float bar_entry, bar_exit, bar_pitch;
+  float bar_entry, bar_exit, bar_pitch, hop_side;
   float air_time, land_time, impact;
   float free_l, free_r; /* a foot lifted off the deck on purpose (a flip's flick) */
   /* the board under the rider (root space): as drawn (with a flip's turn), and the deck the feet stand on */
@@ -121,8 +126,9 @@ typedef struct rig {
   int mate[RIG_MAXB];         /* each bone's partner on the other side (itself on the middle line) */
   t3_quat rest_mrot[RIG_MAXB]; /* the rest pose, model space */
   t3_vec3 rest_mpos[RIG_MAXB];
-  /* a run-out (a near miss landed on foot): the stride's phase */
-  float run_ph;
+  /* Forefoot contacts on either side of a running stride. */
+  v3 run_anchor[2];
+  int run_plant[2];
   /* Render-space contact and the isolated toe-off pose for recovery. */
   v3 anchor, step, off;
   float toe, release, off_toe;
@@ -130,7 +136,7 @@ typedef struct rig {
 } rig;
 bool rig_bind(rig *r, t3_object *model);
 /* the body, and the board's placement under it (board_q, board_p), from the board's state */
-void rig_pose(rig *r, const skater *k, float dt, float t, v3 origin, v3 forward, v3 normal);
+void rig_pose(rig *r, const skater *k, float dt, float t, float run_tick, v3 origin, v3 forward, v3 normal);
 /* how far a foot's sole is outside where a skater's foot goes on the deck (metres, 0 inside); *which 1 front, 2 back */
 float rig_foot_place(const rig *r, int *which);
 float deck_top(float x); /* the deck's top over the trucks' plane at x along it */

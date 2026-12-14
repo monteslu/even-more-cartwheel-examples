@@ -1,5 +1,6 @@
 /* skate_check: the simulation's checks, native, no window and no GPU (tests/skate-*.mjs run it).
  *
+ *   skate_check links           rail exits, manual timing and Free Skate practice starts
  *   skate_check phys            the board controller against ramp physics: a quarter pipe's apex is v^2 / 2g and it
  *                               gives the speed back; no hop on a transition; vert air comes back down onto the ramp;
  *                               no shot passes through a landing slope at mega ramp speeds; a rail snaps the board within
@@ -134,6 +135,588 @@ static void slope_shots(int *through, int *total, int *bad_land) {
         if (s.bails) (*bad_land)++;
       }
   park_free(&k);
+}
+
+/* Approach the test bar from either end, lock on, flip out, land in
+ * a manual, then cash out. Replay the descent with different inputs. */
+static int cmd_links(void) {
+  park k = {0};
+  int errors = 0;
+#define EXPECT(x) do { if (!(x)) { fprintf(stderr,"links line %d: %s\n",__LINE__,#x); errors++; } } while(0)
+  park_build(&k,0,PARKV_GAME);
+  /* Same Sunnyside pad line as skate-landings.mjs. Replay each descent
+   * with a fresh grind press at each edge of the window. */
+  for (int dir=-1;dir<=1;dir+=2) {
+    skater air={0};
+    sk_spawn(&air,&k,0);
+    for (int t=0;t<140;t++)
+      sk_step(&air,&k,&(input){.sy=t<73,.ollie=t>=73 && t<96,.sx=t>=102 && t<111 ? dir : 0});
+    skater miss=air;
+    int ticks=0;
+    while (ticks<40 && miss.st==SK_AIR) { sk_step(&miss,&k,&NOIN); ticks++; }
+    EXPECT(miss.st==SK_BAIL && ticks>GRIND_BUFFER && ticks<40);
+    for (int lead=0;lead<=GRIND_BUFFER;lead++) {
+      skater r=air;
+      for (int t=ticks-1;t>=0;t--) {
+        if (t==lead) {
+          float eta=sk_scrub_eta(&r,&k);
+          EXPECT(eta>=0 && (eta<=SCRUB_TICKS*TICK_DT)==(lead<SCRUB_TICKS));
+        }
+        sk_step(&r,&k,&(input){.grind=t<=lead});
+      }
+      if (lead>=SCRUB_TICKS) { EXPECT(r.st==SK_BAIL && !r.cb.n); continue; }
+      EXPECT(r.st==SK_ROLL && (r.ev&EV_TIMED) && !r.buf_grind);
+      EXPECT(r.cb.n==2 && !strcmp(r.cb.it[1].name,"Scrub Slide"));
+      skater link=r;
+      sk_step(&link,&k,&(input){.manual=true});
+      EXPECT(link.manual && link.cb.n==3 && !(link.ev&EV_TIMED));
+      if (lead==3) {
+        for(int i=0;i<SPRING_TICKS;i++) sk_step(&link,&k,&NOIN);
+        EXPECT(link.spring_t==SPRING_TICKS);
+        sk_step(&link,&k,&(input){.flip=true});
+        for(int i=0;i<120 && !(link.ev&EV_LAND);i++) sk_step(&link,&k,&NOIN);
+        char text[180];
+        sk_combo_text(&link,text,sizeof text);
+        printf("Sunnyside %+d: %s = %d\n",dir,text,sk_combo_value(&link.cb));
+        EXPECT(link.st==SK_ROLL && link.cb.n==5);
+        for(int i=0;i<60;i++) sk_step(&link,&k,&NOIN);
+        EXPECT(link.score>=2000 && !link.cb.n);
+      }
+      for(int i=0;i<60;i++) sk_step(&r,&k,&NOIN);
+      EXPECT(r.score==200 && !r.cb.n);
+    }
+  }
+  /* Sunnyside red to gold and back, including the longer Last Bolt arc.
+     Neutral pops can re-lock the same bar but must never earn a transfer. */
+  for (int dir=-1;dir<=1;dir+=2) for (int timed=0;timed<=1;timed++) {
+    skater r={0};
+    sk_place(&r,&k,V(-14,0,31),0,0);
+    r.st=SK_AIR;
+    r.p=r.takeoff=V(-14-dir*7,1,dir>0 ? 31 : 33.1f);
+    r.v=V(6*dir,-1,0);
+    r.f=V(dir,0,0);
+    r.air_t=5;
+    sk_step(&r,&k,&(input){.grind=true});
+    for(int i=0;i<2*TPS && sk_rail_exit(&r,&k)>(timed ? .18f : 1.3f);i++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.st==SK_GRIND);
+    int start=r.grind_run;
+    for (int across=0;across<=1;across++) {
+      skater hop=r;
+      sk_step(&hop,&k,&(input){.ollie=true,.sx=across});
+      EXPECT(hop.st==SK_AIR && !!(hop.ev&EV_TIMED)==timed);
+      EXPECT((sk_transfer_eta(&hop,&k)<1.5f)==across);
+      for(int i=0;i<70 && hop.st==SK_AIR;i++)
+        sk_step(&hop,&k,&(input){.grind=i==(timed ? 49 : 37)});
+      EXPECT(!(hop.rail_pop));
+      EXPECT(!!(hop.ev&EV_TIMED)==across);
+      if (across) {
+        EXPECT(hop.st==SK_GRIND && hop.grind_run!=start);
+        EXPECT(hop.cb.n==3+timed && !strcmp(hop.cb.it[1+timed].name,"Rail Transfer"));
+      } else if (!timed) EXPECT(hop.st==SK_GRIND && hop.grind_run==start && hop.cb.n==2);
+    }
+  }
+  skater wall_start={0};
+  sk_place(&wall_start,&k,V(30,0,-16),0,8.5f);
+  skater coast_wall=wall_start;
+  int touch=0, pickups=0;
+  while (touch<4*TPS && !(coast_wall.ev&EV_LAND)) {
+    sk_step(&coast_wall,&k,&(input){.sy=1});
+    if (coast_wall.ev&EV_TOKEN) pickups++;
+    touch++;
+  }
+  printf("North Quarter tick %d, height %.3f, speed %.3f, combo %d\n",touch,(double)coast_wall.max_air,(double)vlen(coast_wall.v),coast_wall.cb.n);
+  EXPECT(touch<4*TPS && coast_wall.cb.n);
+  EXPECT(pickups==1 && coast_wall.tokens==(1<<1));
+  /* Same approach with another player, a repeat and a parallel miss. */
+  for (int pass=0;pass<3;pass++) {
+    skater rider=wall_start;
+    if (pass==1) rider.tokens=coast_wall.tokens;
+    if (pass==2) rider.p.x+=1.6f;
+    int events=0;
+    for (int t=0;t<touch;t++) {
+      sk_step(&rider,&k,&(input){.sy=1});
+      if (rider.ev&EV_TOKEN) events++;
+    }
+    EXPECT(events==(pass==0) && sk_token_count(&rider,&k)==(pass!=2));
+  }
+  /* Same quarter pipe, varying only the release. Include a late tap
+   * and holding through contact, neither of which earns the bonus. */
+  for (int lead=-1;lead<=GRAB_RELEASE_TICKS+1;lead++) {
+    skater rider=wall_start;
+    bool tap=lead>GRAB_RELEASE_TICKS;
+    int start=touch-(tap ? 4 : 24), release=tap ? touch : touch-lead;
+    for (int t=1;t<=touch;t++) {
+      bool grab=t>=start && t<release;
+      sk_step(&rider,&k,&(input){.sy=1,.grab=grab});
+    }
+    if (lead<0) { EXPECT(rider.st==SK_BAIL); continue; }
+    EXPECT(rider.st==SK_ROLL && !!(rider.ev&EV_TIMED)==(lead<GRAB_RELEASE_TICKS));
+    if (lead<GRAB_RELEASE_TICKS) EXPECT(rider.cb.n>=2 && !strcmp(rider.cb.it[1].name,"Late Release"));
+  }
+  /* Press grab at both edges of the strip and one tick outside each.
+   * Even an early hold or a late press should still grab the board. */
+  for (int lead=-1;lead<=GRAB_BUFFER_TICKS;lead++) {
+    skater r=wall_start;
+    sk_step(&r,&k,&NOIN);
+    for (int t=0;t<18;t++) sk_step(&r,&k,&(input){.ollie=true});
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<5 && r.flip<0;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.flip>=0);
+    if (r.flip<0) continue;
+    int left=FLIPS[r.flip].len-r.flip_t, catches=0;
+    for (int t=1;t<=left+2;t++) {
+      sk_step(&r,&k,&(input){.grab=t>=left-lead});
+      if (r.ev&EV_TIMED) catches++;
+    }
+    bool hit=lead>=0 && lead<GRAB_BUFFER_TICKS;
+    EXPECT(r.grab>=0 && catches==hit);
+    if (hit) EXPECT(r.cb.n>=2 && !strcmp(r.cb.it[r.cb.n-1].name,"Snap Catch"));
+    for (int t=0;t<TPS && r.st==SK_AIR;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.st==SK_ROLL);
+  }
+  /* North Quarter from rest. Compare a different flip
+   * with a repeat and test both edges of the gold catch window. */
+  for (int lead=-1;lead<=GRAB_BUFFER_TICKS;lead++) for (int change=0;change<=1;change++) {
+    skater r={0};
+    sk_spawn(&r,&k,3);
+    EXPECT(!strcmp(k.spawn[r.spawn_i].name,"North Quarter"));
+    int approach=0;
+    while (approach<10*TPS && r.st==SK_ROLL) {
+      sk_step(&r,&k,&(input){.sy=1});
+      approach++;
+    }
+    if (lead==0 && change) printf("North Quarter launch %d, speed %.2f\n",approach,vlen(r.v));
+    EXPECT(r.st==SK_AIR);
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<5 && r.flip<0;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.flip==0);
+    if (r.flip<0) continue;
+    int left=FLIPS[r.flip].len-r.flip_t, hits=0;
+    for (int t=1;t<touch && r.st==SK_AIR;t++) {
+      bool tap=t==left-lead;
+      sk_step(&r,&k,&(input){.flip=tap,.sy=tap && change ? -1 : 0});
+      if (r.ev&EV_TIMED) {
+        hits++;
+        EXPECT(r.flip==2 && r.flip_t==FLIPS[2].len);
+        EXPECT(r.cb.n>=3 && !strcmp(r.cb.it[r.cb.n-1].name,"Flip Relay"));
+      }
+    }
+    EXPECT(hits==(change && lead>=0 && lead<GRAB_BUFFER_TICKS));
+    EXPECT(r.st==SK_ROLL && r.cb.n>=1+(lead<GRAB_BUFFER_TICKS));
+    int value=sk_combo_value(&r.cb);
+    for (int t=0;t<TPS && r.cb.n;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.last_banked==value && value>0);
+  }
+  /* Follow the timing strip all the way out of the quarter and across
+   * flat ground. The last flip must bank the original relay, not start over. */
+  {
+    skater r={0};
+    sk_spawn(&r,&k,3);
+    bool pump=false, spring=false;
+    char line[256]={0};
+    for (int t=0;t<12*TPS && !r.last_banked && !r.bails;t++) {
+      input pad={0};
+      if (!r.airs && r.st==SK_ROLL) pad.sy=1;
+      if (r.st==SK_AIR && !spring) {
+        if (r.flip<0) pad.flip=true;
+        if (r.flip==0 && r.flip_t==FLIPS[0].len-3) pad.flip=true,pad.sy=-1;
+        float eta=sk_drop_eta(&r,&k);
+        if (eta>=0 && eta<=PUMP_TICKS*TICK_DT) pump=true;
+      }
+      pad.manual=pump && !r.manual && !spring;
+      if (r.manual && r.spring_t==SPRING_TICKS) pad.flip=true,spring=true;
+      sk_step(&r,&k,&pad);
+      if (r.cb.n) sk_combo_text(&r,line,sizeof line);
+    }
+    printf("North Quarter: %s = %d\n",line,r.last_banked);
+    EXPECT(spring && !r.bails && r.last_banked>=6000);
+    EXPECT(strstr(line,"Flip Relay") && strstr(line,"Drop Pump") && strstr(line,"Spring Pop"));
+  }
+  /* A flat flip runs out of air before Double Heelroll finishes. */
+  {
+    skater r=wall_start;
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<TPS && r.st!=SK_BAIL;t++) {
+      bool tap=r.flip==0 && r.flip_t==FLIPS[0].len-3;
+      sk_step(&r,&k,&(input){.sx=tap ? 1 : 0,.flip=tap,.sy=tap ? -1 : 0});
+      EXPECT(!(r.ev&EV_TIMED));
+    }
+    EXPECT(r.st==SK_BAIL && !r.cb.n && !r.last_banked);
+  }
+  /* Follow the HUD on flat ground and link the release into a manual. */
+  skater flat=wall_start;
+  sk_step(&flat,&k,&NOIN);
+  for (int t=0;t<18;t++) sk_step(&flat,&k,&(input){.ollie=true});
+  sk_step(&flat,&k,&NOIN);
+  bool released=false;
+  for (int t=0;t<TPS && flat.st==SK_AIR;t++) {
+    float eta=sk_grab_eta(&flat,&k);
+    if (eta>=0 && eta<=GRAB_RELEASE_TICKS*TICK_DT) released=true;
+    sk_step(&flat,&k,&(input){.grab=!released,.manual=released});
+  }
+  char summary[256];
+  sk_combo_text(&flat,summary,sizeof summary);
+  printf("Flat ground: %s\n",summary);
+  EXPECT(released && flat.manual && flat.cb.n==4 && !strcmp(flat.cb.it[2].name,"Late Release"));
+  for (int lead=0;lead<=6;lead++) {
+    skater rider=wall_start;
+    for (int t=1;t<=touch;t++) {
+      if (t==touch-lead) {
+        float eta=sk_drop_eta(&rider,&k);
+        EXPECT(eta>0 && (eta<=PUMP_TICKS*TICK_DT)==(lead<6));
+      }
+      sk_step(&rider,&k,&(input){.sy=1,.manual=t>=touch-lead});
+    }
+    EXPECT(!rider.manual && !!(rider.ev&EV_TIMED)==(lead<6));
+    if (lead==6) continue;
+    EXPECT(rider.cb.n==coast_wall.cb.n+1 && vlen(rider.v)>vlen(coast_wall.v)+1);
+    skater release=rider;
+    for (int t=0;t<TPS && !rider.manual;t++) {
+      sk_step(&rider,&k,&(input){.manual=true});
+      sk_step(&release,&k,&NOIN);
+    }
+    EXPECT(rider.manual && rider.cb.n==coast_wall.cb.n+2 && !rider.score);
+    EXPECT(!release.manual && release.cb.n);
+    for (int t=0;t<15;t++) sk_step(&release,&k,&NOIN);
+    EXPECT(release.score>0 && !release.cb.n);
+  }
+  park_free(&k);
+  /* Ride from a named start at rest. Tap grind once per catch, using the
+     same direction and descent cues the player gets. Roll away to bank. */
+  static const struct { int park, side; const char *name; } lines[] = {
+    {0,1,"Flat Bar"}, {1,-1,"Flat Bar"}, {2,-1,"Practice Rail"},
+    {2,1,"Practice Rail"}, {3,1,"Roof Rail"}, {4,1,"Yard Rail"}
+  };
+  for (size_t j=0;j<sizeof lines/sizeof lines[0];j++) {
+    memset(&k,0,sizeof k);
+    park_build(&k,lines[j].park,PARKV_GAME);
+    /* First follow the live hint. Then jump on each pair of painted
+     * marks, even if a later park edit moves the hint elsewhere. */
+    bool roof=lines[j].park==PARK_ROOFS;
+    for (int mark=-1;mark<(roof ? ROOF_MARKS*ROOF_MARKS : 0);mark++) {
+      skater r={0};
+      sk_spawn(&r,&k,0);
+      for (int i=0;i<k.nspawn && strcmp(k.spawn[r.spawn_i].name,lines[j].name);i++) {
+        sk_step(&r,&k,&(input){.reset=true});
+        sk_step(&r,&k,&NOIN);
+      }
+      EXPECT(!strcmp(k.spawn[r.spawn_i].name,lines[j].name) && r.start_hint_t>0);
+      int want=roof ? 2 : 1;
+      int hops=0, wait=0, transfers=0;
+      bool tapped=false;
+      for (int t=0;t<9*TPS && !r.score;t++) {
+        input pad={0};
+        if (t<2*TPS) {
+          pad.sy=1;
+          pad.ollie=t>=2*TPS-11;
+        } else if (r.st==SK_AIR) {
+          pad.grind = !hops ? t==2*TPS+26 : !tapped && sk_transfer_eta(&r,&k)<=.22f;
+          if (pad.grind) tapped=true;
+        } else if (r.st==SK_GRIND && hops<want) {
+          int routes=sk_rail_routes(&r,&k);
+          int route=hops ? HOP_STRAIGHT : lines[j].side<0 ? HOP_LEFT : HOP_RIGHT;
+          if (mark>=0) {
+            float x=hops ? roof_launch_x(mark%ROOF_MARKS) : roof_switch_x(mark/ROOF_MARKS);
+            pad.ollie=r.p.x>=x;
+            if (pad.ollie) EXPECT((routes & route) && r.p.x-x<.2f);
+          } else if (routes & route) {
+            pad.ollie=hops ? sk_rail_exit(&r,&k)<.17f : ++wait>=5;
+          }
+          if (pad.ollie && !hops) pad.sx=lines[j].side;
+          if (pad.ollie) { hops++; tapped=false; }
+        }
+        sk_step(&r,&k,&pad);
+        int count=0;
+        for(int i=0;i<r.cb.n;i++) if(!strcmp(r.cb.it[i].name,"Rail Transfer")) count++;
+        if (count>transfers) transfers=count;
+      }
+      if (mark>=0) printf("marks %d/%d ",mark/ROOF_MARKS+1,mark%ROOF_MARKS+1);
+      printf("%s %s %+d: %d transfers, %d banked\n",k.name,lines[j].name,lines[j].side,transfers,r.score);
+      EXPECT(transfers==want && r.score>0 && !r.bails && !r.start_hint_t);
+    }
+    park_free(&k);
+  }
+  /* Start on a descending approach to each original bar. Use the same
+     button sequence a player sees in the hint, including both fork exits. */
+  static const struct { int park; float x,y,z,side; int hints; } jumps[] = {
+    {1, 12, 0, 32, -1, HOP_LEFT},
+    {2, 22, 0, 36, -1, HOP_LEFT|HOP_RIGHT},
+    {2, 22, 0, 36,  1, HOP_LEFT|HOP_RIGHT},
+    {3,-40,10, -6,  1, HOP_RIGHT},
+    {4,-26, 0, 10,  1, HOP_RIGHT},
+  };
+  for (size_t j=0; j<sizeof jumps/sizeof jumps[0]; j++) {
+    memset(&k,0,sizeof k);
+    park_build(&k,jumps[j].park,PARKV_GAME);
+    skater r={0};
+    sk_place(&r,&k,V(jumps[j].x,jumps[j].y,jumps[j].z),0,0);
+    r.st=SK_AIR;
+    r.p=r.takeoff=V(jumps[j].x,jumps[j].y+1,jumps[j].z);
+    r.v=V(7,-1,0);
+    r.f=V(1,0,0);
+    r.air_t=5;
+    sk_step(&r,&k,&(input){.grind=true});
+    EXPECT(r.st==SK_GRIND && sk_rail_routes(&r,&k)==jumps[j].hints);
+    int first=r.grind_run;
+    sk_step(&r,&k,&(input){.ollie=true,.sx=jumps[j].side});
+    EXPECT(sk_transfer_eta(&r,&k)<1);
+    for(int i=0;i<60 && r.st==SK_AIR;i++)
+      sk_step(&r,&k,&(input){.grind=sk_transfer_eta(&r,&k)<=.22f});
+    EXPECT(r.st==SK_GRIND && r.grind_run!=first && r.cb.n==3 && !strcmp(r.cb.it[1].name,"Rail Transfer"));
+    EXPECT(fabsf(r.p.z-jumps[j].z-2.1f*jumps[j].side)<.02f);
+    if (jumps[j].park==3) {
+      for(int i=0;i<180 && sk_rail_exit(&r,&k)>.17f;i++) sk_step(&r,&k,&NOIN);
+      EXPECT(sk_rail_routes(&r,&k)==HOP_STRAIGHT);
+      sk_step(&r,&k,&(input){.ollie=true});
+      EXPECT(sk_transfer_eta(&r,&k)>1 && sk_transfer_eta(&r,&k)<1.5f);
+      for(int i=0;i<85 && r.st==SK_AIR;i++)
+        sk_step(&r,&k,&(input){.grind=sk_transfer_eta(&r,&k)<=.22f});
+      EXPECT(r.st==SK_GRIND && r.p.x>-16 && fabsf(r.p.y-8.45f)<.01f);
+      EXPECT(r.cb.n==6 && !strcmp(r.cb.it[3].name,"Last Bolt") && !strcmp(r.cb.it[4].name,"Rail Transfer"));
+    }
+    park_free(&k);
+  }
+  memset(&k,0,sizeof k);
+  test_rail(&k);
+  for (int dir=-1; dir<=1; dir+=2) {
+    skater ride = {0};
+    sk_place(&ride,&k,V(0,0,0),0,0);
+    ride.st = SK_AIR;
+    ride.p = ride.takeoff = V(0,1,0);
+    ride.v = V(0,-1,6*dir);
+    ride.f = V(0,0,dir);
+    ride.air_t = 5;
+    sk_step(&ride,&k,&(input){.grind=true});
+    EXPECT(ride.st==SK_GRIND);
+    skater rock=ride, steady=ride;
+    for (int t=0;t<55;t++) {
+      input shift={.sy=t<30 ? 1 : -1,.grind=t==6 || t==12 || t==30 || t==48};
+      sk_step(&rock,&k,&shift);
+      sk_step(&steady,&k,&NOIN);
+      EXPECT(rock.st==SK_GRIND && rock.gv==steady.gv && rock.bal==steady.bal);
+      EXPECT(rock.cb.n==1+(t>=23)+(t>=41));
+      if (t==22) {
+        skater out=rock;
+        sk_step(&out,&k,&(input){.ollie=true});
+        EXPECT(out.st==SK_AIR && out.cb.n==1);
+      }
+    }
+    EXPECT(!strcmp(rock.cb.it[1].name,"Nose Run") && !strcmp(rock.cb.it[2].name,"Tail Drag"));
+    EXPECT(rock.grind_kind==2 && rock.grind_t==55 && rock.grinds==1);
+    sk_step(&rock,&k,&(input){.sy=1,.grind=true});
+    EXPECT(!rock.rock_left && rock.grind_kind==2 && rock.cb.n==3);
+    for(int i=0; i<2*TPS && sk_rail_exit(&ride,&k)>.21f; i++) sk_step(&ride,&k,&NOIN);
+    EXPECT(sk_rail_exit(&ride,&k)>.20f && sk_rail_exit(&ride,&k)<.22f);
+    skater early=ride;
+    sk_step(&early,&k,&(input){.flip=true});
+    EXPECT(early.st==SK_AIR && !(early.ev&EV_TIMED));
+    sk_step(&ride,&k,&NOIN);
+    EXPECT(sk_rail_exit(&ride,&k)>0 && sk_rail_exit(&ride,&k)<=RAIL_POP_WINDOW);
+    if (ride.st!=SK_GRIND) continue;
+    pedge *e=&k.e[ride.edge];
+    int *join=ride.gv>0 ? &e->next : &e->prev;
+    *join=ride.edge;
+    EXPECT(sk_rail_exit(&ride,&k)<0);
+    *join=-1;
+    skater tip=ride;
+    tip.grind_t=3;
+    sk_step(&tip,&k,&(input){.flip=true});
+    EXPECT(tip.st==SK_AIR && !(tip.ev&EV_TIMED));
+    skater jump=ride;
+    sk_step(&jump,&k,&(input){.ollie=true});
+    EXPECT(jump.st==SK_AIR && (jump.ev&EV_TIMED) && jump.v.y>early.v.y+.8f);
+    skater late=ride;
+    for(int i=0;i<20 && late.st==SK_GRIND;i++) sk_step(&late,&k,&NOIN);
+    EXPECT(late.st==SK_AIR && late.cb.n==1);
+    sk_step(&ride,&k,&(input){.flip=true,.sy=1});
+    EXPECT(ride.st==SK_AIR && (ride.ev&EV_TIMED) && ride.cb.n==2);
+    skater coast=ride;
+    int air=0;
+    while(coast.st==SK_AIR && air<2*TPS) { sk_step(&coast,&k,&NOIN); air++; }
+    EXPECT(coast.st==SK_ROLL && coast.cb.n==3 && !strcmp(coast.cb.it[2].name,"Corkscrew"));
+    skater landing=ride;
+    for (int t=1;t<air;t++) sk_step(&landing,&k,&NOIN);
+    for (int speed=8;speed<=11;speed+=3) {
+      skater fast=landing;
+      fast.v.z=dir*speed;
+      sk_step(&fast,&k,&(input){.manual=true,.sy=-1});
+      EXPECT(fast.manual && fast.manual_kind==1 && (fast.ev&EV_TIMED));
+      EXPECT(fabsf(vlen(fast.v)-(speed==8 ? 9 : 11))<.02f);
+    }
+    /* Both seats cross zero mid flip. One misses the landing, the other
+     * can still win. A finished seat cannot restart or repeat its events. */
+    static sim duel;
+    duel = (sim){.k=k,.mode=MODE_BATTLE,.clock=1,.players=2,.winner=-1};
+    duel.s[0]=duel.s[1]=ride;
+    duel.s[1].score=100;
+    input pads[MAXP]={0};
+    sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_PLAY && duel.last_line==3 && !duel.s[0].score && duel.winner==-1);
+    duel.s[1].f=V(1,0,0);
+    for (int t=1;t<air;t++) sim_step(&duel,pads);
+    EXPECT(duel.last_line==1 && duel.s[1].st==SK_BAIL && duel.s[1].score==100);
+    pads[1].flip=true;
+    for (int t=0;t<24;t++) sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_OVER && duel.winner==0 && duel.s[0].score==sk_combo_value(&coast.cb));
+    EXPECT(!duel.s[1].ev && duel.s[1].score==100);
+    duel = (sim){.k=k,.mode=MODE_ATTACK,.clock=1,.players=1};
+    duel.s[0]=ride;
+    sim_step(&duel,pads);
+    duel.link_left=1;
+    pads[0].manual=true;
+    for (int t=1;t<air;t++) sim_step(&duel,pads);
+    EXPECT(duel.state==RUN_OVER && duel.s[0].score==sk_combo_value(&coast.cb) && !duel.s[0].manual);
+    /* A tap cannot rescue a board turned fully across the line or
+     * score a free slide on a straight landing. */
+    skater across=landing, straight=landing;
+    across.f=V(1,0,0);
+    sk_step(&across,&k,&(input){.grind=true});
+    sk_step(&straight,&k,&(input){.grind=true});
+    EXPECT(across.st==SK_BAIL && !across.cb.n);
+    EXPECT(straight.st==SK_ROLL && straight.cb.n==coast.cb.n && !(straight.ev&EV_TIMED));
+    skater sketch=landing;
+    sketch.f=V(.6f,0,dir*.8f);
+    skater slide=sketch;
+    sk_step(&slide,&k,&(input){.grind=true});
+    EXPECT(slide.st==SK_ROLL && (slide.ev&EV_TIMED) && fabsf(vlen(slide.v)-.85f*vlen(coast.v))<.01f);
+    sk_step(&sketch,&k,&(input){.manual=true});
+    EXPECT(sketch.manual && sketch.land_kind && !(sketch.ev&EV_TIMED));
+    for(int lead=0; lead<=7; lead++) {
+      skater s=ride;
+      for(int t=1;t<=air;t++) sk_step(&s,&k,&(input){.manual=t>=air-lead});
+      EXPECT(s.st==SK_ROLL && s.manual && s.cb.n==4);
+      EXPECT(!!(s.ev&EV_TIMED)==(lead<6));
+      EXPECT(fabsf(vlen(s.v)-vlen(coast.v)-(lead<6?1.25f:0))<.01f);
+      EXPECT(s.cb.it[3].points==(lead<6?150:60));
+      if(!lead) {
+        char line[256];
+        sk_combo_text(&s,line,sizeof line);
+        printf("%+d %s = %d, %.2f m/s\n",dir,line,sk_combo_value(&s.cb),vlen(s.v));
+        /* Same rail line, same flip, one tick either side of the charge. */
+        skater held=s;
+        for(int t=1;t<SPRING_TICKS;t++) sk_step(&held,&k,&NOIN);
+        EXPECT(held.manual && held.spring_t==SPRING_TICKS-1);
+        skater early=held;
+        sk_step(&early,&k,&(input){.flip=true});
+        EXPECT(early.st==SK_AIR && !(early.ev&EV_TIMED));
+        sk_step(&held,&k,&NOIN);
+        EXPECT(held.spring_t==SPRING_TICKS);
+        skater drift=held;
+        drift.mbal=.35f;
+        sk_step(&drift,&k,&NOIN);
+        EXPECT(drift.spring_t==SPRING_TICKS-2);
+        sk_step(&drift,&k,&(input){.flip=true});
+        EXPECT(!(drift.ev&EV_TIMED));
+        sk_step(&held,&k,&(input){.flip=true});
+        EXPECT(held.st==SK_AIR && !held.manual && (held.ev&EV_TIMED));
+        EXPECT(held.v.y>early.v.y+.6f && held.cb.n==early.cb.n);
+        EXPECT(!strcmp(held.cb.it[4].name,"Spring Pop"));
+        EXPECT(held.cb.it[4].points==early.cb.it[4].points+100);
+        for(int t=0;t<2*TPS && held.st==SK_AIR;t++) sk_step(&held,&k,&NOIN);
+        EXPECT(held.st==SK_ROLL && held.cb.n==6 && !held.bails);
+        for(int t=0;t<2*TPS && early.st==SK_AIR;t++) sk_step(&early,&k,&NOIN);
+        EXPECT(early.st==SK_ROLL && held.peak_y>early.peak_y+.25f);
+        printf("Spring Pop %.3f m, ordinary flip %.3f m\n",held.peak_y-held.takeoff_y,early.peak_y-early.takeoff_y);
+        skater bail=s;
+        sk_force_bail(&bail);
+        EXPECT(bail.score==0 && bail.cb.n==0);
+      }
+      for(int t=0;t<24;t++) sk_step(&s,&k,&(input){.manual=t==12});
+      EXPECT(s.score>0 && !s.cb.n && !s.bails);
+    }
+  }
+  /* Mark a moving approach, then retry during a bail. Only the rider's
+   * position and motion should come back. A second player stays put. */
+  static sim run;
+  sim_init(&run, PARK_SUNNY, MODE_FREE, 2);
+  input pad[MAXP] = {0};
+  skater *p=&run.s[0];
+  pad[0].sy=1;
+  for (int i=0;i<40;i++) sim_step(&run,pad);
+  v3 start=p->p, speed=p->v, nose=p->f;
+  EXPECT(vlen(speed)>1);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT((p->ev&EV_MARK) && p->mark.saved && !run.s[1].mark.saved);
+  pad[0]=NOIN;
+  for (int i=0;i<24;i++) sim_step(&run,pad);
+  EXPECT(vlen(vsub(p->p,start))>.4f);
+  sk_force_bail(p);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT((p->ev&EV_BAD_MARK) && vlen(vsub(p->mark.p,start))<.0001f);
+  pad[0]=NOIN;
+  sim_step(&run,pad);
+  p->score=321;
+  p->tokens=3;
+  pad[0]=(input){.grind=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(p->st==SK_ROLL && (p->ev&EV_RETRY) && !p->cb.n);
+  EXPECT(p->ollie_armed);
+  EXPECT(p->bails==1 && p->score==321 && p->tokens==3);
+  EXPECT(vlen(vsub(p->p,start))<.0001f && vlen(vsub(p->v,speed))<.0001f && vlen(vsub(p->f,nose))<.0001f);
+  sim_step(&run,pad);
+  EXPECT(!(p->ev&EV_RETRY) && !p->buf_grind);
+  EXPECT(p->mark.active && !p->mark.best);
+  /* A short line, an unrelated bigger one, then three retries. */
+  int scores[] = {400, 900, 250, 400, 650};
+  int best[] = {400, 400, 400, 400, 650};
+  for (int j=0;j<5;j++) {
+    pad[0]=NOIN;
+    sim_step(&run,pad);
+    if (j>=2) {
+      pad[0]=(input){.grind=true,.reset=true};
+      sim_step(&run,pad);
+      EXPECT(p->mark.active && p->mark.best==400);
+    }
+    p->cb.n=1;
+    p->cb.it[0].points=scores[j];
+    sk_combo_bank(p);
+    EXPECT(!!(p->ev&EV_SPOT)==(j!=1));
+    EXPECT(!p->mark.active && p->mark.best==best[j]);
+    EXPECT(p->mark.previous==(j>=2 ? 400 : 0));
+  }
+  EXPECT(p->best_combo==900 && !run.s[1].mark.best);
+  pad[0]=NOIN;
+  sim_step(&run,pad);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(p->mark.active && !p->mark.best);
+  sk_force_bail(p);
+  EXPECT(!p->mark.active);
+  /* tools/pads/spot-best.txt. Start crouching immediately after retry.
+   * Missing that edge skips the ollie and changes the entire second line. */
+  sim_init(&run,PARK_SUNNY,MODE_FREE,2);
+  for (int t=0;t<430;t++) {
+    int a=t>=215 ? t-143 : t;
+    pad[0]=(input){
+      .sy=t<72, .grab=t==72, .reset=t==72 || t==215,
+      .ollie=a>=73 && a<96, .flip=t==102 || t==335,
+      .sx=t>=245 && t<254, .grind=t==215 || t==294, .manual=t==298
+    };
+    sim_step(&run,pad);
+    if (t==190) EXPECT(p->mark.best==350);
+    if (t==216) EXPECT(p->crouch_t==1 && p->mark.active);
+  }
+  EXPECT(p->mark.previous==350 && p->mark.best==2415 && p->score==2765);
+  EXPECT(!run.s[1].score && !run.s[1].mark.saved);
+  pad[0]=(input){.ollie=true,.grind=true,.reset=true};
+  sim_step(&run,pad);
+  pad[0]=(input){.ollie=true};
+  sim_step(&run,pad);
+  EXPECT(!p->crouch_t && !p->ollie_armed);
+
+  sim_init(&run,PARK_SUNNY,MODE_ATTACK,1);
+  pad[0]=(input){.grab=true,.reset=true};
+  sim_step(&run,pad);
+  EXPECT(!p->mark.saved && p->spawn_i==1);
+  run.clock=1;
+  sim_step(&run,pad);
+  EXPECT(run.state==RUN_OVER && !run.last_line);
+  sim_free(&run);
+#undef EXPECT
+  park_free(&k);
+  return errors!=0;
 }
 
 /* air toward a rail from the side at offset off and angle ang: did it lock on? */
@@ -732,6 +1315,7 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  if (argc >= 2 && !strcmp(argv[1], "links")) return cmd_links();
   if (argc >= 2 && !strcmp(argv[1], "phys")) return cmd_phys();
   if (argc >= 2 && !strcmp(argv[1], "runout")) { g_no_runout = getenv("SKATE_NO_RUNOUT") != NULL; return cmd_runout(); }
   if (argc >= 2 && !strcmp(argv[1], "auto")) return cmd_auto(argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 2, argc > 4 ? atoi(argv[4]) : 1500);

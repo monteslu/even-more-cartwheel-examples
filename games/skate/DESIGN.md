@@ -13,14 +13,17 @@ score. Everything is original: the parks, the skaters, the trick names.
 | flip (the stick picks which: nine flips) | west |
 | grab, held for points (the stick picks which: nine grabs) | east |
 | grind, near a rail, a ledge's lip or a coping | north |
-| manual (or hold it into a landing to land in one) | either shoulder |
+| Scrub Slide, tap on gold before a crooked landing | north |
+| pop out of a grind or launch directly into a directional flip | south or west |
+| manual (hold for a link, tap just before landing for a pump) | either shoulder |
+| Free Skate only, save a rolling start or retry it | hold east or north respectively and tap back |
 | back to a start point (each press the next one) | back |
 | pause (in a run the menu also has Restart run, and Change park back to the setup) | start |
 
 The game binds no keys: every wasmcart host maps the keyboard to pad 0, so a keyboard plays as that pad.
 
 A flip pressed on the ground pops and flips at once. In the air the stick spins the rider (spins score by the 180).
-Landings are judged: the board's heading against the run along the surface (within 26 degrees clean, 46 sketchy and
+Landings are judged: the board's heading against the run along the surface (within 26 degrees clean, 49 sketchy and
 slower, more a bail), its up against the surface, a flip still turning or a grab still held (a bail), how hard it came
 down. A trick adds its points to the combo; the combo's sum is multiplied by its count of tricks and banked a fifth of
 a second after a landing that a manual or a grind does not link. A bail loses the combo. A landing missed by a
@@ -29,9 +32,59 @@ onto ground flat enough to run on is a run-out: the rider steps off and runs it 
 at a jog after 0.9 s, where a fall takes 1.6 (tests/skate-runout.mjs). The same trick twice in one
 combo is worth half, then a quarter.
 
+Scrub Slide gives the player a way to turn a partial spin into a new line.
+Tap grind during the last six ticks before landing on nearly flat ground.
+A rail catch takes priority. With the deck about 26 to 49 degrees off line,
+a slide keeps 85% of speed instead of 70%. Between 49 and 72 degrees it saves
+the combo at 55% speed. Either earns 75 base points and one trick. The slide
+requires a normal impact speed below 7 m/s and cannot save vert re-entry,
+an unfinished flip or a held grab. The usual link window stays open. A manual
+after the slide can charge Spring Pop, but the skid earns no clean landing pump.
+
+The last six ticks of a flip offer two routes. Holding a fresh grab through the
+catch scores Snap Catch. Tapping a different flip in that window queues it for
+the next tick after the catch. Completing it adds Flip Relay (175 base points
+and one combo step). Grab takes priority if both are pressed. A late second flip
+can still score its ordinary points. A bail loses the whole line.
+
+### Rail exits and landing timing
+
+On a rail with the board pointing along it, ride for 12 ticks, then tap grind with forward
+or back to load the front or rear truck. The rider has to stay on for all 12 ticks of the
+shift to earn 150 base points and another combo step. Each truck counts once per grind,
+including the one used on entry. Balance and speed carry through the shift. Left and right
+still correct wobble, even during a diagonal input. Pop or flip can interrupt at any time.
+
+A fresh flip press on a grind launches the board and queues the stick-selected flip. Pop still gives a
+plain exit. Either can earn Last Bolt after a quarter second of grinding at 2 m/s or faster. A thin
+bar below the balance meter tracks the last second before an open rail end. The final 0.20 s is gold.
+Launching there adds a 180-point trick and raises the vertical impulse from 3.6 to 4.55 m/s. A join
+between rail segments gives no bonus. Timing uses travel direction, including on reversed runs.
+
+For a pumped manual, press either shoulder in the six ticks ending at touchdown. A clean, rolling
+landing with a live combo adds 90 points to the manual after repeat discounts. The rider gains up to
+1.25 m/s, capped at normal push speed. Faster riders keep their speed. Holding early still links.
+Both rewards stay at risk until the combo banks. A higher chime confirms a timed input.
+
+A Drop Pump connects vert air to the next obstacle. Clear the lip by more than 25 cm and
+press manual in the same six-tick window before a clean return to the steep wall. The HUD estimates
+contact from downward speed and the surface below the board. The simulation judges actual contact.
+A queued grind takes priority. The pump adds 120 base points and the same speed boost as a pumped
+manual. It keeps the combo live for up to one extra second on the wall. As soon as the surface
+levels out, holding manual links onto two wheels. Releasing leaves the usual 12 ticks to bank.
+
+Free Skate practice starts keep position, velocity, facing, stance and surface for one rider. Save on
+four wheels on flat or gentle ground. Retrying drops the active combo and clears queued tricks.
+Collected tokens, banked points and bails stay recorded. A new run clears the starts.
+
 Modes: free skate (no clock), score attack (two minutes, the park's seven goals: three scores, its five tokens, a
 10,000 point combo, its named gap, a grind of its named rail held long enough; the park's high score saved), score
 battle (two minutes, two to four players, the most points wins). A pad joins mid run with its south button.
+
+At zero each active combo gets up to ten seconds of extra linking time. Each seat finishes
+independently on a bank, bail or reset. Once the extra time runs out the next ground contact
+banks the line, including a manual already on the ground. The rider can finish a grind and its
+exit but cannot catch a fresh rail. The winner is decided after every seat finishes.
 
 ## The parks
 
@@ -140,6 +193,20 @@ Then run `node games/skate/tools/chars/make-skaters.mjs` to regenerate the four 
 share a 40-joint skeleton. Each clavicle carries the arm socket and shares the weight of the sleeve with
 the upper arm. The fingers curl around the deck on a grab. Facial morphs handle blinks, exertion and impact.
 
+Keep the fabric loose at the hem and let the sleeves taper from the deltoid into the elbow.
+Run `node tests/char-builds.mjs skate` to check all four clothed silhouettes and
+`node tests/skate-eyes.mjs` to check the front of each eye. The lids pivot around the
+centre of the eyeball. Use that point to check for a hole in the pupil after a loft change.
+
+The deck and rider move over baked scenery. The rider samples the lightmap below the board
+once per frame. The face and body use separate copies of their skin materials for each seat,
+so two players on the same character can stand in different light. A small amount of light
+scaled to the park exposure keeps the face readable inside the hood. The ground adds a
+colour cast that eases across seams over roughly a tenth of a second. Both terms use the
+skin albedo in the emissive channel, an approximation of reflected light. No extra draw
+or screen pass is needed. Check the shaded side of Dex's face in Sunnyside and the lit
+side of Nova's face in Civic Plaza after adjusting the strength.
+
 Each rider has a distinct stance. Kai leads with a low shoulder, Nova opens her arms wider, Dex bends
 deeper and Marlo stands taller. These offsets affect presentation only. Each frame, src/pose.c
 asks for where each foot stands on the deck and how it turns, how far the knees bend, where the hips sit and how far
@@ -156,7 +223,9 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
 - **Push**: the front foot turns along the board and the body with it; the back foot steps down beside the deck on
   the toe side, drives back past the tail while the front knee bends, rolls off the toe and swings forward. Arms
   swing against the legs. As speed rises, the shoe spends less time on the ground and more in recovery.
-  The chest turns against the stride and the wrists trail the shoulders. The last push returns the foot to the tail.
+  The pushing foot’s distance behind its pavement contact drives the turn of the chest and the
+  opposite swing of the arms. The pelvis folds over the supporting knee. At the speed limit the
+  foot returns to the tail and stays there through small changes in speed from drag.
 - **Foot brake** on gentle grades. The front foot pivots over the truck and carries the rider while the back
   sole slides along the pavement. The trailing leg draws in as speed drops. Switching between a push and
   braking keeps the shoe beside the deck. Riding tail first, charging a pop or entering a manual keeps it aboard.
@@ -167,7 +236,9 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   front foot drags up the grip and levels it by a fifth of a second, the knees pull up at the top, the legs stretch
   for the landing and the knees take it (to over 100 degrees on a hard one) and come back up.
 - **Flips**: the front foot flicks off the nose (over the heel edge for the kickflip way, the toe edge the other) and
-  both feet lift while the board turns under them about its own axes; the back foot catches first.
+  both feet lift while the board turns beneath them. The front ankle pivots about the sole. A toe flick
+  points the toe down and a heel flick lifts it. A shove adds a rear-foot scoop and a counterturn of the
+  shoulders. On flat ground the rider glances at the bolts, then looks ahead. The back foot catches first.
 - **Grabs**: the knees pull the board up to the hand at the grab's place (nose, tail, toe or heel edge), the free arm
   out or up. **Grinds**: knees bent over the grinding truck, arms out and seesawing with the balance. **Manuals**:
   the hips over the rolling truck, that knee bent, the other leg straighter.
@@ -180,6 +251,14 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   pivot, a carve, a pop or a landing, sway and settle back to their hang, kept out of the head and the upper back.
   The rider's own pose (pose.c) leaves those two bones to it. Stiffness 250, damping 25 (near critical, so a push's
   bob never builds the swing up), at most half a radian off the hang.
+
+The grip has a chevron at the nose and two cuts across the tail. These marks and the
+ends of the board carry the player colour. The artwork between the trucks follows the
+rider selection. Kai rides a sunset, Nova has rings, Dex has lightning and Marlo has
+moonlit surf. A shared texture on each board keeps the grain and the prints aligned
+through flips. The white gutter between the two faces leaves the maple plies visible.
+Run `node tests/skate-prints.mjs` to capture the same flip with each skater in seat one.
+Set `CW_GPU=webgpu` to check the other renderer.
 
 The deck rocks about the line between its axle centres. On a carve the front and rear hangers counter the roll
 and steer in opposite directions. A toe turn leads with the chest and a heel turn sits back over the heels.
@@ -203,6 +282,8 @@ second, to the side it last swung to. They pull in when a wall is in the way. No
 | tests/skate-parks.mjs | nothing floats, every line skateable, the bots' routes between lines hold; four controls (a straight-line planner among them) and each park's bake made for its shape (a lifted piece as the control) |
 | tests/skate-soak.mjs | 30 game minutes at 1 to 4 players, every park; a NaN control |
 | tests/skate-brake.mjs | checks rear sole height, clearance, weight shift and direct push reversals in regular and goofy stances |
+| tests/skate-strides.mjs | tracks both forefeet through four pavement contacts and a staggered remount, checks forward board travel in regular and goofy stances |
+| tests/skate-flips.mjs | checks both stances after mirroring, including the flick direction, tail scoop, shoe clearance during rotation and rear-first catch |
 | tests/skate-feel.mjs | a person's twelve seconds on a pad, and a bot on a rail and on a quarter pipe: every trick lands, the camera never jerks, the feet stay on the deck and stand where a skater's do in every state (each sole over the front bolts to the nose or the back bolts to the tail, across the deck's middle, on its top: measured on the posed skeleton); a mistimed flip and the feet together in the deck's middle as the controls |
 | tests/skate-gates.json | the auto cart on every host, frames and simulation state exact |
 | tests/skate-perf.mjs | the 890M at 1080p High, four-way split |

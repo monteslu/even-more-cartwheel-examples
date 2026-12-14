@@ -1,7 +1,7 @@
 [
   {
     "name": "skate-auto",
-    "note": "skate_auto: two bots skate a score battle in Sunnyside for 1500 ticks: they push, carve, pop, flip, grab, grind, air out of the quarter pipes, link manuals, and skate from line to line on the route planner (the starts they reach on the board are bot.rides; bot.hikes, the starts reached by back, stays 0 here). Everything named is simulation, so every host agrees on it. The control is one frame short.",
+    "note": "skate_auto: two bots skate a score battle in Sunnyside for 1500 ticks: they push, carve, pop, flip, grab, grind, air out of the quarter pipes, link manuals, and skate from line to line on the route planner (the starts they reach on the board are bot.rides; bot.hikes, the starts reached by back, stays 0 here). Everything named is simulation, so every host agrees on it. The control is one frame short. The bots now flip out near rail ends and pump clean landings.",
     "app": "skate_auto",
     "frames": 1500,
     "maxGt16": 0.5,
@@ -44,20 +44,20 @@
       "game.players": 2,
       "game.clock": 5700,
       "skater.state": [
-        1,
+        0,
         0,
         0,
         0
       ],
       "skater.score": [
-        734,
-        1290,
+        873,
+        860,
         0,
         0
       ],
       "skater.tricks": [
-        8,
-        8,
+        11,
+        11,
         0,
         0
       ],
@@ -74,8 +74,8 @@
         0
       ],
       "skater.manuals": [
+        2,
         1,
-        0,
         0,
         0
       ],
@@ -86,18 +86,18 @@
         0
       ],
       "skater.best_combo": [
-        584,
+        748,
         760,
         0,
         0
       ],
       "bot.lines": [
-        1,
+        2,
         2,
         0,
         0
       ],
-      "game.hash": 672432686,
+      "game.hash": 4036438850,
       "bot.rides": [
         2,
         2,

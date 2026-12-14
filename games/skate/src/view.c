@@ -16,6 +16,7 @@
 
 #include "cartwheel/environment.h"
 #include "cartwheel/lightmap.h"
+#include "cartwheel/skin_shading.h"
 #include "cartwheel/vfs.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/resource.h"
@@ -40,6 +41,8 @@ typedef struct seat {
   float slide_yaw;
   v3 drawn_f;
   t3_object *model;
+  t3_material *skin_mat[2];
+  float bounce[3];
   rig rig;
   int skin;
   /* the camera */
@@ -50,7 +53,7 @@ typedef struct seat {
   float fov, air_y0, low_y; /* the lens (wider with speed); where vert air took off; the camera's height held through it */
   int last_st;
   bool blocked;
-  float look_k;
+  float look_k, wall_k;
   float swing_side; /* which way the camera last swung round the rider (+1 or -1) */
   t3_object *hanger[2], *wheel[4];
   float wheel_a, wheel_speed;
@@ -407,26 +410,22 @@ static v3 rail_normal(float x, float L, float W, float sd) {
 
 /* the board: a street deck, nose along +x, its top at y = DECK_Y between the trucks (view.h's measures). The deck is
    81 cm by 20.3 cm and 11 mm thick: concave across its width (the rails 4 mm over the middle), kicked up 19 degrees
-   at both ends (pose.c's deck_rise), with dark grip on top, the seat's colour underneath and the maple's thin edge
+   at both ends (pose.c's deck_rise), with cut grip on top, a rider print underneath and the maple's thin edge
    between. The trucks sit low and narrow under it, dark: a small baseplate, the kingpin's housing and a bushing, and
    a triangular hanger tapering out to the axle, so the gap under the deck stays open between the wheels. The wheels
    are 53 mm across and 31 mm wide, rounded at the lips. */
-static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_object *hangers[2]) {
+static t3_object *board_model(int skin, const float col[3], t3_object *wheels[4], t3_object *hangers[2]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
   const float L = BOARD_HALF_LENGTH, W = BOARD_HALF_WIDTH, T = BOARD_THICKNESS, CONC = BOARD_CONCAVE;
   /* the top's height at (x, z) and its normal */
 #define DECK_H(x, z, w) (DECK_Y + deck_rise((x), NULL) + CONC * ((z) / W) * ((z) / W))
-  t3_color gc = lin(col[0], col[1], col[2]), wc = lin(0.95f, 0.93f, 0.88f), ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
+  t3_color ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
   for (int i = 0; i < NX; i++) {
     float x0 = -L + 2 * L * (float)i / NX, x1 = -L + 2 * L * (float)(i + 1) / NX;
     float w0 = deck_half_w(x0, L, W), w1 = deck_half_w(x1, L, W), sl0, sl1;
     deck_rise(x0, &sl0), deck_rise(x1, &sl1);
-    /* the graphic: the seat's colour with a pale band toward each end */
-    float xm = 0.5f * (x0 + x1);
-    bool band = fabsf(xm) > 0.115f && fabsf(xm) < 0.15f;
-    t3_color bc = band ? wc : gc;
     for (int j = 0; j < NZ; j++) {
       float t0 = -1 + 2 * (float)j / NZ, t1 = -1 + 2 * (float)(j + 1) / NZ;
       float X[4] = { x0, x1, x1, x0 }, Z[4] = { t0 * w0, t1 * w1, t1 * w1, t0 * w0 }, SL[4] = { sl0, sl1, sl1, sl0 };
@@ -435,9 +434,10 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
       for (int k = 0; k < 4; k++) {
         float y = DECK_H(X[k], Z[k], W);
         v3 n = vnorm(V(-SL[k], 1, -2 * CONC * Z[k] / (W * W)));
-        a[k] = mb_vert(&grip, V(X[k], y, Z[k]), n, X[k], Z[k]);
-        c[k] = mb_vert(&deck, V(X[k], y - T, Z[k]), vmul(n, -1), X[k], Z[k]);
-        mb_color(&deck, c[k], bc.r, bc.g, bc.b);
+        float u=.5f+.5f*X[k]/L, v=.2f*Z[k]/W;
+        a[k] = mb_vert(&grip, V(X[k], y, Z[k]), n, u, .75f+v);
+        c[k] = mb_vert(&deck, V(X[k], y - T, Z[k]), vmul(n, -1), u, .25f+v);
+        mb_color(&deck, c[k], 1, 1, 1);
       }
       /* (x0,t0) (x1,t0) (x1,t1) (x0,t1): the top faces up, the bottom down */
       mb_quad(&grip, a[0], a[3], a[2], a[1]);
@@ -450,7 +450,11 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
       for (int ly = 0; ly < 3; ly++) {
         float f0 = (float)ly / 3, f1 = (float)(ly + 1) / 3;
         t3_color cc = ly == 1 ? ec2 : ec;
-        int p = mb_vert(&deck, V(x0, ya - T + T * f0, z0), n0, 0, 0), q = mb_vert(&deck, V(x1, yb - T + T * f0, z1), n1, 1, 0), r = mb_vert(&deck, V(x1, yb - T + T * f1, z1), n1, 1, 1), s = mb_vert(&deck, V(x0, ya - T + T * f1, z0), n0, 0, 1);
+        /* The unprinted strip between faces leaves the maple untinted. */
+        int p = mb_vert(&deck, V(x0, ya - T + T * f0, z0), n0, .48f, .495f);
+        int q = mb_vert(&deck, V(x1, yb - T + T * f0, z1), n1, .52f, .495f);
+        int r = mb_vert(&deck, V(x1, yb - T + T * f1, z1), n1, .52f, .505f);
+        int s = mb_vert(&deck, V(x0, ya - T + T * f1, z0), n0, .48f, .505f);
         mb_color(&deck, p, cc.r, cc.g, cc.b), mb_color(&deck, q, cc.r, cc.g, cc.b), mb_color(&deck, r, cc.r, cc.g, cc.b), mb_color(&deck, s, cc.r, cc.g, cc.b);
         if (sd > 0) mb_quad(&deck, p, q, r, s);
         else mb_quad(&deck, p, s, r, q);
@@ -490,10 +494,14 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
   t3_object *g = t3_group_new();
   t3_material *md = t3_mesh_standard_material_new(0xffffff);
   md->vertex_colors = true, md->roughness = 0.5f;
-  t3_material *mg = t3_mesh_standard_material_new(0x222326);
+  tex_apply(md, MAT_METAL, .13f, .16f);
+  t3_texture *print = deck_print(skin,col);
+  t3_material_set_texture(md,T3_MAP,print);
+  t3_material *mg = t3_mesh_standard_material_new(0xffffff);
   mg->roughness = 0.95f;
   tex_apply(mg, MAT_ASPHALT, 1.2f, 0.6f);
-  mg->color = lin(0.11f, 0.11f, 0.12f);
+  t3_material_set_texture(mg,T3_MAP,print);
+  t3_release(print);
   t3_material *mh = t3_mesh_standard_material_new(0xffffff);
   mh->vertex_colors = true, mh->roughness = 0.45f, mh->metalness = 0.55f;
   t3_material *mw = t3_mesh_standard_material_new(0xffffff);
@@ -530,9 +538,29 @@ static void hide_all(t3_object *o) {
   o->visible = false;
   for (int i = 0; i < o->child_count; i++) hide_all(o->children[i]);
 }
-static void set_shadows(t3_object *o) {
+/* The glTF shares materials across instances. Give each rider independent
+ * reflected light, including when several seats use the same skin. */
+static void rider_materials(seat *s, t3_object *o) {
+  if (o->type == T3_SKINNED_MESH) {
+    t3_mesh *mesh = (t3_mesh *)o;
+    for (int i=0; i<mesh->material_count; i++) {
+      t3_material *src = mesh->materials[i];
+      if (!src->name || !src->map) continue;
+      int part = !strcmp(src->name,"skin_face") ? 0 : !strcmp(src->name,"skin_skin") ? 1 : -1;
+      if (part < 0) continue;
+      if (!s->skin_mat[part]) {
+        t3_material *m = s->skin_mat[part] = t3_material_clone(src);
+        cw_skin_shading_desc skin;
+        if (cw_skin_shading_get(src,&skin)) cw_skin_shading_apply(m,&skin);
+        /* Reuse albedo so eyebrows, lip edges and freckles shadow the fill. */
+        t3_material_set_texture(m,T3_EMISSIVE_MAP,m->map);
+      }
+      mesh->materials[i] = t3_retain(s->skin_mat[part]);
+      t3_release(src);
+    }
+  }
   if (o->type == T3_SKINNED_MESH || o->type == T3_MESH) o->cast_shadow = !(o->name && !strncmp(o->name, "Hair", 4)), o->receive_shadow = true;
-  for (int i = 0; i < o->child_count; i++) set_shadows(o->children[i]);
+  for (int i = 0; i < o->child_count; i++) rider_materials(s,o->children[i]);
 }
 
 /* the sky behind everything: a dome of colour from a deep blue overhead to a pale blue at the horizon, and a few
@@ -796,31 +824,60 @@ bool view_init_step(cw_node root, int *done, int *total) {
 
 /* ── the park ─────────────────────────────────────────────────────────── */
 
-/* Cut a triangular opening through each face. The outer gold edge and
- * its inner return remain visible as the pickup spins, all in one mesh. */
-static void gem_face(mesh_build *b, v3 a, v3 c, v3 d) {
-  v3 n = vnorm(vcross(vsub(c,a),vsub(d,a)));
-  int i = mb_vert(b,a,n,0,0);
-  mb_vert(b,c,n,1,0);
-  mb_vert(b,d,n,0,1);
-  mb_tri(b,i,i+1,i+2);
-}
+/* A wheel with an open axle. Trace each half from the tread centre
+ * to the bore, sharing the centre rings across both faces. */
 static t3_geometry *token_geo(void) {
   mesh_build b = {0};
-  static const v3 ring[] = {{.42f,0,0},{0,0,.42f},{-.42f,0,0},{0,0,-.42f}};
-  for (int side=-1; side<=1; side+=2) {
-    for (int j=0; j<4; j++) {
-      v3 p[3] = {V(0,side*.63f,0),ring[j],ring[(j+4-side)%4]};
-      v3 center = vmul(vadd(p[0],vadd(p[1],p[2])),1.f/3);
-      for (int i=0; i<3; i++) {
-        v3 a = p[i], c = p[(i+1)%3];
-        v3 d = vmul(vlerp(center,c,.57f),.94f), e = vmul(vlerp(center,a,.57f),.94f);
-        v3 f = vmul(d,.85f), g = vmul(e,.85f);
-        gem_face(&b,a,c,d); gem_face(&b,a,d,e);
-        gem_face(&b,e,d,f); gem_face(&b,e,f,g);
-        gem_face(&b,g,f,vmul(c,.8f)); gem_face(&b,g,vmul(c,.8f),vmul(a,.8f));
+  enum { GOLD, HONEY, RIM, SEAL, PRINT };
+  const t3_color colors[] = {
+    lin(1,.76f,.08f), lin(.91f,.33f,.01f), lin(1,.96f,.67f), lin(.06f,.1f,.19f)
+  };
+  static const struct { float r, z, nr, nz; int finish; } section[] = {
+    {.46f,    0,   1,   0,HONEY},
+    {.46f,.045f,   1,   0,GOLD},
+    {.46f,.068f,   1,   0,RIM},
+    {.46f,.095f,   1,   0,GOLD},
+    {.44f,.134f, .7f, .7f,GOLD},
+    {.41f,.145f, .2f,.98f,RIM},
+    {.39f,.145f,   0,   1,GOLD},
+    {.37f,.145f,   0,   1,PRINT},
+    {.34f,.145f,   0,   1,PRINT},
+    {.32f,.145f,   0,   1,GOLD},
+    {.29f,.145f,   0,   1,GOLD},
+    {.26f,.122f,-.7f, .7f,HONEY},
+    {.25f,.118f,   0,   1,SEAL},
+    {.22f,.118f,   0,   1,SEAL},
+    {.21f,.122f,   0,   1,RIM},
+    {.19f,.105f,-.8f, .6f,GOLD},
+    {.19f,    0,  -1,   0,HONEY},
+  };
+  enum { N=32, LAST=sizeof section/sizeof *section-1 };
+  int ring[2][LAST+1][N];
+  for (int i=0;i<N;i++) {
+    float sn,cs;
+    cw_sincos(2*PI_F*i/N,&sn,&cs);
+    for (int face=0;face<2;face++) {
+      int side=face ? 1 : -1;
+      for (int k=0;k<=LAST;k++) {
+        if (face && (k==0 || k==LAST)) {
+          ring[face][k][i]=ring[0][k][i];
+          continue;
+        }
+        float r=section[k].r, nr=section[k].nr;
+        int v=mb_vert(&b,V(cs*r,sn*r,side*section[k].z),V(cs*nr,sn*nr,side*section[k].nz),0,0);
+        ring[face][k][i]=v;
+        int finish=section[k].finish;
+        if (finish==PRINT) finish=i%8<5 ? SEAL : GOLD;
+        t3_color c=colors[finish];
+        mb_color(&b,v,c.r,c.g,c.b);
       }
-      gem_face(&b,vmul(p[0],.29f),vmul(p[1],.29f),vmul(p[2],.29f));
+    }
+  }
+  for (int face=0;face<2;face++) for (int k=1;k<=LAST;k++) {
+    int *outer=ring[face][k-1], *inner=ring[face][k];
+    for (int i=0;i<N;i++) {
+      int j=(i+1)%N, a=face ? i : j, c=face ? j : i;
+      mb_quad(&b,outer[a],outer[c],inner[c],inner[a]);
     }
   }
   return mb_finish(&b);
@@ -844,7 +901,7 @@ static void apply_mood(const scenery_mood *md) {
   cw_node_set(VW.env, "sky_color", cw_val_color(md->zenith[0] * 0.6f + 0.3f, md->zenith[1] * 0.6f + 0.3f, md->zenith[2] * 0.6f + 0.35f, 1));
   cw_node_set(VW.fog, "color", cw_val_color(md->fog[0], md->fog[1], md->fog[2], 1));
   cw_node_set(VW.fog, "density", cw_val_float(md->fog_density));
-  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : .06f));
+  cw_node_set(VW.fog, "height_falloff", cw_val_float(md == scenery_mood_of(PARK_BARN) ? .012f : md == scenery_mood_of(PARK_MEGA) ? .023f : .06f));
   cw_node_set(VW.fog, "start_distance", cw_val_float(md == scenery_mood_of(PARK_PLAZA) ? 60 : 90));
   sky_dome(VW.root, md);
 }
@@ -982,6 +1039,7 @@ static void view_park_begin(const park *k) {
   VW.baked = cw_node_new("Node3D", "Baked");
   cw_node_add_child(VW.park, VW.baked);
   VW.k = k;
+  for (int i = 0; i < MAXP; i++) VW.seat[i].bounce[0] = 0;
   const scenery_mood *md = scenery_mood_of(k->theme);
   apply_mood(md);
   for (int m = 0; m < MAT_KINDS; m++) {
@@ -999,6 +1057,8 @@ static void view_park_begin(const park *k) {
         continue;
       }
       t3_color c = lin(t->col[0], t->col[1], t->col[2]);
+      /* A lighter limestone finish keeps the pavement readable with the softer morning sun. */
+      if (k->theme == PARK_PLAZA && m == MAT_TILE) c = lin(.99f,.91f,.79f);
       if (m == MAT_PAINT && t->surf == SURF_WALL)
         c = (t3_color){ .69f + .31f*c.r, .69f + .31f*c.g, .69f + .31f*c.b };
       const v3 *P[3] = { &t->a, &t->b, &t->c }, *N[3] = { &t->na, &t->nb, &t->nc };
@@ -1019,7 +1079,11 @@ static void view_park_begin(const park *k) {
           }
         }
         indices[j] = mb_vert(&b, *P[j], n, u, v);
-        mb_color(&b, indices[j], c.r, c.g, c.b);
+        /* Board contact polishes the crown of each tube. Keep the
+         * paint on its flanks and leave the vertical supports alone. */
+        if (m==MAT_METAL && t->surf==SURF_NONE && n.y>.9f)
+          mb_color(&b, indices[j],.69f,.72f,.76f);
+        else mb_color(&b, indices[j], c.r, c.g, c.b);
       }
       mb_tri(&b, indices[0], indices[1], indices[2]);
     }
@@ -1059,14 +1123,16 @@ static void view_park_begin(const park *k) {
 }
 #define PARK_COP_EPS 0.005f
 static void view_park_end(const park *k, int moved, int left) {
+  if (k->theme == PARK_ROOFS && !getenv("SKATE_NO_SCENERY")) scenery_train_build(VW.park);
   if (k->theme == PARK_SUNNY && !getenv("SKATE_NO_SCENERY")) scenery_pier_build(VW.park);
   const scenery_mood *md = scenery_mood_of(k->theme);
   cw_info("skate: park %d: %d vertices moved off shared planes in %.0f ms, %d pairs left", k->theme, moved, cop_last_ms, left);
   /* the tokens */
-  t3_material *tm = t3_mesh_standard_material_new(0xffc020);
+  t3_material *tm = t3_mesh_standard_material_new(0xffffff);
+  tm->vertex_colors = true;
   tm->emissive = lin(1.0f, 0.62f, 0.1f);
-  tm->emissive_intensity = 1.37f * fminf(1.0f, cw_pow(2.0f, -md->exposure)); /* (a sunset's exposure would blow a gold gem to white) */
-  tm->metalness = 0.7f, tm->roughness = 0.25f;
+  tm->emissive_intensity = 0.15f * fminf(1.0f, cw_pow(2.0f, -md->exposure));
+  tm->metalness = 0.32f, tm->roughness = 0.33f;
   t3_geometry *tg = token_geo();
   VW.ntoken = k->ntoken;
   for (int i = 0; i < k->ntoken; i++) {
@@ -1189,11 +1255,25 @@ static void hair_spring(seat *s) {
   cw_node_set(back, "tail", cw_val_vec3(0, 0.22f, 0));
 }
 
+static void release_rider_materials(seat *s) {
+  for (int j = 0; j < 2; j++) if (s->skin_mat[j]) {
+    cw_skin_shading_remove(s->skin_mat[j]);
+    t3_release(s->skin_mat[j]);
+    s->skin_mat[j] = NULL;
+  }
+}
+
+void view_shutdown(void *user) {
+  (void)user;
+  for (int i = 0; i < MAXP; i++) release_rider_materials(&VW.seat[i]);
+}
+
 void view_rigs(const int skin[MAXP], int players) {
   for (int i = 0; i < MAXP; i++) {
     seat *s = &VW.seat[i];
     bool want = i < players;
     if (cw_node_valid(s->root) && (!want || s->skin != skin[i])) {
+      release_rider_materials(s);
       cw_node_free(s->root);
       if (cw_node_valid(s->rider)) cw_node_free(s->rider);
       if (cw_node_valid(s->sparks)) cw_node_free(s->sparks);
@@ -1208,7 +1288,7 @@ void view_rigs(const int skin[MAXP], int players) {
     cw_node_add_child(VW.world, s->root);
     s->board = cw_node_new("Node3D", "Board");
     cw_node_add_child(s->root, s->board);
-    t3_object *bo = board_model(PLAYER_COL[i], s->wheel, s->hanger);
+    t3_object *bo = board_model(s->skin, PLAYER_COL[i], s->wheel, s->hanger);
     cw_node3d_set_object(s->board, bo);
     t3_release(bo);
     if (!getenv("SKATE_BOARD_IDS")) s->shade = board_shade(s->root);
@@ -1254,7 +1334,7 @@ void view_rigs(const int skin[MAXP], int players) {
     cw_node_add_child(VW.world, s->rider);
     t3_object *inst = cw_gltf_instantiate(VW.skin_res[s->skin % NSKINS]);
     if (inst) {
-      set_shadows(inst);
+      rider_materials(s,inst);
       cw_node3d_set_object(s->rider, inst);
       s->model = inst;
       if (getenv("SKATE_BOARD_IDS")) hide_all(inst); /* (the board alone: board_ids) */
@@ -1309,11 +1389,21 @@ static float sstep_v(float a, float b, float x) {
   float t = clampf((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 }
+/* Ease the visible deck and both shoes back onto the running line.
+ * Sample both ends of the fixed tick so pauses and fractional renders
+ * cannot restart a slide. A quick second pop carries the remaining turn. */
+static v3 ride_heading(const skater *k) {
+  if (!k->land_yaw || k->land_t >= 13 || k->st == SK_BAIL) return k->f;
+  float duration = 3+8*fabsf(k->land_yaw);
+  float yaw = k->land_yaw*(1-sstep_v(0,duration,k->land_t));
+  return vrot(k->f,k->u,yaw);
+}
+
 static void interp(const skater *a, const skater *b, float al, v3 *p, v3 *f, v3 *u) {
-  bool jump = vlen(vsub(a->p, b->p)) > 3.0f; /* a reset or a respawn: no slide across the park */
+  bool jump = (b->ev & EV_RETRY) || vlen(vsub(a->p, b->p)) > 3.0f; /* a reset or a respawn: no slide across the park */
   if (jump) al = 1;
   *p = vlerp(a->p, b->p, al);
-  *f = vnorm(vlerp(a->f, b->f, al));
+  *f = vnorm(vlerp(ride_heading(a), ride_heading(b), al));
   *u = vnorm(vlerp(a->u, b->u, al));
   if (vlen(*f) < 0.5f) *f = b->f;
   if (vlen(*u) < 0.5f) *u = b->u;
@@ -1393,7 +1483,7 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   v3 want_h = sp > 1.0f ? vmul(travel, 1.0f / sp) : (vlen(V(k->f.x, 0, k->f.z)) > 0.3f ? vnorm(V(k->f.x, 0, k->f.z)) : s->cam_h);
   if (k->fakie && sp <= 1.0f) want_h = vmul(want_h, -1);
   /* a jump (a start point, back on the board after a bail): a cut, not a slide across the park */
-  if (s->cam_init && vlen(vsub(p, s->last_p)) > 3.0f) s->cam_init = false, s->cam_fwd_ok = false;
+  if (s->cam_init && ((k->ev & EV_RETRY) || vlen(vsub(p, s->last_p)) > 3.0f)) s->cam_init = false, s->cam_fwd_ok = false;
   s->last_p = p;
   if (!s->cam_init) s->cam_h = want_h;
   bool hold = (k->st == SK_AIR && k->vert) || (k->st == SK_ROLL && k->u.y < 0.5f) || k->st == SK_BAIL;
@@ -1419,6 +1509,13 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   if (k->st == SK_AIR && s->last_st != SK_AIR) s->air_y0 = p.y;
   s->last_st = k->st;
   bool vert_air = k->st == SK_AIR && k->vert;
+  /* On a steep transition the rider leans out toward the lens. Give
+   * the board room above the HUD, then ease back to the rolling view. */
+  float wall = vert_air ? 1 : k->st == SK_ROLL ? clampf((.85f-k->u.y)*2,0,1) : 0;
+  if (!s->cam_init) s->wall_k = wall;
+  float follow = wall > s->wall_k ? 8 : 4;
+  s->wall_k += (wall-s->wall_k)*(1-cw_exp(-dt*follow));
+  back += 1.6f*g_cam_k*s->wall_k;
   /* a bail: watch the body tumble from further back (it can fly back past where the board stopped) */
   v3 hips;
   if (k->st == SK_BAIL && rag_hips(i, &hips)) at = vadd(hips, V(0, 0.5f, 0)), back = fmaxf(back, 6.0f * g_cam_k), up = 2.4f * g_cam_k;
@@ -1478,6 +1575,7 @@ static void camera(int i, const skater *k, v3 p, float dt) {
   /* along the run, the horizon in view; down at the rider when the camera has had to go over or round something */
   s->look_k += ((s->blocked ? 1.0f : 0.0f) - s->look_k) * (1 - cw_exp(-dt * 4.0f));
   v3 look = vlerp(vadd(vadd(s->cam_at, vmul(s->cam_h, 4.0f)), V(0, 0.25f, 0)), vadd(s->cam_at, vmul(s->cam_h, 1.0f)), s->look_k);
+  look = vlerp(look, vadd(p,V(0,.30f,0)), s->wall_k);
   cw_node3d_look_at(VW.cam[i], look, V(0, 1, 0));
   if (getenv("SKATE_VIEWCAM")) { /* development: the rider seen from a set angle (az degrees from behind the run, 90 its right; el; dist; fov; the height it looks at) */
     float az = 90, el = 8, dist = 3.2f, fov = 40, aim = 0.85f;
@@ -1512,6 +1610,27 @@ static float vert_turn(const skater *k, float *face) {
   return *face + (PI_F * 0.5f - *face) * reach * frac * frac * (3 - 2 * frac);
 }
 
+/* Sample the baked ground once per rider. Smooth over narrow seams and
+ * use an exposure-relative floor when airborne beyond the baked surface. */
+static void rider_bounce(seat *s, v3 p, float dt) {
+  if (!VW.k || !s->skin_mat[0]) return;
+  const scenery_mood *md = scenery_mood_of(VW.k->theme);
+  t3_color e = {0};
+  cw_lightmap_irradiance_below(VW.lm,vadd(p,V(0,.45f,0)),&e);
+  float scale = cw_pow(2,-md->exposure);
+  float a = s->bounce[0] ? 1-cw_exp(-10*dt) : 1;
+  float *b = s->bounce;
+  float rgb[3] = {e.r,e.g,e.b};
+  for (int j=0;j<3;j++) {
+    float light = scale*.13f+fminf(scale*.36f,rgb[j]*md->lm_gain*.22f);
+    b[j] += a*(light-b[j]);
+  }
+  for (int j=0;j<2;j++) {
+    t3_material *m = s->skin_mat[j];
+    if (m) m->emissive = (t3_color){m->color.r*b[0],m->color.g*b[1],m->color.b*b[2]};
+  }
+}
+
 void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players, float dt) {
   static float t;
   t += dt;
@@ -1521,20 +1640,27 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     const skater *k = &S->s[i];
     v3 p, f, u;
     interp(&prev[i], k, alpha, &p, &f, &u);
+    rider_bounce(s,p,dt);
     v3 bp = p, bf = f, bu = u; /* the board's own placement (a bail throws it off the rider) */
-    float run_w = 0, roll_d = 0; /* a run-out: the rider turned to run (0 .. 1), the board rolled on ahead of it (metres) */
+    float run_tick = 0, wheel_delta = 0;
     if (k->st == SK_BAIL && k->runout && VW.k) {
-      /* a run-out: the board rolls on ahead on its wheels while the rider runs after it, and is back under the feet as
-         the rider steps on again */
       phit gh;
-      v3 n = park_ground(VW.k, p, 0.5f, 3.0f, &gh) ? gh.n : V(0, 1, 0);
-      float bt = (float)k->bail_t + alpha;
-      roll_d = 1.4f * cw_sin(PI_F * clampf(bt / (float)RUNOUT_TICKS, 0, 1));
-      v3 ff = vperp(f, n);
-      if (vlen(ff) < 0.2f) ff = vperp(V(1, 0, 0), n);
-      ff = vnorm(ff);
-      bp = vadd(park_ground(VW.k, p, 0.5f, 3.0f, &gh) ? gh.p : p, vmul(ff, roll_d)), bf = ff, bu = n;
-      run_w = sstep_v(0, 8, bt) * (1 - sstep_v((float)RUNOUT_TICKS - 12, (float)RUNOUT_TICKS, bt));
+      if (park_ground(VW.k, p, .5f, 3, &gh)) p = gh.p, u = gh.n;
+      f = vperp(f,u);
+      if (vlen(f) < .2f) f = vperp(V(1,0,0),u);
+      f = vnorm(f);
+      /* Lose at most 50 cm over 35 ticks. Even the peak closing
+       * speed (1.29 m/s) stays below the jog in skater.c. */
+      run_tick = k->bail_t+alpha;
+      float distance = fminf(.50f,.14f*vlen(k->bail_v));
+      float lead = distance*sstep_v(0,10,run_tick)*(1-sstep_v(10,45,run_tick));
+      float span = run_tick < 10 ? 10 : -35;
+      float phase = clampf((run_tick < 10 ? run_tick : run_tick-45)/span,0,1);
+      wheel_delta = distance*6*phase*(1-phase)*TPS/span;
+      bp = vadd(p,vmul(f,lead)), bf = f, bu = u;
+#ifdef SKATE_AUTOPILOT
+      if (getenv("SKATE_RUNLOG")) fprintf(stderr,"run-board %.4f %.6f\n",run_tick,vdot(bp,f));
+#endif
     } else if (k->st == SK_BAIL && VW.k) {
       /* a bail: the board gets away from the rider, lying on the ground and spinning out as it slides */
       phit gh;
@@ -1572,7 +1698,16 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     /* Turn across the bar during the catch and unwind on the way out.
      * The camera still follows the line of travel. */
     bool bar = k->st == SK_GRIND && VW.k && VW.k->e[k->edge].kind == EDGE_RAIL;
-    if (k->grind_kind == 3 && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
+    /* Measure the lateral impulse in the departing deck frame. Keep it
+     * through the catch even after the simulation clears rail_pop. */
+    if (k->st != s->rig.last_st && !(bar && s->rig.last_st == SK_AIR)) {
+      s->rig.hop_side = 0;
+      if (k->st == SK_AIR && k->rail_pop && s->rig.on_bar && k->grind_kind != 3) {
+        float lateral = vdot(k->v,vcross(s->drawn_f,V(0,1,0)));
+        if (fabsf(lateral) > .3f) s->rig.hop_side = clampf(lateral/3,-1,1);
+      }
+    }
+    if ((k->grind_kind == 3 || s->rig.hop_side != 0) && (bar || (k->st == SK_AIR && s->rig.on_bar))) {
       int age = bar ? k->grind_t : k->air_t;
       if (age < BAR_CATCH && s->rig.last_st != k->st) {
         v3 old = vlen(s->drawn_f) > .5f ? s->drawn_f : prev[i].f;
@@ -1583,12 +1718,12 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     }
     s->drawn_f = f;
     if (k->st != SK_AIR) s->rig.on_bar = bar;
-    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, p, f, u);
+    if (s->rig.bound) rig_pose(&s->rig, k, pose_dt, S->tick*TICK_DT, run_tick, p, f, u);
     if (k->st == SK_BAIL) place_board(s, k, bp, bf, bu, t);
     else place_board(s, k, p, f, u, t);
     /* Signed speed reverses the printed bands when rolling fakie.
      * The wheels freewheel through a jump, independent of vertical speed. */
-    if (k->st == SK_ROLL || (k->st == SK_BAIL && k->runout)) s->wheel_speed = vdot(k->v,k->f);
+    if (k->st == SK_ROLL || (k->st == SK_BAIL && k->runout)) s->wheel_speed = vdot(k->v,k->f)+wheel_delta;
     else s->wheel_speed *= 1-.38f*pose_dt;
     s->wheel_a = fmodf(s->wheel_a + s->wheel_speed*pose_dt/BOARD_WHEEL_R, 2*PI_F);
     wheel_motion(s,k,s->wheel_a);
@@ -1606,7 +1741,6 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     /* the rider stands on the deck, turned with the board (not its flips) */
     v3 side = vcross(f, u);
     t3_quat q = quat_basis(f, u, side);
-    if (run_w > 0) q = t3_quat_slerp(q, quat_basis(vmul(side, -1), u, f), run_w); /* running: facing the run */
     v3 rp = vadd(p, vmul(u, DECK_Y));
     cw_node3d_set_position(s->rider, rp);
     cw_node3d_set_quaternion(s->rider, q);
@@ -1639,7 +1773,24 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
       cw_node_set(s->sparks, "direction", cw_val_vec3(back.x, back.y, back.z));
     }
 #ifdef SKATE_AUTOPILOT
+    if (!i && s->rig.bound && getenv("SKATE_LANDLOG")) {
+      rig *r = &s->rig;
+      v3 nose = t3_vec3_apply_quat(V(1,0,0),qmul(cw_node3d_quaternion(s->root),cw_node3d_quaternion(s->board)));
+      fprintf(stderr,"landing %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+              S->tick,k->st,k->land_kind,nose.x,nose.z,k->f.x,k->f.z,vlen(k->v),
+              r->s.chest,r->pose.pos[r->hips].y,r->foot_err);
+    }
     if (!i && k->st==SK_ROLL && getenv("SKATE_CARVELOG")) trace_carve(s,S->tick);
+    if (!i && s->rig.bound && (bar || k->rail_pop) && getenv("SKATE_HOPLOG")) {
+      rig *r = &s->rig;
+      v3 head = cw_pose_model_position(&r->pose,r->head);
+      v3 hip = cw_pose_model_position(&r->pose,r->hips);
+      v3 front = cw_pose_model_position(&r->pose,r->goofy ? r->h_r : r->h_l);
+      v3 rear = cw_pose_model_position(&r->pose,r->goofy ? r->h_l : r->h_r);
+      fprintf(stderr,"hop-pose %d %d %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+              S->tick,bar ? k->grind_t : -1-k->air_t,cw_atan2(f.z,f.x),r->foot_err,
+              hip.y,r->deck_p.y,hip.z,head.z,front.y,rear.y,r->board_q.z);
+    }
     if (!i && s->rig.bound && (bar || (k->st == SK_AIR && s->rig.on_bar && k->air_t <= BAR_CATCH)) && getenv("SKATE_GRINDLOG")) {
       rig *r = &s->rig;
       fprintf(stderr,"rail-pose %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d\n",
@@ -1658,7 +1809,7 @@ void view_frame(const sim *S, const skater prev[MAXP], float alpha, int players,
     if (!cw_node_valid(VW.token[i])) continue;
     v3 b = VW.k->token[i];
     cw_node3d_set_position(VW.token[i], V(b.x, b.y + 0.12f * cw_sin(t * 2.0f + (float)i), b.z));
-    cw_node3d_set_rotation(VW.token[i], V(0, t * 2.4f + (float)i, 0));
+    cw_node3d_set_rotation(VW.token[i], V(0, t * 1.25f + (float)i, t * .82f));
   }
   /* one view per player, each with its sky dome and the tokens its player has not taken */
   cw_node cams[MAXP];

@@ -73,30 +73,42 @@ void sim_step(sim *S, const input in[MAXP]) {
     return;
   }
   S->tick++;
+  bool timed = S->mode != MODE_FREE;
+  bool overtime = timed && !S->clock;
+  if (overtime && S->link_left) S->link_left--;
   for (int i = 0; i < S->players; i++) {
-    sk_step(&S->s[i], &S->k, &in[i]);
-    goals(S, i);
-  }
-  if (S->mode != MODE_FREE && S->clock > 0) {
-    S->clock--;
-    if (S->clock == 0) {
-      /* time: combos still going count if they are not bailed (they bank now) */
-      for (int i = 0; i < S->players; i++) {
-        skater *s = &S->s[i];
-        if (s->st != SK_BAIL && s->cb.n) {
-          int v = sk_combo_value(&s->cb);
-          s->score += v;
-          if (v > s->best_combo) s->best_combo = v;
-          memset(&s->cb, 0, sizeof s->cb);
-        }
-        goals(S, i);
-      }
-      int best = -1, bs = -1;
-      for (int i = 0; i < S->players; i++) if (S->s[i].score > bs) bs = S->s[i].score, best = i;
-      S->winner = best;
-      S->state = RUN_OVER;
-      S->over_t = 0;
+    skater *s = &S->s[i];
+    if (overtime && !(S->last_line & (1u << i))) {
+      s->ev = 0; /* a finished seat must not replay its bank or bail */
+      continue;
     }
+    s->mark.enabled = !timed;
+    input pad = in[i];
+    bool finish = overtime && !S->link_left;
+    if (finish) {
+      /* Finish the current rail or air, without catching another rail. */
+      pad.grind = pad.manual = false;
+      s->buf_grind = s->buf_manual = 0;
+    }
+    sk_step(s, &S->k, &pad);
+    if (finish && s->st == SK_ROLL && s->cb.n) {
+      s->manual = false;
+      sk_combo_bank(s);
+    }
+    goals(S, i);
+    if (overtime && !s->cb.n) S->last_line &= ~(1u << i);
+  }
+  if (timed && S->clock && --S->clock == 0) {
+    S->link_left = LAST_LINE_TICKS;
+    for (int i = 0; i < S->players; i++)
+      if (S->s[i].cb.n) S->last_line |= 1u << i;
+  }
+  if (timed && !S->clock && !S->last_line) {
+    int best = -1;
+    for (int i = 0; i < S->players; i++)
+      if (S->s[i].score > best) best = S->s[i].score, S->winner = i;
+    S->state = RUN_OVER;
+    S->over_t = 0;
   }
   S->hash = sim_hash(S);
 }

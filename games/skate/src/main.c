@@ -116,6 +116,13 @@ static bool park_load_step(void *u) {
 static void park_go(int p, int mode, int players) {
   for (int i = 0; i < MAXP; i++) G.S.skin[i] = (int)G.ui.skin[i];
   sim_init(&G.S, p, mode, players);
+#if AUTO
+  /* Short timed runs for the split-screen last-line check. */
+  if (mode != MODE_FREE && getenv("SKATE_CLOCK")) {
+    int ticks = atoi(getenv("SKATE_CLOCK"));
+    if (ticks > 0 && ticks < RUN_TICKS) G.S.clock = ticks;
+  }
+#endif
   memcpy(G.prev, G.S.s, sizeof G.prev);
   if (G.view_park_id != p) {
     G.view_park_id = p;
@@ -306,7 +313,7 @@ static void init(void *u) {
 #if AUTO
 /* development (the posing's frame strips, games/skate/tools/strip.mjs): the first skater's pad from a script keyed by the
    run's tick, so a paused and stepped run plays it the same: lines "<tick> <sx> <sy> <buttons>", buttons any of o (pop),
-   f (flip), g (grab), i (grind), m (manual), or - for none; each line holds from its tick on */
+   f (flip), g (grab), i (grind), m (manual), r (next start), or - for none; each line holds from its tick on */
 static bool pad_script(int tick, input *in) {
   static struct { int t; float sx, sy; char b[8]; } L[256];
   static int n = -1;
@@ -326,6 +333,7 @@ static bool pad_script(int tick, input *in) {
   in->sx = L[k].sx, in->sy = L[k].sy;
   in->ollie = strchr(L[k].b, 'o') != NULL, in->flip = strchr(L[k].b, 'f') != NULL, in->grab = strchr(L[k].b, 'g') != NULL;
   in->grind = strchr(L[k].b, 'i') != NULL, in->manual = strchr(L[k].b, 'm') != NULL;
+  in->reset = strchr(L[k].b, 'r') != NULL;
   return true;
 }
 #endif
@@ -342,6 +350,11 @@ static void read_input(input in[MAXP]) {
       int dir = atoi(getenv("SKATE_GRIND_DIR"));
       in[i].sx = dir == 3;
       in[i].sy = (dir == 1) - (dir == 2);
+    }
+    if (!i && G.S.s[i].st == SK_GRIND && getenv("SKATE_ROCK")) {
+      int t = G.S.s[i].grind_t;
+      in[i].grind = t == 12 || t == 32;
+      in[i].sy = t < 32 ? 1 : -1;
     }
 #else
     if (!cw_shell_seat_taken(i)) continue;
@@ -418,8 +431,24 @@ static void run_update(void) {
       snprintf(b, sizeof b, "+%d", s->last_banked);
       hud_popup(i, b, s->last_banked, 0);
     }
+    if (s->ev & EV_SPOT) {
+      int delta = s->last_banked - s->mark.previous;
+      if (!s->mark.previous) strcpy(b, "Spot best set");
+      else if (delta > 0) snprintf(b, sizeof b, "Spot best  +%d", delta);
+      else if (delta < 0) snprintf(b, sizeof b, "%d short", -delta);
+      else strcpy(b, "Spot best tied");
+      hud_popup(i, b, 0, 2);
+    }
+    if (s->ev & EV_MARK) hud_popup(i, "Start saved", 0, 2);
+    if (s->ev & EV_RETRY) hud_popup(i, "Retry", 0, 2);
+    if (s->ev & EV_BAD_MARK) hud_popup(i, in[i].grab ? "Save on flat ground" : "Save a start first", 0, 1);
     if (s->ev & EV_LOST) hud_popup(i, "BAIL", 0, 1);
-    if (s->ev & EV_TOKEN) hud_popup(i, "TOKEN", 0, 2);
+    if (s->ev & EV_TOKEN) {
+      int found = sk_token_count(s, &G.S.k);
+      if (found == G.S.k.ntoken) snprintf(b, sizeof b, "All %d tokens!", found);
+      else snprintf(b, sizeof b, "Tokens  %d / %d", found, G.S.k.ntoken);
+      hud_popup(i, b, 0, 2);
+    }
     if ((s->ev & EV_GAP) && !(s->ev & EV_COMBO)) hud_popup(i, "GAP", 0, 2);
   }
   if (G.S.state == RUN_OVER) {
@@ -490,9 +519,12 @@ static void render(void *u, double alpha) {
     double t0 = wall();
     for (int i = 0; i < MAXP; i++) g_view_goofy[i] = G.ui.goofy[i];
     bool view = !g_park_pending; /* (a park put in play this frame: its view builds from the next, under the loading screen) */
-    if (view && G.S.k.theme == PARK_SUNNY) {
+    if (view && (G.S.k.theme == PARK_SUNNY || G.S.k.theme == PARK_MEGA || G.S.k.theme == PARK_ROOFS)) {
       bool run = G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS);
-      scenery_pier_pose(run ? G.S.tick*TICK_DT : G.t);
+      float clock = run ? G.S.tick*TICK_DT : G.t;
+      if (G.S.k.theme == PARK_SUNNY) scenery_pier_pose(clock);
+      else if (G.S.k.theme == PARK_ROOFS) scenery_train_pose(clock);
+      else scenery_fans_pose(clock, run ? &G.S : NULL);
     }
     if (G.in_match && (G.phase == PH_RUN || G.phase == PH_RESULTS)) {
       if (view) view_frame(&G.S, G.prev, sc == CW_SHELL_PLAY ? (float)alpha : 1.0f, G.players, sc == CW_SHELL_PLAY ? dt : 0);
@@ -551,7 +583,7 @@ static void render(void *u, double alpha) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .title = "Skate", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .title = "Skate", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render, .shutdown = view_shutdown };
   cw_project_apply_app(&app);
   app.save = cw_shell_save_region();
   app.save_size = cw_shell_save_region_size();

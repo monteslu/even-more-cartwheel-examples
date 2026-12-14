@@ -251,6 +251,9 @@ static void build_sunny(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(-24, 0.45f, 31), V(-10, 0.45f, 31), 0, 0, C_RED);
   int rail_run = k->e[k->ne - 1].run;
+  /* Offset the gold bar so a sideways ollie can extend the red line in either direction. */
+  kit_piece(b);
+  kit_rail_on(b, V(-18, 0.45f, 33.1f), V(-4, 0.45f, 33.1f), 0, 0, C_YELLOW);
   /* a manual pad */
   kit_piece(b);
   kit_box(b, -4, 14, 0, 2.2f, 7, 0, 0.22f, MAT_CONCRETE, MAT_CONCRETE, C_DECK, C_GRANITE);
@@ -288,7 +291,8 @@ static void build_sunny(kit *b, int variant) {
   snprintf(k->goal_run_name, sizeof k->goal_run_name, "the long ledge");
   k->goal_gap = tg;
   token(k, V(bx, 1.2f, bz - bhz - 0.2f));
-  token(k, V(30, 5.2f, -32.6f));
+  /* On vert the rider extends out from the wall at z=-33. */
+  token(k, V(30, 5.0f, -32.3f));
   token(k, V(18, 2.2f, 0));
   token(k, V(-10.5f, 1.4f, 31));
   token(k, V(kx + ku + 3.0f, 2.6f, kz));
@@ -356,6 +360,9 @@ static void build_plaza(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(6, 0.42f, 32), V(20, 0.42f, 32), 0, 0, C_STEEL);
   int bar = k->e[k->ne - 1].run;
+  /* Step up beside the plaza pad, then ride down to street height. */
+  kit_piece(b);
+  kit_rail_on(b, V(14, 0.76f, 29.9f), V(31, 0.32f, 29.9f), 0, 0, C_MAGENTA);
   /* planters with trees on the terrace */
   for (int i = 0; i < 4; i++) {
     float x = -27 + (float)i * 18;
@@ -459,6 +466,11 @@ static void build_mega(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(16, 0.5f, 36), V(32, 0.5f, 36), 0, 0, C_STEEL); /* clear of the giant quarter's back */
   int bar = k->e[k->ne - 1].run;
+  /* The short inside return and long outside finish share a takeoff. */
+  kit_piece(b);
+  kit_rail_on(b, V(21, 0.5f, 33.9f), V(32, 0.5f, 33.9f), 0, 0, C_TEAL);
+  kit_piece(b);
+  kit_rail_on(b, V(25, 0.5f, 38.1f), V(37, 0.5f, 38.1f), 0, 0, C_ORANGE);
   bank(b, -22, 20, -PI_F * 0.5f, 10, 4, 1.8f, MAT_CONCRETE, C_CONC, C_TEAL, 3, true);
   if (variant == PARKV_FLOAT) {
     kit_piece(b);
@@ -526,7 +538,12 @@ static void build_roofs(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(-46, 0.45f, -6), V(-30, 0.45f, -6), 0, 0, C_RED);
   int roof_rail = k->e[k->ne - 1].run;
+  /* Transfer right from red, then jump straight off gold over the alley. */
+  kit_piece(b);
+  kit_rail_on(b, V(-37, 0.45f, -3.9f), V(-20.25f, 0.45f, -3.9f), 0, 0, C_YELLOW);
   b->lift = H[1];
+  kit_piece(b);
+  kit_rail_on(b, V(-15.75f, 0.45f, -3.9f), V(-3, 0.45f, -3.9f), 0, 0, C_YELLOW);
   float ku = kicker(b, 8.5f, 0, -PI_F * 0.5f, 5, 3.2f, variant == PARKV_SHORT ? 0.2f : 1.15f, MAT_WOOD, C_WOOD, C_YELLOW);
   ledge(b, -4, 8, PI_F * 0.5f, 8, 0.6f, 0.5f, C_GRANITE);
   b->lift = H[2];
@@ -616,6 +633,9 @@ static void build_barn(kit *b, int variant) {
   kit_piece(b);
   kit_rail_on(b, V(-30, 0.5f, 10), V(-18, 0.5f, 10), 0, 0, C_STEEL);
   int bar = k->e[k->ne - 1].run;
+  /* Take the high bar behind the halfpipe or stay low on the yard slab. */
+  kit_piece(b);
+  kit_rail_on(b, V(-24, 0.84f, 12.1f), V(-9, 0.84f, 12.1f), 0, 0, C_ORANGE);
   int lr = ledge(b, 2, 30, PI_F * 0.5f, 10, 0.6f, 0.5f, C_WOOD);
   if (variant == PARKV_FLOAT) {
     kit_piece(b);

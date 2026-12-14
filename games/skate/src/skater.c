@@ -44,7 +44,6 @@ const char *const GRIND_NAMES[] = { "Twin Truck", "Nose Run", "Tail Drag", "Boar
 const char *const MANUAL_NAMES[] = { "Wheelie", "Nose Wheelie" };
 
 #define PUSH_ACC 5.0f
-#define PUSH_MAX 9.0f
 #define ROLL_FRIC 0.10f
 #define DRAG 0.0032f
 #define BRAKE 5.0f
@@ -117,14 +116,21 @@ static int combo_add(skater *s, const char *name, int points) {
   s->ev |= EV_TRICK;
   return c->n - 1;
 }
-static void combo_bank(skater *s) {
+void sk_combo_bank(skater *s) {
   int v = sk_combo_value(&s->cb);
   if (v > 0) {
     s->score += v;
     s->last_banked = v;
-    s->last_banked_t = 150;
+    s->last_banked_t = BANK_TICKS;
     if (v > s->best_combo) s->best_combo = v;
     s->ev |= EV_COMBO;
+    practice_mark *m = &s->mark;
+    if (m->active) {
+      m->previous = m->best;
+      if (v > m->best) m->best = v;
+      m->active = false;
+      s->ev |= EV_SPOT;
+    }
   }
   memset(&s->cb, 0, sizeof s->cb);
 }
@@ -149,11 +155,21 @@ static v3 dir_yaw(float yaw) {
 }
 
 static void reset_air(skater *s) {
+  s->rail_pop = false;
   s->flip = -1, s->flip_t = 0, s->grab = -1, s->grab_t = 0, s->spin = 0, s->spin_v = 0, s->vert = false, s->pitch = 0;
   s->flips_done = 0;
+  s->relay = false;
+}
+
+static void finish_air(skater *s) {
+  /* A relay queued before touchdown cannot pop off the next surface. */
+  if (s->flip >= 0 && s->flip_t <= FLIPS[s->flip].len) s->buf_flip = 0;
+  reset_air(s);
 }
 
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
+  s->mark.active = false;
+  s->start_hint_t = 0;
   phit h;
   v3 n = V(0, 1, 0);
   int tri = -1;
@@ -171,6 +187,7 @@ void sk_place(skater *s, const park *k, v3 p, float yaw, float speed) {
   s->bail_t = 0;
   s->link_t = 0;
   s->ground_t = 0;
+  s->land_yaw = 0;
   reset_air(s);
   s->safe_p = p, s->safe_yaw = yaw;
 }
@@ -199,6 +216,7 @@ void sk_force_runout(skater *s) {
 static void bail(skater *s) {
   if (s->st == SK_BAIL) return;
   s->bail_v = s->v;
+  s->mark.active = false;
   s->st = SK_BAIL;
   s->runout = false;
   s->bail_t = 0;
@@ -275,6 +293,53 @@ static void gaps_on_land(skater *s, const park *k) {
   }
 }
 
+/* The board stays just outside the coping on vert. Use the surface
+ * under it for the HUD countdown only. Actual contact judges the trick. */
+float sk_drop_eta(const skater *s, const park *k) {
+  phit h;
+  if (!s->vert || s->v.y > 0 || !park_cast(k, s->p, V(0,-12,0), 1u << SURF_RIDE, &h) || h.n.y > .85f) return -1;
+  float dy = s->p.y - h.p.y;
+  return (sqrtf(s->v.y*s->v.y + 2*GRAV*dy) + s->v.y) / GRAV;
+}
+
+/* A short arc follows the rider across banks and ledges. Only the HUD
+ * needs an estimate. Scoring uses the tick of actual wheel contact. */
+static float touchdown_eta(const skater *s, const park *k, bool flat) {
+  if (s->vert) return sk_drop_eta(s,k);
+  if (s->v.y > 0) return -1;
+  v3 p=s->p;
+  for (int i=1;i<=5;i++) {
+    float t=.1f*i;
+    v3 end=vmad(s->p,s->v,t);
+    end.y-=.5f*GRAV*t*t;
+    phit h;
+    /* A chord cuts below the arc. Leave half a tick for that error
+     * and drag so the first gold frame is safe to release on. */
+    if (park_cast(k,p,vsub(end,p),1u<<SURF_RIDE,&h)) {
+      float eta=.1f*(i-1+h.t)+.5f*TICK_DT;
+      if (flat && (h.n.y <= .94f || GRAV*eta*h.n.y-vdot(s->v,h.n) >= 7)) return -1;
+      return eta;
+    }
+    p=end;
+  }
+  return -1;
+}
+
+float sk_grab_eta(const skater *s, const park *k) {
+  return touchdown_eta(s,k,false);
+}
+
+/* Only offer a slide on descent when the deck is already crossed up.
+ * Keep the rail transfer and flip prompts while those moves are active. */
+float sk_scrub_eta(const skater *s, const park *k) {
+  if (s->st != SK_AIR || s->vert || s->rail_pop || s->grab >= 0 || s->v.y >= 0) return -1;
+  v3 run = V(s->v.x,0,s->v.z), nose = V(s->f.x,0,s->f.z);
+  if (vlen(run) <= 1.5f) return -1;
+  float c = fabsf(vdot(vnorm(run),vnorm(nose)));
+  if (c >= cw_cos(.45f) || c <= cw_cos(1.25f)) return -1;
+  return touchdown_eta(s,k,true);
+}
+
 /* true when the rider stays on: the board onto the surface at h */
 static bool land(skater *s, const park *k, const phit *h) {
   v3 n = h->n;
@@ -293,12 +358,16 @@ static bool land(skater *s, const park *k, const phit *h) {
     err = cw_acos(fabsf(c));
   }
   float upc = vdot(s->u, n);
+  /* A rail has already had first refusal. A fresh grind press can
+   * scrub a crooked touchdown, never a held grab or unfinished flip. */
+  bool scrub = !s->vert && err > .45f && err < 1.25f && n.y > .94f && vn < 7 &&
+               s->buf_grind > GRIND_BUFFER - SCRUB_TICKS;
   const char *why = NULL;
   if (s->flip >= 0 && s->flip_t < FLIPS[s->flip].len - 3) why = "mid flip";
   else if (s->grab >= 0) why = "holding the board";
   else if (upc < 0.55f) why = "board not under feet";
   else if (vn > 13.5f) why = "came down too hard";
-  else if (err > 0.85f) why = "landed sideways";
+  else if (err > 0.85f && !scrub) why = "landed sideways";
   if (why) s->bail_why = why;
   s->p = h->p;
   s->tri = h->tri;
@@ -320,8 +389,22 @@ static bool land(skater *s, const park *k, const phit *h) {
   else s->f = ft;
   s->fakie = fk;
   s->st = SK_ROLL;
+  /* The wheels scrub sideways on contact. Retain the angle about the
+     surface normal, including the sign after a fakie landing. */
+  s->land_yaw = err > .02f ? copysignf(err,vdot(vcross(s->f,ft),n)) : 0;
   s->land_kind = err > 0.45f ? 1 : 0;
-  if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
+  if (scrub) {
+    s->v = vmul(s->v, err > .85f ? .55f : .85f);
+    s->buf_grind = 0;
+    s->ev |= EV_SKETCH | EV_TIMED;
+    combo_add(s, "Scrub Slide", 75);
+  } else if (s->land_kind) s->v = vmul(s->v, 0.7f), s->ev |= EV_SKETCH;
+  /* grab_t also counts the release tick. Require a sustained hold
+   * and a clean roll-away before paying for the extra risk. */
+  if (!s->land_kind && s->grab_t > GRAB_HOLD_TICKS && s->grab_since < GRAB_RELEASE_TICKS) {
+    combo_add(s, "Late Release", 150);
+    s->ev |= EV_TIMED;
+  }
   /* the air's tricks */
   add_spin(s);
   float h_air = s->peak_y - s->takeoff_y;
@@ -334,7 +417,17 @@ static bool land(skater *s, const park *k, const phit *h) {
   s->ev |= EV_LAND;
   s->land_t = 0;
   s->link_t = LINK_TICKS;
-  reset_air(s);
+  /* A clean re-entry pumps along the wall. Reserve the extra link time
+   * for riding the transition, then restore the usual bank window. */
+  if (s->vert && h_air > DROP_HEIGHT && n.y <= .85f && vt.y < -1 && !s->land_kind &&
+      s->buf_manual > 8 - PUMP_TICKS && !s->buf_grind) {
+    if (sp < PUSH_MAX) s->v = vmul(vt, fminf(PUSH_MAX, sp + 1.25f) / sp);
+    combo_add(s, "Drop Pump", 120);
+    s->ev |= EV_TIMED;
+    s->link_t = TPS + LINK_TICKS;
+    s->buf_manual = 0;
+  }
+  finish_air(s);
   return true;
 }
 
@@ -364,6 +457,7 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   const pedge *e = &k->e[best];
   if (from_ground && e->kind != EDGE_COPING) return false;
   s->st = SK_GRIND;
+  s->land_yaw = 0;
   s->edge = best;
   s->es = bs;
   float ev = vdot(s->v, e->t);
@@ -375,8 +469,12 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   s->bal_v = 0;
   int kind = dir == 1 ? 1 : dir == 2 ? 2 : (dir == 3 || dir == 4 || dir >= 5) ? 3 : 0;
   s->grind_kind = kind;
+  s->rock_left = 0;
+  s->trucks_used = 1 << kind;
   s->grind_t = 0;
   s->grind_total_s = 0;
+  bool transfer = !from_ground && s->rail_pop && e->kind == EDGE_RAIL &&
+                  e->run != s->grind_run && s->air_t >= 15 && s->v.y <= 0;
   s->grind_run = e->run;
   /* the board along the edge (or across it for a board glide), standing on it */
   s->u = e->up;
@@ -386,7 +484,11 @@ static bool try_grind(skater *s, const park *k, int dir, bool from_ground) {
   /* a grind lands the air's tricks */
   add_spin(s);
   if (s->flip >= 0 && s->flip_t < FLIPS[s->flip].len - 3) { s->bail_why = "grind mid flip"; bail(s); return true; }
-  reset_air(s);
+  if (transfer) {
+    combo_add(s, "Rail Transfer", 250);
+    s->ev |= EV_TIMED;
+  }
+  finish_air(s);
   char b[32];
   snprintf(b, sizeof b, "%s%s", e->kind == EDGE_COPING && kind == 0 ? "Lip " : "", GRIND_NAMES[kind]);
   s->grind_item = combo_add(s, b, 100);
@@ -415,8 +517,64 @@ static void grind_leave(skater *s, const park *k, v3 extra) {
   s->gap_from = -1;
 }
 
+/* Use the same pre-step distance as the HUD. A seam in long coping
+ * never awards an exit, nor does hopping straight back onto the tip. */
+float sk_rail_exit(const skater *s, const park *k) {
+  if (s->st != SK_GRIND || fabsf(s->gv) < 2) return -1;
+  const pedge *e = &k->e[s->edge];
+  if (s->gv > 0) return e->next < 0 ? (e->len-s->es)/s->gv : -1;
+  return e->prev < 0 ? s->es/-s->gv : -1;
+}
+
+#define RAIL_SPACING 2.1f
+static float rail_lift(bool timed) { return timed ? 4.55f : 3.6f; }
+
+/* Project the board onto the plane of a sloping rail. This is a hint only.
+   Actual catches still require a button press and the usual capture radius. */
+static float transfer_eta(const skater *s, const park *k, v3 velocity) {
+  float nearest = 10;
+  for (int i=0; i<k->ne; i++) {
+    const pedge *r = &k->e[i];
+    if (r->kind != EDGE_RAIL || r->run == s->grind_run) continue;
+    float flat = 1-r->t.y*r->t.y;
+    if (flat < .01f) continue;
+    v3 delta = vsub(s->p,r->a);
+    float along = (delta.x*r->t.x + delta.z*r->t.z)/flat;
+    float speed = (velocity.x*r->t.x + velocity.z*r->t.z)/flat;
+    float vy = velocity.y - speed*r->t.y;
+    float disc = vy*vy + 2*GRAV*(delta.y-along*r->t.y);
+    if (disc <= 0) continue;
+    float t = (vy + sqrtf(disc))/GRAV;
+    float at = along + speed*t;
+    if (t < 0 || t >= nearest || at < 0 || at > r->len) continue;
+    v3 miss = vmad(vmad(delta,velocity,t),r->t,-at);
+    if (miss.x*miss.x + miss.z*miss.z < CAPTURE_R*CAPTURE_R) nearest = t;
+  }
+  return nearest;
+}
+
+float sk_transfer_eta(const skater *s, const park *k) {
+  return s->rail_pop && s->st == SK_AIR ? transfer_eta(s,k,s->v) : 10;
+}
+
+int sk_rail_routes(const skater *s, const park *k) {
+  float left = sk_rail_exit(s,k);
+  if (left < 0) return 0;
+  const pedge *e = &k->e[s->edge];
+  if (e->kind != EDGE_RAIL) return 0;
+  float up = rail_lift(s->grind_t >= 15 && left <= RAIL_POP_WINDOW);
+  v3 launch = vadd(vmul(e->t,s->gv),V(0,up,0));
+  v3 side = vmul(vcross(e->t,e->up),signf(s->gv)*RAIL_SPACING*GRAV/(2*up));
+  int routes = 0;
+  if (transfer_eta(s,k,launch)<1.5f) routes |= HOP_STRAIGHT;
+  if (transfer_eta(s,k,vsub(launch,side))<1.5f) routes |= HOP_LEFT;
+  if (transfer_eta(s,k,vadd(launch,side))<1.5f) routes |= HOP_RIGHT;
+  return routes;
+}
+
 static void grind_step(skater *s, const park *k, const input *in, bool pop) {
   const pedge *e = &k->e[s->edge];
+  float left = pop ? sk_rail_exit(s,k) : -1;
   s->grind_t++;
   s->grind_total_s += TICK_DT;
   /* along the edge: gravity, friction */
@@ -437,8 +595,22 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
     return;
   }
   if (pop) { /* jump off: up, and a little to the side the stick says */
-    v3 side = vnorm(vcross(e->t, e->up));
-    grind_leave(s, k, vadd(V(0, 3.6f, 0), vmul(side, in->sx * 1.4f)));
+    bool timed = s->grind_t > 15 && left >= 0 && left <= RAIL_POP_WINDOW;
+    if (timed) {
+      combo_add(s, "Last Bolt", 180);
+      s->ev |= EV_TIMED;
+    }
+    v3 side = vmul(vnorm(vcross(e->t, e->up)), signf(s->gv));
+    s->buf_grind = 0; /* a buffered catch must not undo a deliberate exit */
+    /* Keep small corrections gentle. Full stick clears the 2.1 m between
+       parallel bars in one flight, including the longer Last Bolt arc. */
+    float up = rail_lift(timed);
+    float drift = 1.4f;
+    if (e->kind == EDGE_RAIL) {
+      s->rail_pop = true;
+      drift += (RAIL_SPACING * GRAV / (2 * up) - drift) * clampf((fabsf(in->sx) - .5f) * 2, 0, 1);
+    }
+    grind_leave(s, k, vadd(V(0, up, 0), vmul(side, in->sx * drift)));
     s->ev |= EV_POP;
     return;
   }
@@ -470,6 +642,13 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
   }
   s->p = vmad(e->a, e->t, s->es);
   s->v = vmul(e->t, s->gv);
+  /* Commit only after riding out the weight shift. Popping early,
+     falling or running off the end forfeits the new trick. */
+  if (s->rock_left && !--s->rock_left) {
+    s->trucks_used |= 1 << s->grind_kind;
+    s->grind_item = combo_add(s, GRIND_NAMES[s->grind_kind], 150);
+    s->ev |= EV_TIMED;
+  }
 }
 
 /* ── manuals ───────────────────────────────────────────────────────────── */
@@ -477,7 +656,7 @@ static void grind_step(skater *s, const park *k, const input *in, bool pop) {
 static void manual_start(skater *s, int kind) {
   s->manual = true;
   s->manual_kind = kind;
-  s->manual_t = 0;
+  s->manual_t = s->spring_t = 0;
   s->mbal = (rng_f(&s->rng) - 0.5f) * 0.2f;
   s->mbal_v = 0;
   s->manual_item = combo_add(s, MANUAL_NAMES[kind], 60);
@@ -490,6 +669,11 @@ static void manual_tick(skater *s, const input *in) {
   s->mbal_v += (s->mbal * 1.7f + s->mwob - in->sy * 6.0f) * TICK_DT;
   s->mbal_v *= 0.97f;
   s->mbal += s->mbal_v * TICK_DT;
+  /* Ease back out of the charge on a wobble so a small correction
+   * doesn't cost the entire approach. */
+  if (fabsf(s->mbal) <= SPRING_CENTER) {
+    if (s->spring_t < SPRING_TICKS) s->spring_t++;
+  } else s->spring_t = s->spring_t > 2 ? s->spring_t - 2 : 0;
   if (s->manual_item >= 0 && s->manual_item < s->cb.n && s->manual_t % 6 == 0) s->cb.it[s->manual_item].points += 8;
 }
 
@@ -517,13 +701,15 @@ static void takeoff(skater *s, v3 n) {
 }
 
 static void pop(skater *s, v3 n) {
-  float k = 3.2f + 1.5f * s->crouch;
+  bool spring = s->manual && s->spring_t == SPRING_TICKS;
+  float k = 3.2f + 1.5f * (spring ? 1.f : s->crouch);
   v3 d = n.y > 0.5f ? n : V(0, 1, 0);
   takeoff(s, n);
   s->v = vmad(s->v, d, k);
   s->crouch = 0;
   s->ev |= EV_POP;
-  combo_add(s, "Pop", 25);
+  if (spring) s->ev |= EV_TIMED;
+  combo_add(s, spring ? "Spring Pop" : "Pop", spring ? 125 : 25);
 }
 
 /* the board's orientation through the air */
@@ -702,19 +888,57 @@ static void tokens(skater *s, const park *k) {
 void sk_step(skater *s, const park *k, const input *in) {
   s->ev = 0;
   s->brake = 0;
+  if (s->land_t < TPS) s->land_t++;
   if (s->last_banked_t > 0) s->last_banked_t--;
+  if (s->start_hint_t > 0) s->start_hint_t--;
   bool ollie_rel = s->prev_ollie && !in->ollie;
   bool flip_p = in->flip && !s->prev_flip, grab_p = in->grab && !s->prev_grab, grind_p = in->grind && !s->prev_grind;
   bool manual_p = in->manual && !s->prev_manual, reset_p = in->reset && !s->prev_reset;
   s->prev_ollie = in->ollie, s->prev_flip = in->flip, s->prev_grab = in->grab, s->prev_grind = in->grind, s->prev_manual = in->manual, s->prev_reset = in->reset;
+  /* Free skate stores the approach only. Never rewind scores, tokens,
+   * balance RNG or another player's run when retrying a spot. */
+  if (reset_p && s->mark.enabled && (in->grab || in->grind)) {
+    practice_mark *m = &s->mark;
+    if (in->grab) {
+      if (s->st == SK_ROLL && s->tri >= 0 && s->u.y > .85f && !s->manual && !s->crouch_t) {
+        m->p=s->p; m->v=s->v; m->f=s->f; m->u=s->u;
+        m->tri=s->tri; m->fakie=s->fakie; m->saved=true;
+        /* A combo begun before saving cannot set the target. */
+        m->active = !s->cb.n;
+        m->best = m->previous = 0;
+        s->ev |= EV_MARK;
+      } else s->ev |= EV_BAD_MARK;
+    } else if (m->saved) {
+      memset(&s->cb,0,sizeof s->cb);
+      sk_place(s,k,m->p,yaw_of(m->fakie ? vmul(m->f,-1) : m->f),0);
+      /* Preserve the exact triangle even on stacked roof decks. */
+      s->p=s->safe_p=m->p; s->v=m->v; s->f=m->f; s->u=m->u;
+      s->tri=m->tri; s->fakie=m->fakie;
+      s->buf_flip=s->buf_grind=s->buf_grab=s->buf_manual=0;
+      s->crouch_t=s->air_t=0;
+      s->push_t=0;
+      s->runout=false;
+      s->ollie_armed=!in->ollie; /* accept a fresh press on the next tick */
+      m->active = true;
+      s->ev=EV_RETRY;
+      return;
+    } else s->ev |= EV_BAD_MARK;
+    reset_p=grab_p=grind_p=false;
+  }
   int dir = dir_of(in->sx, in->sy);
-  if (grind_p) s->buf_grind = 10, s->grind_dir = dir;
+  if (grind_p) s->buf_grind = GRIND_BUFFER, s->grind_dir = dir;
   else if (s->buf_grind > 0) s->buf_grind--;
   if (manual_p) s->buf_manual = 8;
   else if (s->buf_manual > 0) s->buf_manual--;
-  if (flip_p) s->buf_flip = 5, s->flip_dir = dir;
+  if (flip_p) {
+    /* A second flip starts one tick after the catch. Match the gold
+     * grab window without extending the ground or rail input buffer. */
+    bool turning = s->st == SK_AIR && s->flip >= 0 && s->flip_t < FLIPS[s->flip].len;
+    s->buf_flip = turning ? GRAB_BUFFER_TICKS + 1 : 5;
+    s->flip_dir = dir;
+  }
   else if (s->buf_flip > 0) s->buf_flip--;
-  if (grab_p) s->buf_grab = 6, s->grab_dir = dir;
+  if (grab_p) s->buf_grab = GRAB_BUFFER_TICKS, s->grab_dir = dir;
   else if (s->buf_grab > 0) s->buf_grab--;
 
   if (reset_p && s->st != SK_BAIL) { /* back to a start point (the next one each press) */
@@ -722,6 +946,7 @@ void sk_step(skater *s, const park *k, const input *in) {
     s->spawn_i = k->nspawn ? (s->spawn_i + 1) % k->nspawn : 0;
     const pspawn *sp = &k->spawn[s->spawn_i];
     sk_place(s, k, sp->p, sp->yaw, 0);
+    s->start_hint_t = 3 * TPS;
     return;
   }
 
@@ -731,7 +956,20 @@ void sk_step(skater *s, const park *k, const input *in) {
   case SK_GRIND: {
     bool popn = in->ollie && !s->ollie_held_grind;
     if (!in->ollie) s->ollie_held_grind = false;
-    grind_step(s, k, in, popn);
+    /* Forward/back chooses the truck independently of lateral balance.
+       Keep the same speed, wobble and grind clock through both shifts. */
+    if (grind_p && !popn && !flip_p && s->grind_t >= ROCK_TICKS && !s->rock_left &&
+        k->e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 && fabsf(in->sy) > .45f) {
+      int truck = in->sy > 0 ? 1 : 2;
+      s->buf_grind = 0;
+      if (!(s->trucks_used & (1 << truck))) {
+        s->rock_from = s->grind_kind;
+        s->grind_kind = truck;
+        s->rock_left = ROCK_TICKS;
+      }
+    }
+    /* Flip already queues the directional trick for the second air tick. */
+    grind_step(s, k, in, popn || flip_p);
     if (popn) s->ollie_held_grind = true;
     break;
   }
@@ -746,7 +984,6 @@ void sk_step(skater *s, const park *k, const input *in) {
     if (!in->ollie) s->crouch_t = 0;
     if (want_pop) {
       if (s->buf_flip > 0) s->crouch = fmaxf(s->crouch, 0.55f);
-      if (s->manual) s->manual = false;
       pop(s, n);
       s->link_t = 0;
       break;
@@ -759,6 +996,8 @@ void sk_step(skater *s, const park *k, const input *in) {
     }
     /* manual */
     float sp = vlen(s->v);
+    bool transition = s->link_t > LINK_TICKS;
+    if (transition && n.y > .85f) s->link_t = LINK_TICKS;
     if (s->manual) {
       manual_tick(s, in);
       if (fabsf(s->mbal) >= 1.0f || sp < 0.6f) {
@@ -770,7 +1009,7 @@ void sk_step(skater *s, const park *k, const input *in) {
         s->manual = false;
         s->link_t = LINK_TICKS / 2;
       }
-    } else if (s->buf_manual > 0 && sp > 1.0f && s->crouch < 0.5f && n.y > 0.85f) { /* on two wheels: on the flat or a gentle slope, not up a wall */
+    } else if ((s->buf_manual > 0 || (transition && in->manual)) && sp > 1.0f && s->crouch < 0.5f && n.y > 0.85f) { /* on two wheels: on the flat or a gentle slope, not up a wall */
       manual_start(s, in->sy < -0.4f ? 1 : 0);
       s->buf_manual = 0;
       s->link_t = 0;
@@ -778,7 +1017,7 @@ void sk_step(skater *s, const park *k, const input *in) {
     /* the combo banks unless linked */
     if (!s->manual && s->cb.n) {
       if (s->link_t > 0) s->link_t--;
-      if (s->link_t <= 0) combo_bank(s);
+      if (s->link_t <= 0) sk_combo_bank(s);
     }
     /* pushes (the animation's beat, a sound) */
     if (in->sy > 0.3f && !s->manual && sp < PUSH_MAX && n.y > 0.85f) {
@@ -805,6 +1044,8 @@ void sk_step(skater *s, const park *k, const input *in) {
     s->air_t++;
     /* tricks */
     if (s->buf_flip > 0 && (s->flip < 0 || s->flip_t >= FLIPS[s->flip].len) && s->grab < 0 && s->air_t >= 2) {
+      s->relay = !flip_p && s->flip >= 0 && s->flip != s->flip_dir &&
+                 s->flip_t == FLIPS[s->flip].len;
       s->flip = s->flip_dir;
       s->flip_t = 0;
       s->buf_flip = 0;
@@ -812,10 +1053,23 @@ void sk_step(skater *s, const park *k, const input *in) {
     }
     if (s->flip >= 0) {
       s->flip_t++;
-      if (s->flip_t == FLIPS[s->flip].len) combo_add(s, FLIPS[s->flip].name, FLIPS[s->flip].points);
+      if (s->flip_t == FLIPS[s->flip].len) {
+        combo_add(s, FLIPS[s->flip].name, FLIPS[s->flip].points);
+        if (s->relay) {
+          combo_add(s, "Flip Relay", 175);
+          s->ev |= EV_TIMED;
+        }
+      }
     }
     bool flipping = s->flip >= 0 && s->flip_t < FLIPS[s->flip].len;
     if (s->grab < 0 && in->grab && (s->buf_grab > 0 || s->grab_since > 4) && !flipping && s->air_t >= 2) {
+      /* Only a fresh press held into the last frame catches the flip.
+       * Earlier holds still transition into an ordinary grab. */
+      if (s->buf_grab > 0 && s->flip >= 0 && s->flip_t == FLIPS[s->flip].len) {
+        combo_add(s, "Snap Catch", 125);
+        s->ev |= EV_TIMED;
+      }
+      s->buf_flip = 0; /* holding grab takes priority over a queued relay */
       s->grab = s->buf_grab > 0 ? s->grab_dir : dir;
       s->grab_t = 0;
       s->buf_grab = 0;
@@ -857,7 +1111,18 @@ void sk_step(skater *s, const park *k, const input *in) {
       if (s->p.y > s->peak_y) s->peak_y = s->p.y;
     }
     if (s->st == SK_ROLL && (s->buf_manual > 0 || in->manual) && s->u.y > 0.85f) { /* held (or pressed just before) into a landing on the flat: straight into a manual */
+      /* Holding is the easy link. A fresh press in the last six ticks
+       * pumps a clean landing, with no extra multiplier for the timing. */
+      float speed = vlen(s->v);
+      bool pump = s->buf_manual > 8 - PUMP_TICKS && !s->land_kind && s->cb.n && speed > 1;
       manual_start(s, in->sy < -0.4f ? 1 : 0);
+      if (pump) {
+        if (speed < PUSH_MAX) s->v = vmul(s->v, fminf(PUSH_MAX, speed+1.25f)/speed);
+        combo_item *item = &s->cb.it[s->manual_item];
+        item->points += 90;
+        snprintf(item->name, sizeof item->name, "Pumped %s", MANUAL_NAMES[s->manual_kind]);
+        s->ev |= EV_TIMED;
+      }
       s->buf_manual = 0;
       s->link_t = 0;
     } else if (s->st == SK_ROLL && s->buf_grind > 0) {

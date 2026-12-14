@@ -762,7 +762,8 @@ function build(sp) {
     const chestR = ringAt(yC + 0.04, 1.05, 1.06, 0.01);
     const hang = (r, y) => {
       if (!fit) return r;
-      const u = ss(yC + 0.04, hemY, y), room = fit * lerp(0.35, 1, u);
+      const u = ss(yC + 0.04, hemY, y), room = fit * lerp(0.35, 1, u)
+        * (1-.68*gauss(y-yH-.14,.11));
       const mod0 = r.mod;
       return { ...r, ru: Math.max(r.ru, lerp(r.ru, chestR.ru * 0.97, 0.3 * u)) + room, rv: Math.max(r.rv, lerp(r.rv, chestR.rv * 0.96, 0.3 * u)) + room * 0.8,
         mod: (a) => (mod0 ? mod0(a) : 1) + 0.052 * u * u * (Math.sin(a * 6 + 1.3 + 1.6*u) + 0.6 * Math.sin(a * 11 + 0.4)), dy: (a) => -0.016 * u * Math.max(0, -Math.sin(a)) };
@@ -888,7 +889,7 @@ function build(sp) {
   // the front of the crown shell sinks under the skin below the hairline, higher at the temples
   const hairline = (t, a) => { const f = Math.pow(Math.max(0, Math.sin(a)), 1.4), ax = Math.abs(Math.cos(a)); return 1 - 0.13 * f * ss(0.5 + 0.06 * gauss(ax - 0.42, 0.18), 0.36, t); };
   const hairEdge = (a) => hairlineEdge(a, sp.hairlineH ?? 0.56, sp.recede ?? 0.08);
-  const scalp = (k = 1.06, add = 0.006, seed = 1) => hairCap(m, 'hair', M, hairEdge, { bone: BI.Head, lift: 0.006, rough: 0.05, cols: 26, rows: 9 });
+  const scalp = (k = 1.06, add = 0.006, seed = 1) => hairCap(m, 'hair', M, hairEdge, { bone: BI.Head, lift: sp.longHair ? .002 : .006, rough: sp.longHair ? .01 : .05, cols: 26, rows: 9 });
   // swept clumps over the scalp break up the outline (a smooth shell reads as a helmet)
   const clumps = (rows, len, rad, sweep, seed) => {
     for (let r = 0; r < rows; r++) for (let i = 0, nI = 5 + r * 2; i < nI; i++) {
@@ -930,7 +931,10 @@ function build(sp) {
       const side = add(mul(side0, Math.cos(twist)), mul(up0, Math.sin(twist))), w = lerp(w0, w1, Math.pow(sv, 0.8)) * 0.5;
       const n = norm(add(out, mul(tg, -0.15)));
       const tn = norm(sub(side, mul(n, dotv(side, n))));
-      for (const k of [-1, 1]) verts.push({ p: add(pts[i], mul(side, k * w)), n, t: [...tn, 1], uv: [u0 + (k > 0 ? uw : 0), sv], w: weights(sv, pts[i]), tag: 'hair' });
+      // Leave room for the mip footprint so the tips never sample the
+      // opaque root on the opposite side of the repeating texture.
+      const v = o.inset ? .03 + .90*sv : sv;
+      for (const k of [-1, 1]) verts.push({ p: add(pts[i], mul(side, k * w)), n, t: [...tn, 1], uv: [u0 + (k > 0 ? uw : 0), v], w: weights(sv, pts[i]), tag: 'hair' });
       if (i) { const a = (i - 1) * 2, b = i * 2; tris.push([a, b + 1, b], [a, a + 1, b + 1]); }
     }
     // wound so the front face looks the way the normals point (out of the hair mass). A card wound the other way is a back
@@ -963,20 +967,35 @@ function build(sp) {
   }
   if (hairCut === 'long' || sp.longHair) { // a fall of hair down the back to the shoulder blades: a solid core and long cards over it
     if (hairCut !== 'long') scalp(); // (under a hat: the scalp shows below its edge)
-    const ya = hc[1] + 0.02, yb = yC + 0.09;
+    const ya = hc[1] + 0.02, yb = yC + 0.13;
     const rr = ys(yb, ya, 0.03).reverse().map((y, i) => {
       const t = ss(ya, yb, y), hr = headRing(Math.max(-0.75, (y - hc[1]) / HY), 1.06, 0.006);
       hr.c = [0, y, hc[2] - 0.035 - 0.05 * t]; hr.ru = Math.max(hr.ru, R * (0.93 + 0.23 * t)); hr.rv = Math.max(hr.rv * 0.9, RZ * 0.68);
-      hr.ru *= 1 - .22*t*t;
-      hr.dy = a => .044*t*t*(Math.cos(a)**2 + .42*Math.sin(9*a+.22*i));
+      // Tuck the top ring under the knit cuff, then open at the nape.
+      const cuff = sp.longHair ? 1 - ss(0,.23,t) : 0;
+      hr.c[2] += .029*cuff;
+      hr.ru *= 1 - .22*t*t - .12*cuff;
+      hr.rv *= 1 - .19*cuff;
+      hr.dy = a => .039*t*t*(Math.cos(a)**2 + .16*Math.sin(9*a+.22*i));
       hr.mod = a => 1 + .09*Math.sin(a*11+i*.3)*t; return hr;
     });
     m.loft('hair', rr, { n: 26, arc: [BACK - 1.34, BACK + 1.34], weights: (k, P) => hairW(P), tile: 0.3 });
     for (let i = 0; i < 80; i++) {
-      const a = BACK + (rnd() * 2 - 1) * 1.24, [p] = hairCut === 'long' ? scalpPt(lerp(0.35, 0.75, rnd()), a, 0.012) : scalpPt(lerp(-0.07, 0.12, rnd()), a, 0.004); // under a hat they start below its edge
-      const out = norm([Math.cos(a), 0, Math.sin(a)]);
-      const pts = grow(p, [out[0] * 0.25, -1, out[2] * 0.25 - 0.15], (0.3 + 0.08 * rnd()) * HL, 8, (k, q, d) => add(d, [out[0] * 0.03, 0, out[2] * 0.06 - 0.02]));
-      card(pts, 0.05 * HS, 0.025 * HS, 0, (sv, q) => hairW(q), { outAt: (k, q) => norm(add([q[0], 0, q[2] - hc[2]], [0, 0, -0.02])) });
+      // Sixteen locks, with five staggered ribbons sharing each bend.
+      // Taper the ends toward the back instead of fanning away from the neck.
+      const group = Math.floor(i / 5), angle = (group - 7.5) * .152;
+      const a = BACK + angle + .12 * (rnd() - .5);
+      const [p] = scalpPt(hairCut === 'long' ? lerp(.35,.75,rnd()) : lerp(-.09,.03,rnd()), a, hairCut === 'long' ? .012 : -.006);
+      const phase = group * 2.4, spread = Math.cos(a);
+      const length = (.358 - .042*spread**2 + .021*Math.sin(phase) + .035*rnd()) * HL;
+      const pts = grow(p, [spread*.26,-1,-.38], length, 8, (k,q,d) => {
+        const t = k/7;
+        return [spread*(.25-.5*t)+.18*Math.sin(7*t+phase)+.12*Math.sin(9*t+angle),-1,
+                -.50+.57*t+.20*Math.cos(8*t+phase*.4)];
+      });
+      card(pts, .047*HS, .009*HS, .17*Math.sin(phase), (sv,q) => hairW(q), {
+        inset: true, outAt: (k,q) => norm([q[0]+.039*Math.sin(phase+k*.8),.025,q[2]-hc[2]-.02])
+      });
     }
   }
   if (hairCut === 'mohawk') { // shaved sides; a crest of tall stiff tufts along the midline over thin cores, tips raked back
@@ -1214,6 +1233,13 @@ function build(sp) {
       const t = (r.c[1] - hc[1]) / HY, back = ss(0.2, 1.05, t);
       return { ...r, c: [0, r.c[1], r.c[2] - 0.018 - 0.035 * back], rv: r.rv + 0.016, mod: (a) => 1 + 0.07 * Math.cos(a) ** 2 * (1 - back) + .026*Math.sin(a*7+t*4)*ss(.6,-.7,t) };
     });
+    // Round the last ring over the crown so the cloth does not end in a cone.
+    const rim = upper.at(-2);
+    upper.pop();
+    for (let j=1;j<=5;j++) {
+      const a=j*PI/10, w=Math.max(.01,Math.cos(a));
+      upper.push({...rim,c:add(rim.c,[0,.012*Math.sin(a),0]),ru:rim.ru*w,rv:rim.rv*w});
+    }
     const rr = [...lower, ...upper], yT = rr[rr.length - 1].c[1];
     for (const r of rr) { const w = Math.max(0,openW((r.c[1] - hc[1]) / HY)); r.arc = [FRONT + w, FRONT - w + 2 * PI]; }
     const hoodW = (k,P) => {
@@ -1257,7 +1283,11 @@ function build(sp) {
       + lerp(0, -0.2, ss(ySh - 0.02, yEl + 0.02, y)) // down to the elbow
       + 0.18 * gauss(y - (yEl - 0.065), 0.061) // forearm
       - 0.25 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
-    return [armR * k * 1.05, armR * k];
+    // Keep room over the shoulder and at the cuff. The sleeve narrows
+    // with the arm below the deltoid, then gathers above the elbow.
+    const taper = ss(ySh+.055,ySh-.079,y)*ss(yWr+.025,yEl+.055,y);
+    const radius = armR*k*(1-taper*(sp.hoodie ? .22 : sp.name === 'kai' ? .15 : .09));
+    return [radius*1.05, radius];
   };
   const armMod = (y) => (a) => 1 + 0.1 * gauss(y - (ySh - 0.13), 0.05) * gauss(wrapA(a - FRONT), 0.6) + 0.06 * gauss(y - (ySh - 0.12), 0.06) * gauss(wrapA(a - BACK), 0.8);
   for (const sx of [1, -1]) {
@@ -1283,7 +1313,16 @@ function build(sp) {
     if (sleeveEnd < yTop) {
       const mat = outerSleeve ? 'outer' : shirtMat, th0 = outerSleeve ? 0.018 : 0.007;
       // a loose sleeve: roomy down the arm; a short one flares a little at its opening, a long one gathers into a rib cuff
-      const th = (y) => (!fit || outerSleeve ? th0 : sleeve === 'long' ? lerp(0.005, fit * 0.6, ss(sleeveEnd + 0.02, sleeveEnd + 0.08, y)) : fit * 0.45 + 0.006 * ss(yTop - 0.04, sleeveEnd, y));
+      const th = y => {
+        const fall = ss(ySh+.058,ySh-.073,y);
+        if (sleeve !== 'long') {
+          const opening = !fit || outerSleeve ? th0 : fit*.45+.006*ss(yTop-.04,sleeveEnd,y);
+          return lerp(opening,.005,fall);
+        }
+        // Leave a little fabric to bunch at the elbow, with a narrow wrist.
+        const drape = .005+.005*gauss(y-yEl,.10)+.003*gauss(y-yWr-.086,.035);
+        return lerp(.013,drape,fall);
+      };
       const yy = ys(sleeveEnd, yTop, 0.018).reverse();
       const rr = [...dome(1.03, th(yTop)), ...yy.map((y) => ringA(y, 1.03, th(y), sFolds))];
       // Compression folds gather on the inside of the elbow and above a long cuff.
@@ -1401,11 +1440,26 @@ function build(sp) {
     // skate shoes: a thick cupsole, a padded high collar round the ankle, a tongue, a roomy toe box; mapped heel to toe (v)
     // and round (u) onto the rider's shoe texture (garments.mjs shoeTex: the upper over v 0..0.78, the sole's wall below)
     const Zs = (z) => f[2] + z * fs * 0.82, wsk = wsh * 1.06, uz = (p) => cl01(((p[2] - f[2]) / (fs * 0.82) + 0.108) / 0.346);
-    const shoeW = (k, P) => { const t = 0.4 * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; };
+    // Give the ankle room to flex without dragging the toe box away
+    // from the rigid sole. Only the high part of the collar follows the shin.
+    const shoeW = (k, P) => {
+      const t = .46 * ss(.065,.143,P[1]) * ss(Zs(.087),Zs(.016),P[2]);
+      return [[F, 1 - t], [BI['LowerLeg' + sd], t]];
+    };
     const sh = [[-0.104, 0.03, 0.036], [-0.1, 0.046, 0.07], [-0.086, 0.054, 0.09], [-0.056, 0.058, 0.098], [-0.02, 0.06, 0.098], [0.02, 0.061, 0.09], [0.06, 0.062, 0.078], [0.1, 0.063, 0.066], [0.14, 0.061, 0.056], [0.175, 0.055, 0.048], [0.2, 0.045, 0.04], [0.218, 0.03, 0.032], [0.23, 0.01, 0.022]];
     m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.026 + h * 0.5 * fs, Zs(z)], U: X, V: Y, ru: w * wsk, rv: h * 0.5 * fs, e: 2.5 })), { n: 22, weights: shoeW, uvFn: (p, k, j, n) => [j / n, 0.78 * uz(p)] });
-    { const yc = 0.026 + 0.094 * fs, cz = Zs(-0.042); // the padded collar and the tongue
-      m.loft('shoe', [[-0.014, 0.96, 0.0], [-0.004, 1.06, 0.004], [0.006, 1.0, 0.004], [0.01, 0.88, 0.0]].map(([dy, k, ad]) => ({ c: [f[0], yc + dy, cz], U: X, V: Z, ru: 0.05 * wsk * k + ad, rv: 0.064 * fs * k + ad, e: 2.2 })), { n: 22, weights: shoeW, uvFn: (p, k, j, n) => [j / n, 0.78 * 0.12] });
+    { const yc = 0.026 + 0.094 * fs;
+      // Start inside the heel counter, flare around the ankle, then
+      // roll the rim over and return down the inside of the upper.
+      const collar = [
+        [-.052,-.029,.048,.056],[-.025,-.021,.056,.067],
+        [-.006,-.017,.058,.069],[.004,-.015,.056,.068],
+        [.009,-.014,.05,.062],[.006,-.014,.044,.056],[-.018,-.014,.041,.053]
+      ];
+      m.loft('shoe',collar.map(([dy,z,w,d])=>({
+        c:[f[0],yc+dy,Zs(z)], U:X, V:Z, ru:w*wsk, rv:d*fs, e:2.2,
+        dy:a=>-.012*Math.cos(a)**2
+      })), { n:22, weights:shoeW, uvFn:(p,k,j,n)=>[j/n,.78*.12] });
       m.ellipsoid('shoe', [f[0], yc - 0.004, Zs(0.045)], 0.032 * wsk, 0.03, 0.011, { weights: shoeW, steps: 5, n: 12, axis: norm([0, 1, 0.45]), U: X, V: norm([0, -0.45, 1]), uvFn: () => [0.25, 0.78 * 0.5] }); }
     m.loft('sole', [[-0.108, 0.034], [-0.105, 0.05], [-0.088, 0.059], [-0.045, 0.063], [0.04, 0.064], [0.12, 0.068], [0.18, 0.062], [0.212, 0.05], [0.23, 0.032], [0.238, 0.012]].map(([z, w]) => ({ c: [f[0], 0.0145 + 0.009 * ss(0.17, 0.238, z), Zs(z)], U: X, V: Y, ru: w * wsk, rv: 0.0185, e: 3.4 })),
       { n: 22, bone: F, uvFn: (p, k, j, n) => [j / n, 0.8 + 0.2 * uz(p)] });
@@ -1447,8 +1501,8 @@ function shading(cls, t, sp) {
   if (cls === 'rubber') ext.KHR_materials_specular = { specularFactor: 0.4 };
   if (cls === 'skin') {
     const sk = hexRaw(sp.colors.skin), dark = 1 - (sk[0] + sk[1] + sk[2]) / 3;
-    ext.KHR_materials_sheen = { sheenColorFactor: [0.1 * (0.1 + 0.35 * t[0]), 0.1 * (0.05 + 0.2 * t[1]), 0.1 * (0.04 + 0.15 * t[2])], sheenRoughnessFactor: 0.7 };
-    ext.KHR_materials_specular = { specularFactor: 0.2 }; ext.KHR_materials_ior = { ior: 1.4 };
+    ext.KHR_materials_sheen = { sheenColorFactor: [.18, .106, .075], sheenRoughnessFactor: 0.7 };
+    ext.KHR_materials_specular = { specularFactor: .92 }; ext.KHR_materials_ior = { ior: 1.4 };
     return { ext, extras: { skin_shading: { scatter: [lerp(0.62, 0.55, dark), lerp(0.38, 0.32, dark), lerp(0.3, 0.24, dark)], wrap: 0.28, translucency: lerp(0.12, 0.08, dark) } } };
   }
   if (cls === 'hair') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.3 * (0.05 + 0.4 * x)), sheenRoughnessFactor: 0.6 }; ext.KHR_materials_specular = { specularFactor: 0.08 }; }
@@ -1488,10 +1542,10 @@ function materials(glb, sp, used) {
     P('shoe', 'cloth', garment('shoe'), { tint: W1, sheenTint: c.shoes, rough: 1, normal: 1 }), P('sole', 'rubber', garment('shoe'), { tint: W1, rough: 1, normal: 0.8 }),
     P('belt', 'leather', 'fab_leather', { tint: c.belt || [0.03, 0.025, 0.02], rough: 0.9 }), P('buckle', 'metal', 'paint_metal', { tint: [0.85, 0.75, 0.45], rough: 0.45 }),
     P('glove', 'leather', 'fab_leather', { tint: c.glove ?? c.accent, rough: 0.7 }),
-    P('hair', 'hair', 'fab_hair', { tint: c.hair, rough: 1, normal: 1.2, doubleSided: true }),
+    P('hair', 'hair', 'fab_hair', { tint: sp.longHair ? hex(0x593831) : c.hair, rough: 1, normal: 1.2, doubleSided: true }),
     // the pompadour's solid core under its cards: combed grooves in the normal map, a soft pomade sheen (not a clear coat)
     P('pomade', 'hair', 'fab_hair', { tint: c.hair.map((x) => x * 0.85), rough: 0.55, normal: 1.6, doubleSided: true }),
-    P('hairCard', 'card', 'hair_card', { tint: c.hair, rough: 1, normal: 0.4, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
+    P('hairCard', 'card', 'hair_card', { tint: sp.longHair ? hex(0x744536) : c.hair, rough: sp.longHair ? .81 : 1, normal: 0.4, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     P('pomadeCard', 'pomade', 'hair_card', { tint: c.hair, rough: 0.85, normal: 0.5, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     ...(sp.hair === 'pompadour' ? [P('pomadeShell', 'pomade', 'pomp_shell', { tint: c.hair, rough: 0.8, normal: 1.1, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 })] : []),
     P('cuff', 'cloth', 'fab_denim', { tint: c.cuff ?? c.pants, rough: 1, normal: 0.6 }), P('stubble', 'fur', 'fab_hair', { tint: c.hair.map((x, i) => x * 0.6 + c.skin[i] * 0.4), rough: 1 }),
@@ -1634,7 +1688,7 @@ function emit(sp) {
 export const SPECS = [
   { name: 'kai', shoulders: 2.18, heads: 7.1, skull: { w: 1.045, chinZ: 1.035, slope: 0.3, chin: 1.01 }, face: { noseW: 1.0, hook: 0.1, brow: 1.04, browThick: 0.047, jawAng: 1.08, chin: 1.08, cheek: 1.25, lidUp: 0.30, lidLow: -0.33, naso: 0.26, ear: .91, tilt: .075 }, paint: { age: 0.05, hairline: true, iris: 0x805335, freckles: 0.43, shadow: .48, stubble: .35, ruddy: .47 },
     scale: 1.02, width: 1.04, chest: 1.06, sw: 0.21, arm: 1.05, leg: 1.02, head: 1.1, hand: 1.25, jaw: 1.2, neck: 1.05, hair: 'capback', wristband: true,
-    top: 'tee', sleeves: 'short', bottom: 'jeans', pantsFab: 'denim', fit: 0.031, hemDrop: 0.137, sleeveLen: 0.234, legLoose: 0.026, hemAt: 0.051,
+    top: 'tee', sleeves: 'short', bottom: 'jeans', pantsFab: 'denim', fit: 0.031, hemDrop: 0.137, sleeveLen: 0.234, legLoose: 0.017, hemAt: 0.051,
     print: 'sun', inks: [0xf5dfb1, 0x153451, 0x228c99], panel: 0x173453, shoe: { guard: 0xd8d4cc, heel: 0x2a8ad0, stripe: 0x2a8ad0, sole: 0xf0ece0, line: 0x2a8ad0 },
     colors: { skin: 0xc98e60, shirt: 0xd96932, pants: 0x435872, shoes: 0xf2f2f2, hair: 0x2a1d14, accent: 0x2a8ad0, hat: 0x203858, band: 0xdeae71 } },
   { name: 'nova', fig: { waist: 0.78, hip: 1.08, bust: 0.72 }, neckShort: 0.012, hairlineH: 0.48, shoulders: 1.91, heads: 7.18, skull: { w: 0.96, h: 0.97, d: 0.97, slope: 0.25, chin: 0.88 }, adam: false, face: { ear: .9, lidLow: -.31, eyeR: 0.176, noseLen: 0.88, noseW: 0.86, noseProj: 0.85, tipUp: 0.8, lipU: 1.15, lipL: 1.2, mw: 0.235, cheek: 1.2, jawAng: 0.7, chin: 0.85, chinW: 0.82, brow: 0.65, browThick: 0.042, browArch: 0.05, tilt: 0.06, socket: 0.9, naso: 0.4 }, paint: { freckles: 0.54, liner: .65, ruddy: .5, iris: [0.24, 0.56, 0.62], hairline: true },
@@ -1643,13 +1697,13 @@ export const SPECS = [
     print: 'arcs', inks: [0xffd040, 0xf04050, 0xf4f0e6], shoe: { guard: 0xf4f0e6, heel: 0xffd040, stripe: 0xf4f0e6, sole: 0xf0ece0, line: 0xffd040 }, sock: { stripe: 0xf04050 },
     colors: { skin: 0xf0c4a0, shirt: 0x148884, pants: 0x293748, shoes: 0xf04050, hair: 0x6a2c16, accent: 0xffd040, band: 0xffd040, pad: 0x2a2a38 } },
   { name: 'dex', shoulders: 2.31, heads: 7.14, skull: { w: 0.98, d: 1.0, occ: 1.03, chinZ: 1.02 }, face: { noseW: 1.25, noseLen: 0.95, noseProj: 0.88, lipU: 1.25, lipL: 1.3, mw: 0.265, ear: .92, naso: .38, lidLow: -.28, browThick: 0.058, cheek: 1.25, jawAng: 1.14 }, paint: { browSlit: .6, shadow: .39, stubble: .3, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05] },
-    panel: 0x403149, scale: 1.0, width: 1.11, sw: 0.205, arm: 1.14, leg: 1.09, head: 1.12, hand: 1.28, hair: 'buzz', hood: 'up',
-    top: 'hoodie', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', fit: 0.038, hemDrop: 0.145, legLoose: 0.034, hemAt: 0.045,
+    panel: 0x403149, scale: 1.0, width: 1.11, sw: 0.205, arm: 1.09, leg: 1.02, head: 1.12, hand: 1.28, hair: 'buzz', hood: 'up',
+    top: 'hoodie', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', fit: 0.038, hemDrop: 0.145, legLoose: 0.014, hemAt: 0.045,
     print: 'chevrons', printY: 0.52, hoodie: true, inks: [0xd03070, 0xf4f0e6, 0x202020], shoe: { guard: 0x303030, heel: 0xd03070, stripe: 0xf0c030, sole: 0xf0ece0, line: 0xd03070 },
     colors: { skin: 0x8a5838, shirt: 0xd59322, pants: 0x47524a, shoes: 0x202020, hair: 0x141010, accent: 0xd03070, hat: 0xd03070, band: 0xd03070 } },
   { name: 'marlo', fig: { waist: 0.84, hip: 1.04, bust: 0.7 }, neckShort: 0.008, hairlineH: 0.64, shoulders: 2.04, heads: 7.08, skull: { w: 1.0, slope: 0.3, chin: 0.98 }, adam: false, face: { jawAng: 1.05, chin: 1.0, brow: 0.95, browThick: 0.048, noseW: 1.05, cheek: 1.2, lipU: 1.0, lipL: 1.1, mw: 0.245, tilt: 0.03, lidUp: 0.32, lidLow: -.31, naso: 0.28, ear: .92 }, paint: { age: 0.05, liner: .62, iris: [0.48, 0.34, 0.18], hairline: true, freckles: 0.2 },
     scale: 1.04, width: 0.94, chest: 1.0, sw: 0.215, hw: 0.104, arm: 0.97, leg: 1.05, head: 1.06, hand: 1.25, jaw: 1.0, neck: 1.0, hair: 'beanie', hatFab: 'knit', slouch: .59, panel: 0x403864, longHair: true, wristband: true,
-    top: 'longsleeve', shirtFab: 'cloth', bottom: 'shorts', pantsFab: 'cloth', fit: 0.032, hemDrop: 0.13, shortsEnd: -0.025, legLoose: 0.022, socks: 0.21,
+    top: 'longsleeve', shirtFab: 'cloth', bottom: 'shorts', pantsFab: 'cloth', fit: 0.032, hemDrop: 0.13, shortsEnd: -0.025, legLoose: 0.015, socks: 0.21,
     print: 'waves', printY: 0.56, inks: [0x40d0ff, 0xf4f0e6], shoe: { guard: 0x6a3ab0, heel: 0x40d0ff, stripe: 0x6a3ab0, sole: 0xf0ece0, line: 0x40d0ff }, sock: { stripe: 0x8a4ad0 },
     colors: { skin: 0x9a6440, shirt: 0x855997, pants: 0xc79869, shoes: 0xf0f0f0, hair: 0x2a1a10, accent: 0x40d0ff, band: 0x40d0ff, hat: 0x328e99 } },
 ];

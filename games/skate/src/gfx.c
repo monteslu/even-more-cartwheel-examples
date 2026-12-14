@@ -192,17 +192,20 @@ static void g_brick(float u, float v, texel *t) {
 /* Weathered rolls of roofing felt. Shallow sealed laps catch the sun
  * across a smoother membrane, with a little aggregate left in the tar. */
 static void g_roof(float u, float v, texel *t) {
-  float strip = fractf(v*3);
-  float joint = fminf(strip,1-strip);
-  float tar = clamp01(1-24*joint), ridge = clamp01(1-76*fabsf(joint-.022f));
-  float grain = fbm(u,v,64,2,91)-.5f;
-  float patch = fbm(u,v,3,4,92);
-  float pool = clamp01((patch-.52f)*8);
-  float c = .52f + .08f*grain + .18f*(patch-.5f) - .14f*pool - .13f*tar;
+  /* Eight metre rolls. Stagger their ends and let the wet patches
+   * cross the seams so highlights do not form rows at grazing angles. */
+  int row=(int)(v*8);
+  float strip=fractf(v*8), end=fractf(u+h01(row,0,90));
+  float joint=fminf(fminf(strip,1-strip),8*fminf(end,1-end));
+  float tar=clamp01(1-19*joint), ridge=clamp01(1-54*fabsf(joint-.022f));
+  float grain=fbm(u,v,128,2,91)-.5f;
+  float patch=fbm(u,v,5,5,92);
+  float pool=smooth(clamp01((patch+.045f*grain-.48f)*4.8f));
+  float c=.49f+.11f*grain+.08f*(patch-.5f)+.034f*h01(row,0,96)-.085f*pool-.13f*tar;
   rgb(t,c*.88f,c*.90f,c*1.06f);
-  t->h = .5f + grain*.065f + .032f*ridge - .04f*tar;
-  t->rough = .68f - .39f*pool - .10f*tar;
-  t->ao = 1-.12f*tar;
+  t->h=.5f+grain*(.063f-.042f*pool)+.026f*ridge-.035f*tar;
+  t->rough=.62f-.24f*pool-.07f*tar;
+  t->ao=1-.12f*tar;
 }
 /* Staggered 1.2 x .6 m limestone flags. Fine bedding seams and the
  * damp edge of each stone catch a much broader highlight than grout. */
@@ -338,6 +341,11 @@ static void g_facade_lit(float u, float v, texel *t) {
   rgb(t, 0, 0, 0);
   if (glass && id > 0.42f) {
     float k = 0.55f + 0.45f * (1 - clamp01((wv - 0.24f) * 1.2f));
+    /* Keep the light behind the roller shade and the transom. */
+    if (h01(ix & 7, iy & 7, 151) > .55f && wv > .58f - .5f*h01(ix & 7, iy & 7, 154)) k *= .35f;
+    if (fabsf(wv-.65f)<.019f) k *= .12f;
+    float curtain = .12f*h01(ix & 7, iy & 7, 158);
+    if (wu < .22f+curtain || wu > .78f-curtain) k *= .55f;
     if (tone < 0.65f) rgb(t, 1.0f * k, 0.78f * k, 0.48f * k);
     else if (tone < 0.85f) rgb(t, 0.75f * k, 0.85f * k, 1.0f * k);
     else rgb(t, 1.0f * k, 0.55f * k, 0.7f * k);
@@ -497,17 +505,59 @@ static void g_foliage(float u, float v, texel *t) {
 }
 /* a pine branch card (alpha cut): the twig along u from the trunk (u 0) out to its tip, needles across it, drooping */
 static void g_pinecard(float u, float v, texel *t) {
-  float droop = 0.18f * u * u, w = 0.42f * (1 - u * 0.85f);
-  float dy = v - 0.5f + droop;
-  float needle = fractf(u * 70 + fabsf(dy) * 9) < 0.55f ? 1 : 0;
-  bool twig = fabsf(dy) < 0.02f;
-  /* a full silhouette with a ragged edge (thin cards lose their gaps to the mipmaps anyway): the needles are its shading */
-  float edge = w * (0.8f + 0.35f * fbm(u, v, 12, 3, 231)) - 0.04f * needle;
-  t->a = (twig || fabsf(dy) < edge) ? 1 : 0;
-  float c = 0.42f + 0.25f * (1 - fabsf(dy) / (w + 0.01f)) + 0.1f * (fbm(u, v, 6, 2, 232) - 0.5f) + 0.12f * needle;
-  if (twig) rgb(t, 0.35f, 0.25f, 0.18f);
-  else rgb(t, c * 0.55f, c * 0.85f, c * 0.55f);
-  t->h = 0.5f, t->rough = 0.85f, t->ao = 0.7f + 0.3f * (1 - fabsf(dy) / (w + 0.01f));
+  /* Sweep staggered fans of needles down from the central twig. */
+  float dy = v - .5f + .12f*u*u;
+  float w = .46f*(1-.82f*u);
+  float r = fabsf(dy)/w;
+  float grain = fbm(u,v,24,3,231);
+  float fan = fractf(u*8 - r*.73f + .26f*grain + (dy>0 ? .37f : 0));
+  float fringe = 1 - fabsf(2*fan-1);
+  float edge = .38f + .49f*fringe + .46f*grain;
+  bool twig = fabsf(dy)<.014f;
+  t->a = twig || r<edge;
+  float c = .39f+.22f*grain+.18f*fringe+.13f*dy/w;
+  if (twig) rgb(t,.35f,.25f,.18f);
+  else rgb(t,c*.57f,c*.79f,c*.63f);
+  t->h = .5f, t->rough = .85f, t->ao = .7f+.3f*clamp01(r);
+}
+/* Two half-width spruce profiles, base at v=0. Trace overlapping boughs
+ * back to their sockets on the leader. Broad sprays remain connected in
+ * the lower mip levels, with the finest tips confined to the edges. */
+static void g_spruce(float u, float v, texel *t) {
+  int tree = u >= .5f;
+  float x = (u*2-tree)*2-1, h = v-.03f;
+  float axis = .027f*cw_sin(h*9+tree)*h;
+  int side = x > axis;
+  float r = fabsf(x-axis);
+  float grain = h01((int)(u*256),(int)(v*256),927);
+  float spray = fbm(u,v,32,3,821);
+  float light = 0;
+  int tier = (int)(h*23);
+  for (int i=tier-2;i<=tier+4;i++) {
+    if (i<2 || i>21) continue;
+    int id = tree*2+side;
+    float y = (i+.82f*h01(i,id,123))/23;
+    float len = (.98f-y)*(.85f+.52f*h01(i,id,124))+.055f;
+    len *= .76f+.24f*smooth(clamp01((y-.09f)/.17f));
+    float a = r/len;
+    if (a>1.12f) continue;
+    float drop = (.055f+.074f*h01(i,id,125))*(1-y);
+    float dy = h-y+drop*a*(1.4f-.48f*a);
+    float fringe = .022f*(spray-.5f)+.009f*(grain-.5f);
+    float width = (.054f-.021f*y)*(1-.75f*a)+fringe;
+    float edge = width-fabsf(dy+fringe);
+    if (edge>0 && a<.91f+.16f*spray+.11f*grain)
+      light = fmaxf(light,.37f+.24f*y+.17f*a+.18f*spray+.12f*dy/width);
+  }
+  bool trunk = r<.037f*(1-h)+.009f && h<.94f;
+  t->a = h>=0 && h<.951f && r<.946f && (trunk || light>0);
+  if (trunk && h<.08f) rgb(t,.29f,.205f,.136f);
+  else {
+    float c = light>0 ? light : .54f;
+    rgb(t,c*.45f,c*.68f,c*.52f);
+  }
+  t->rough=.92f;
+  t->ao=1;
 }
 /* Two banks of marine cloud in the same card. Erode the silhouettes
  * at several scales, then sample the bank uphill for light occlusion. */
@@ -576,10 +626,10 @@ static void g_mural(float u, float v, texel *t) {
 
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
-                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0 };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18 };
+                                        g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone, g_spruce };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 512, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256, 256 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 2.25f, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0, 0 };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 8, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18, 1 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;
@@ -596,6 +646,92 @@ static t3_texture *finish(const uint8_t *px, int n, bool srgb) {
   return t;
 }
 static uint8_t b8(float x) { return (uint8_t)(clamp01(x) * 255.0f + 0.5f); }
+
+/* The shirt prints carry onto the boards. Work in units of half a
+ * deck width so the roundels stay round through the kicktails. */
+static uint32_t deck_ink(int skin, float x, float y, uint32_t seat) {
+  const uint32_t paper=0xffebc0, navy=0x112442;
+  float a=fabsf(x), r=x*x+y*y;
+  if (a>2.46f) {
+    float stripe=a+.38f*y;
+    if (stripe>3.16f && stripe<3.28f) return paper;
+    if (stripe>3.32f && stripe<3.62f) return navy;
+    return seat;
+  }
+  if (a>1.91f) return a<2.02f ? paper : seat;
+  switch (skin) {
+    case 0: { /* Kai: sunset and two headlands */
+      float ridge=.54f-fabsf(x+.28f)*.82f;
+      float coast=.28f-fabsf(x-.48f)*.64f;
+      if (y<-.51f) return fractf((y+.51f)*7)<.35f ? navy : 0x20bbbd;
+      if (y<coast) return 0x145271;
+      if (y<ridge) return navy;
+      if (r<.82f) return paper;
+      return y>.1f ? seat : 0xf06438;
+    }
+    case 1: { /* Nova: interlocking rainbow arches */
+      float dx=fabsf(x)-.8f, dy=y-.32f*x;
+      float d=dx*dx+dy*dy;
+      return d<.12f ? 0x093f50 : d<.31f ? paper : d<.55f ? 0xffc431 :
+             d<.84f ? 0xfa3854 : 0x087a81;
+    }
+    case 2: { /* Dex: lightning and speed bars */
+      float bolt=x-.69f*y+(y<0 ? .25f : -.25f);
+      if (fabsf(bolt)<.25f-.14f*fabsf(y)) return paper;
+      float chevron=fractf(x-.48f*fabsf(y));
+      return chevron<.2f ? 0xff3479 : chevron<.28f ? seat : 0x241b3d;
+    }
+    default: { /* Marlo: a moon over rolling surf */
+      float wave=y+.21f*cw_sin(4*x)+.09f*cw_sin(7*x)-.03f;
+      if (wave>0) return r<.51f ? paper : 0x582e93;
+      float foam=fractf(wave*3);
+      return foam>.82f ? paper : foam>.31f ? 0x31caff : navy;
+    }
+  }
+}
+
+t3_texture *deck_print(int skin, const float col[3]) {
+  enum { W=512, H=320 };
+  uint8_t *px=malloc(W*H*4);
+  memset(px,255,W*H*4); /* white gutters preserve the ply edge colours */
+  uint32_t seat=((uint32_t)b8(col[0])<<16) | ((uint32_t)b8(col[1])<<8) | b8(col[2]);
+  for (int j=0;j<128;j++) for (int i=0;i<W;i++) {
+    float x=(i+.5f)/64-4, y=(j+.5f)/64-1;
+    uint32_t ink=deck_ink(skin,x,y,seat);
+    /* Broken lines of exposed maple across the boardslide zone. */
+    int line=i+(int)(y*6);
+    float wear=h01(line,0,71)*clamp01(1.25f-fabsf(x)*.9f);
+    float grain=h01(i,j,87);
+    if (wear>.89f && grain>.34f && h01(line,j/23,82)>.45f) ink=0xd9ae78;
+    uint8_t *p=px+4*((j+16)*W+i);
+    for (int k=0;k<3;k++) p[k]=(uint8_t)(((ink>>(16-8*k))&255)*(.91f+.09f*grain));
+
+    /* Upper half of the atlas. Leave a pair of cuts in the grip by
+     * the tail, and a forward chevron beyond the front foot. */
+    uint32_t tape=0x25252c;
+    float cut=x+.31f*y;
+    if (fabsf(cut+3.15f)<.087f) tape=seat;
+    if (fabsf(cut+2.95f)<.032f) tape=0xffe8be;
+    if (fabsf(x+.67f*fabsf(y)-3.48f)<.095f && fabsf(y)<.55f) tape=seat;
+    /* Flush bolt heads and the socket recess, aligned with each baseplate. */
+    float dx=fabsf(fabsf(x*(BOARD_HALF_LENGTH/4))-BOARD_AXLE_X)-.024f;
+    float dz=fabsf(y*BOARD_HALF_WIDTH)-.0206f;
+    float d2=dx*dx+dz*dz;
+    if (d2<.0048f*.0048f) tape=d2<.0019f*.0019f ? 0x111116 : 0xafb4b8;
+    p+=W*(H/2)*4;
+    for (int k=0;k<3;k++) p[k]=(uint8_t)(((tape>>(16-8*k))&255)*(.59f+.41f*grain));
+  }
+  t3_texture *map=t3_texture_new(W,H,px);
+  free(px);
+  map->wrap_s=map->wrap_t=T3_REPEAT;
+  map->flip_y=false;
+  map->color_space=T3_SRGB_COLOR_SPACE;
+  map->generate_mipmaps=true;
+  map->min_filter=T3_LINEAR_MIPMAP_LINEAR;
+  map->mag_filter=T3_LINEAR;
+  map->anisotropy=8;
+  return map;
+}
 
 /* the sky's dither: 256 x 256 texels of triangular noise from 1 - 2 DITHER_K up to 1 (mean 1 - DITHER_K), linear,
    with no mipmaps (a mip would average it away), its texels finer than the screen's pixels (each pixel a bilinear

@@ -18,6 +18,7 @@
 #define TICK_DT (1.0f / 60.0f)
 #define MAXP 4
 #define GRAV 9.81f
+#define PUSH_MAX 9.0f
 #define PI_F 3.14159265f
 
 /* ── small vector helpers (deterministic: sqrt and cw_* only) ───────── */
@@ -216,6 +217,10 @@ void kit_stairs(kit *b, float x, float z, float yaw, float w, float h, int n, fl
 
 /* ── the parks (parks.c) ───────────────────────────────────────────── */
 enum { PARK_SUNNY, PARK_PLAZA, PARK_MEGA, PARK_ROOFS, PARK_BARN, PARK_COUNT };
+/* World-space takeoff marks shared by the roof stencil and the controller replay. */
+enum { ROOF_MARKS = 3 };
+static inline float roof_switch_x(int i) { return -36.1f+2.25f*i; }
+static inline float roof_launch_x(int i) { return -23.25f+i; }
 extern const char *const PARK_NAMES[PARK_COUNT];
 /* build park n; variant 0 is the game's; the check's controls ask for broken ones (PARKV_*) */
 enum { PARKV_GAME = 0, PARKV_FLOAT = 1, PARKV_BLOCK = 2, PARKV_SHORT = 3 };
@@ -253,7 +258,19 @@ extern const int NGRABS;
 extern const char *const GRIND_NAMES[];
 extern const char *const MANUAL_NAMES[];
 
+enum { BANK_TICKS = 150 };
+typedef struct practice_mark {
+  bool enabled, saved, fakie;
+  bool active; /* first line after saving or retrying this approach */
+  int best, previous;
+  v3 p, v, f, u;
+  int tri;
+} practice_mark;
+
+#define ROCK_TICKS 12
+
 typedef struct skater {
+  practice_mark mark;
   int st;
   v3 p, v;            /* the board's contact point (bottom middle) and velocity */
   v3 f, u;            /* the board's nose and up */
@@ -279,20 +296,23 @@ typedef struct skater {
   /* a flip under way */
   int flip, flip_t, flip_len; /* FLIPS index or -1 */
   int flips_done;
+  bool relay; /* a different flip started directly from the previous catch */
   /* a grab */
   int grab, grab_t;   /* GRABS index or -1; ticks held */
-  int grab_since;     /* ticks since it was let go (presentation) */
+  int grab_since;     /* ticks since release, zero on the release tick */
   /* a grind */
   int edge;
   float es, gv;       /* position along the edge from a, speed along it */
   float bal, bal_v, wob; /* balance -1..1; the wobble pushing it */
   int grind_kind, grind_t, grind_dir, grind_item;
+  int rock_from, rock_left, trucks_used; /* one scored load per truck on this rail */
   float grind_total_s; /* this grind's seconds (the grind goal) */
   int grind_run;
+  bool rail_pop; /* airborne from a deliberate rail exit */
   bool ollie_held_grind, ollie_armed;
   /* a manual */
   bool manual;
-  int manual_kind, manual_t, manual_item;
+  int manual_kind, manual_t, manual_item, spring_t;
   float mbal, mbal_v, mwob;
   /* a bail */
   int bail_t;
@@ -304,7 +324,8 @@ typedef struct skater {
   /* the combo */
   combo cb;
   int link_t;         /* ticks left to link after landing */
-  int land_t;         /* ticks since the last landing */
+  int land_t;         /* ticks since touchdown, capped after recovery */
+  float land_yaw;     /* signed deck angle before alignment, for the ride-out pose */
   int land_kind;      /* 0 clean, 1 sketchy */
   int last_banked;    /* the last combo's points (the HUD shows it) */
   int last_banked_t;
@@ -318,7 +339,7 @@ typedef struct skater {
   /* safety */
   v3 safe_p;
   float safe_yaw;
-  int spawn_i;
+  int spawn_i, start_hint_t;
   /* stats (debug fields, tests) */
   int tricks, landed, grinds, manuals, airs, gaps_hit, lost;
   float max_air, max_speed, max_grind_s;
@@ -333,13 +354,19 @@ typedef struct skater {
 } skater;
 
 enum { EV_POP = 1, EV_LAND = 2, EV_BAIL = 4, EV_GRIND_ON = 8, EV_GRIND_OFF = 16, EV_TRICK = 32, EV_COMBO = 64, EV_TOKEN = 128, EV_GAP = 256, EV_PUSH = 512,
-       EV_WALL = 1024, EV_MANUAL = 2048, EV_SKETCH = 4096, EV_LOST = 8192 };
+       EV_WALL = 1024, EV_MANUAL = 2048, EV_SKETCH = 4096, EV_LOST = 8192, EV_TIMED = 16384,
+       EV_MARK = 32768, EV_RETRY = 65536, EV_BAD_MARK = 131072, EV_SPOT = 262144 };
 
 typedef struct physparams { bool no_friction, no_substeps, no_smooth, no_sweep; } physparams;
 extern physparams g_phys;
 
 void sk_spawn(skater *s, const park *k, int spawn_i);
 void sk_place(skater *s, const park *k, v3 p, float yaw, float speed);
+static inline int sk_token_count(const skater *s, const park *k) {
+  int found = 0;
+  for (int i = 0; i < k->ntoken; i++) found += (s->tokens >> i) & 1;
+  return found;
+}
 void sk_step(skater *s, const park *k, const input *in);
 void sk_force_bail(skater *s); /* development: a wipeout now (screenshots of the ragdoll) */
 #define RUNOUT_TICKS 54     /* a run-out's length (skater.c) */
@@ -349,12 +376,31 @@ extern bool g_no_runout;       /* the run-out check's control: every near miss f
 const char *sk_state_name(int st);
 /* the combo text ("Twistflip + 360 + Twin Truck") into out */
 void sk_combo_text(const skater *s, char *out, size_t cap);
+void sk_combo_bank(skater *s);
 int sk_combo_value(const combo *c);
+#define PUMP_TICKS 6
+#define GRIND_BUFFER 10
+#define SCRUB_TICKS 6
+float sk_scrub_eta(const skater *s, const park *k);
+#define GRAB_BUFFER_TICKS 6
+#define GRAB_HOLD_TICKS 12
+#define GRAB_RELEASE_TICKS 8
+float sk_grab_eta(const skater *s, const park *k);
+#define SPRING_TICKS (TPS * 3 / 5)
+#define SPRING_CENTER .20f
+#define DROP_HEIGHT .25f
+float sk_drop_eta(const skater *s, const park *k);
+#define RAIL_POP_WINDOW .20f
+enum { HOP_LEFT = 1, HOP_RIGHT = 2, HOP_STRAIGHT = 4 };
+float sk_transfer_eta(const skater *s, const park *k);
+int sk_rail_routes(const skater *s, const park *k);
+float sk_rail_exit(const skater *s, const park *k); /* seconds to the free end, -1 on a through segment */
 
 /* ── the run (sim.c): players, modes, the clock, goals ────────────── */
 enum { MODE_FREE, MODE_ATTACK, MODE_BATTLE, MODE_COUNT };
 extern const char *const MODE_NAMES[MODE_COUNT];
 enum { RUN_PLAY, RUN_OVER };
+#define LAST_LINE_TICKS (TPS * 10)
 #define RUN_TICKS (TPS * 120)
 enum { GOAL_SCORE1, GOAL_SCORE2, GOAL_SCORE3, GOAL_TOKENS, GOAL_COMBO, GOAL_GAP, GOAL_GRIND, GOAL_COUNT };
 
@@ -364,6 +410,8 @@ typedef struct sim {
   skater s[MAXP];
   int state, tick, clock; /* clock: ticks left (timed modes) */
   int over_t;
+  unsigned last_line; /* seats still skating after the buzzer */
+  int link_left;
   uint32_t goals[MAXP];  /* bits */
   int goal_score[3];
   int winner;

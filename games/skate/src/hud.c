@@ -134,8 +134,7 @@ static cw_rect goals_panel(const sim *S,int i,float x,float y,float width,float 
   }
   for(int g=GOAL_TOKENS;g<GOAL_COUNT;g++){
     if(g==GOAL_TOKENS){
-      int found=0;
-      for(int k=0;k<S->k.ntoken;k++) found+=(S->s[i].tokens>>k)&1;
+      int found=sk_token_count(&S->s[i],&S->k);
       snprintf(label[g],sizeof label[g],"Tokens  %d / %d",found,S->k.ntoken);
     } else sim_goal_text(S,g,label[g],sizeof label[g]);
     longest=fmaxf(longest,measure(label[g],size).width+inset);
@@ -167,6 +166,17 @@ static cw_rect goals_panel(const sim *S,int i,float x,float y,float width,float 
   return bounds;
 }
 
+/* Progress and the scoring window are fractions of the strip width. */
+static void timing_strip(float mid,float y,float span,float progress,float window,float u,cw_color ink) {
+  float x=mid-span*.5f;
+  cw_r2d_rect(cw_rect_make(x-2*u,y-2*u,span+4*u,10*u),ink);
+  cw_r2d_rect(cw_rect_make(x,y,span,6*u),rgba(.38f,.49f,.59f,1));
+  if (window>0)
+    cw_r2d_rect(cw_rect_make(x+span*(1-window),y-2*u,span*window,10*u),rgba(1,.72f,.07f,1));
+  float cursor=x+span*clampf(progress,0,1);
+  cw_r2d_rect(cw_rect_make(cursor-3*u,y-4*u,6*u,14*u),rgba(1,1,1,1));
+}
+
 static void player_hud(const sim *S, int i, cw_rect R, float u, int players, float t) {
   const skater *s = &S->s[i];
   char b[160], n[32];
@@ -189,18 +199,37 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   if (S->mode != MODE_FREE) {
     int secs = (S->clock + TPS - 1) / TPS;
     snprintf(b, sizeof b, "%d:%02d", secs / 60, secs % 60);
-    cw_text_metrics cm=digits(b,big);
+    float size = big;
+    if (S->last_line) {
+      size = body;
+      if (!(S->last_line & (1u << i))) strcpy(b,"DONE");
+      else if (S->link_left) snprintf(b,sizeof b,"LAST LINE %d",(S->link_left+TPS-1)/TPS);
+      else strcpy(b,"LAND IT");
+    }
+    cw_text_metrics cm=digits(b,size);
+    float room=R.w-w-2*pad-2*rake-44*u;
+    if (S->last_line && cm.width>room) {
+      size *= fmaxf(.5f,room/cm.width);
+      cm=digits(b,size);
+    }
     float tw=cm.width+32*u;
     float left=fmaxf(R.x+(R.w-tw-rake)*.5f,x+w+rake+12*u);
     left=fminf(left,R.x+R.w-pad-tw-rake);
     cw_color time=secs<=10 ? rgba(1,.43f,.29f,1) : rgba(1,1,1,1);
     tag(left,R.y+pad,tw,h,rake,ink);
-    number(b,left+16*u+rake*.5f,R.y+pad+5*u,big,time);
+    number(b,left+16*u+rake*.5f,R.y+pad+(S->last_line ? (h-cm.height)*.5f : 5*u),size,time);
     float remain=clampf((float)S->clock/RUN_TICKS,0,1);
+    if (S->last_line & (1u << i)) remain=(float)S->link_left/LAST_LINE_TICKS;
     if(remain>0) tag(left,R.y+pad+h-4*u,tw*remain,4*u,0,secs<=10 ? time : paint);
   }
   /* the best combo, under the score */
-  if (s->best_combo > 0) {
+  if (s->mark.active) {
+    if (s->mark.best) {
+      commas(s->mark.best, n, sizeof n);
+      snprintf(b, sizeof b, "spot best %s", n);
+    } else strcpy(b, "bank a line to set a spot best");
+    y += text(b, x + 4 * u, y, body * .9f, rgba(1,.84f,.44f,1), CW_ALIGN_LEFT).height;
+  } else if (s->best_combo > 0) {
     commas(s->best_combo, n, sizeof n);
     snprintf(b, sizeof b, "best combo %s", n);
     y += text(b, x + 4 * u, y, body * .9f, rgba(.92f,.95f,1,1), CW_ALIGN_LEFT).height;
@@ -219,16 +248,114 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
   float cx = R.x + R.w * 0.5f, cy = R.y + R.h - pad;
   /* Teach the first push and jump, then the tricks. Keep one line below
    * the wheels, leaving the shoulders and feet clear in split screen. */
-  if (S->tick < TPS * 9 && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
+  bool rail = s->st == SK_GRIND;
+  bool done = S->last_line && !(S->last_line & (1u << i));
+  int flip_len = s->st == SK_AIR && s->flip >= 0 ? FLIPS[s->flip].len : 0;
+  bool catching = flip_len && s->flip_t < flip_len;
+  /* A relay can finish only a few ticks before re-entry. Switch to
+   * the pump cue on descent if a grab would leave less than the full
+   * release window after its minimum hold. */
+  float drop = s->st == SK_AIR && s->vert && s->peak_y - s->takeoff_y > DROP_HEIGHT ?
+               sk_drop_eta(s,&S->k) : -1;
+  if (catching && s->relay && drop >= 0 && drop <= (flip_len-s->flip_t+GRAB_HOLD_TICKS+GRAB_RELEASE_TICKS)*TICK_DT)
+    catching = false;
+  bool grabbing = s->st == SK_AIR && s->grab >= 0;
+  bool link = s->st == SK_AIR && (s->vert ? s->peak_y - s->takeoff_y > DROP_HEIGHT : s->cb.n && S->tick < TPS*20);
+  float scrub = !catching ? sk_scrub_eta(s,&S->k) : -1;
+  bool practice = s->mark.enabled && S->tick >= TPS*9 && S->tick < TPS*15;
+  bool start = s->start_hint_t && s->st == SK_ROLL && !s->manual && !s->cb.n;
+  if (!done && (scrub >= 0 || start || S->tick < TPS * 9 || rail || s->rail_pop || link || catching || grabbing || practice || s->manual) && S->state == RUN_PLAY && cw_shell_screen_now() != CW_SHELL_PAUSE && cw_shell_prompts_shown()) {
     int split = TPS * 9 / 2;
     bool basic = S->tick < split;
     const char *line = basic ? "{steer_up} push   {ollie} hold, let go: pop   {grind} near a rail: grind" :
                                "{flip} flip   {grab} grab   {manual} manual   {reset} start point, hold: setup";
     float a = clampf(fabsf((float)S->tick - split) / 12, 0, 1) * clampf((float)(TPS * 9 - S->tick) / 40, 0, 1);
+    if (practice) {
+      line = "{grab} + {reset} save start    {grind} + {reset} retry";
+      a = clampf((TPS*15-S->tick)/24.f,0,1);
+    }
+    if (start) {
+      const char *tip = "{steer_up} push   {ollie} pop";
+      for (int j=0; j<S->k.nline; j++) {
+        const pline *l = &S->k.line[j];
+        if (l->spawn != s->spawn_i) continue;
+        switch (l->kind) {
+        case LINE_RAIL: case LINE_LEDGE: tip = "{ollie} pop   {grind} on descent"; break;
+        case LINE_MANUAL: tip = "{manual} balance   {flip} pop out"; break;
+        case LINE_QUARTER: case LINE_BOWL: tip = "{grab} hold in air, release on gold"; break;
+        default: tip = "{steer_up} build speed   {flip} in air"; break;
+        }
+        break;
+      }
+      snprintf(b,sizeof b,"%d/%d   %s   %s   {reset} next",s->spawn_i+1,S->k.nspawn,S->k.spawn[s->spawn_i].name,tip);
+      line = b;
+      a = clampf(s->start_hint_t/18.f,0,1);
+    }
+    if (link) {
+      line = s->vert ? "{manual} press on gold, hold to manual" :
+                       "{manual} tap just before landing to pump";
+      a = 1;
+    }
+    float transfer = sk_transfer_eta(s,&S->k);
+    if (transfer < 1.5f) {
+      line = transfer <= .22f ? "{grind} catch now" : "{grind} catch the other rail on descent";
+      a = 1;
+    }
+    if (catching) {
+      /* Offer the longer route only with room for another rotation
+       * above the launch height. A short hop keeps the catch hint. */
+      int next = s->flip == 2 ? 0 : 2;
+      float dt = (flip_len - s->flip_t + FLIPS[next].len) * TICK_DT;
+      bool room = s->p.y + s->v.y*dt - .5f*GRAV*dt*dt > s->takeoff_y + .05f;
+      line = "{grab} hold on gold for Snap Catch";
+      if (room) line = next ? "On gold   {steer_down} + {flip} relay   {grab} catch" :
+                              "On gold   neutral + {flip} relay   {grab} catch";
+      a = 1;
+    }
+    if (scrub >= 0) {
+      line = "{grind} on gold for Scrub Slide";
+      a = 1;
+    }
+    float grab_eta = grabbing && s->grab_t >= GRAB_HOLD_TICKS ? sk_grab_eta(s,&S->k) : -1;
+    if (grabbing) {
+      line = grab_eta >= 0 ? "{grab} release on gold" : "{grab} let go before landing";
+      a = 1;
+    }
+    if (s->manual) {
+      line = s->spring_t == SPRING_TICKS ? "{flip} Spring Pop   {manual} bank" :
+                                          "Balance near centre for Spring Pop";
+      a = 1;
+    }
+    if (rail) {
+      line = sk_rail_exit(s,&S->k) < 0 ? "{flip} flip out   {ollie} pop" :
+          "{flip} flip out   {ollie} pop   Aim for gold";
+      int routes = sk_rail_routes(s,&S->k);
+      if (routes & HOP_STRAIGHT) line = "{ollie} straight across   {grind} catch";
+      else if (routes == (HOP_LEFT | HOP_RIGHT)) line = "Either side + {ollie}   {grind} catch";
+      else if (routes & HOP_LEFT) line = "Full {steer_left} + {ollie}   {grind} catch";
+      else if (routes & HOP_RIGHT) line = "Full {steer_right} + {ollie}   {grind} catch";
+      else if (S->k.e[s->edge].kind == EDGE_RAIL && s->grind_kind != 3 &&
+          (s->trucks_used & 6) != 6 && sk_rail_exit(s,&S->k) > .45f)
+        line = (s->trucks_used & 2) ? "{steer_down} + {grind} Tail Drag   {flip} flip out" :
+               (s->trucks_used & 4) ? "{steer_up} + {grind} Nose Run   {flip} flip out" :
+               "{steer_up} / {steer_down} + {grind} shift trucks   {flip} flip out";
+      a = 1;
+    }
     float size = 26 * u;
     float fit = (R.w - 2 * pad) / (cw_prompt_text_size(F,line,i,size).x + size*.6f);
     cw_vec2 help = pill(line, i, cx, cy, .5f, 1, size * fminf(1,fit), rgba(1,1,1,a), rgba(BG.r,BG.g,BG.b,BG.a*a));
     cy -= help.y + 6*u;
+    if (catching) {
+      timing_strip(cx,cy-7*u,help.x*.8f,(float)s->flip_t/flip_len,(float)GRAB_BUFFER_TICKS/flip_len,u,ink);
+      cy -= 14*u;
+    } else if (scrub >= 0 || grabbing || (link && s->vert)) {
+      float left = scrub >= 0 ? scrub : grabbing ? grab_eta : drop;
+      int window = scrub >= 0 ? SCRUB_TICKS : grabbing ? GRAB_RELEASE_TICKS : PUMP_TICKS;
+      if (left >= 0) {
+        timing_strip(cx,cy-7*u,help.x*.8f,1-left/.5f,window*TICK_DT/.5f,u,ink);
+        cy -= 14*u;
+      }
+    }
   }
   /* Quarter views reserve the middle for the rider, even at 200% type. */
   bool compact=players>=3;
@@ -267,10 +394,30 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     /* Keep the rail contact and both feet visible in the chase view. */
     float span=fminf(R.w*(compact ? .4f : .31f),360*u);
     float mid=compact ? R.x+R.w-pad-span*.5f-12*u : cx+R.w*.255f;
-    meter(mid,compact ? meter_y : fminf(cy-40*u,R.y+R.h*.74f),
-          span,16*u,clampf(s->bal,-1,1),false,u);
+    float y = compact ? meter_y : fminf(cy-40*u,R.y+R.h*.74f);
+    meter(mid,y,span,16*u,clampf(s->bal,-1,1),false,u);
+    /* The final second on a dead end. The white cursor enters the
+     * gold zone just as a pop can earn Last Bolt. */
+    float left = sk_rail_exit(s,&S->k);
+    if (left >= 0) {
+      timing_strip(mid,y+22*u,span,1-left,s->grind_t >= 15 ? RAIL_POP_WINDOW : 0,u,ink);
+    }
   }
-  else if (s->manual) meter(cx + fminf(R.w * 0.22f, 220 * u), R.y + R.h * 0.55f, fminf(R.h * 0.35f, 260 * u), 16 * u, clampf(s->mbal, -1, 1), true, u);
+  else if (s->manual) {
+    float x=cx+fminf(R.w*.22f,220*u), y=R.y+R.h*.55f, span=fminf(R.h*.35f,260*u);
+    meter(x,y,span,16*u,clampf(s->mbal,-1,1),true,u);
+    /* Brackets match the centre ticks. Fill from both ends toward the cursor. */
+    float zone=span*.46f*SPRING_CENTER, charge=(float)s->spring_t/SPRING_TICKS;
+    cw_color gold=rgba(1,.78f,.22f,1);
+    for(int side=-1;side<=1;side+=2) {
+      float bx=x+side*22*u;
+      cw_r2d_rect(cw_rect_make(bx-4*u,y-zone-2*u,8*u,2*zone+4*u),ink);
+      for(int end=-1;end<=1;end+=2) {
+        float by=y+end*zone;
+        cw_r2d_rect(cw_rect_make(bx-2*u,by-(end>0 ? zone*charge : 0)-u,4*u,zone*charge+2*u),gold);
+      }
+    }
+  }
   /* what a combo left when it banked, or the bail */
   float next_y=R.y+R.h, left_y=goals.y+goals.h+6*u;
   float right_y=R.y+pad+h+6*u;
@@ -285,7 +432,17 @@ static void player_hud(const sim *S, int i, cw_rect R, float u, int players, flo
     float px=cx;
     /* At large text sizes the goal card can span the popup lane.
      * Stack awards at its lower left so they clear the rider. */
-    if(compact){
+    /* Pickups often happen at the apex. Keep their labels clear of
+     * the board and the timing strip while the rider is upside down. */
+    if (p->kind==2 && m.width+40*u<R.w*.4f &&
+        (!goals.w || goals.x+goals.w<R.x+R.w-pad-m.width-40*u)) {
+      float end=R.x+R.w-pad, width=m.width+32*u;
+      if (right_y+m.height+8*u>R.y+R.h*.5f) continue;
+      tag(end-width,right_y,width-8*u,m.height+8*u,8*u,rgba(.026f,.032f,.068f,.9f*a));
+      px=end-width*.5f;
+      py=right_y+4*u;
+      right_y=py+m.height+10*u;
+    } else if(compact){
       px=R.x+R.w-pad-m.width*.5f;
       py=right_y;
       if(py+m.height>R.y+R.h*.5f) continue;

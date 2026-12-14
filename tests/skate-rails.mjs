@@ -14,10 +14,11 @@ if (!process.env.CW_GPU_SUITE_INNER) {
 const gpu = process.env.CW_GPU || 'gl';
 const pin = gpu === 'webgpu' ? wgpuPin() : glPin();
 const exe = JSON.parse(readFileSync('build/native/apps/skate_auto.json')).binary;
-for (const kind of [3,0,1,2]) {
+for (const kind of [3,0,1,2,'rock']) {
+  const rock = kind === 'rock';
   const env = {...process.env, ...pin?.env, CW_GPU:gpu, SDL_AUDIODRIVER:'dummy', SDL_VIDEODRIVER:'offscreen',
     CW_START_PAUSED:'1', CW_FRAMES:'99999', SKATE_LINE:'6', SKATE_PLAYERS:'1', SKATE_MODE:'0',
-    SKATE_GRIND_DIR:String(kind), SKATE_GRINDLOG:'1'};
+    SKATE_GRIND_DIR:String(rock ? 0 : kind), ...(rock ? {SKATE_ROCK:'1'} : {}), SKATE_GRINDLOG:'1'};
   scrubDisplay(env);
   const game = await launch(exe, [], env, {timeoutMs:60000});
   try {
@@ -25,7 +26,7 @@ for (const kind of [3,0,1,2]) {
     const frames = new Map();
     for (const row of game.output().split('\n').filter(l=>l.startsWith('rail-pose '))) {
       const [,k,age,...pose] = row.split(' ').slice(1).map(Number);
-      assert.equal(k,kind);
+      if (age>=0) assert.equal(k,rock ? age<=12 ? 0 : age<=32 ? 1 : 2 : kind);
       frames.set(age,pose);
     }
     const contact = [...frames.keys()].filter(i=>i>=7);
@@ -46,6 +47,11 @@ for (const kind of [3,0,1,2]) {
       }
     }
     assert.ok(frames.get(10)[4]<frames.get(35)[4]-.04,'no knee bend');
+    if (rock) {
+      for (let i=13;i<=44;i++) assert.ok(Math.abs(frames.get(i)[1]-frames.get(i-1)[1])<.034,'snapped at '+i);
+      assert.ok(frames.get(24)[1]<-.09 && frames.get(44)[1]>.09,'missing truck change');
+      assert.ok(frames.get(32)[5]>.09 && frames.get(51)[5]<-.09,'hips did not follow');
+    }
     const last = frames.get(contact.at(-1));
     assert.ok(frames.has(-8),'missing pop off bar');
     assert.ok(Math.abs(last[0]-frames.get(-1)[0])<.002,'board jumped on release');
