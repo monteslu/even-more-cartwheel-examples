@@ -66,6 +66,11 @@ static float TV[SB_COUNT] = { 28, 6, 14, 8, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 
 static const scenery_mood *MOOD;
 static int G_PARK;
 
+/* Snap texture edges and projecting trim to the same complete bays. */
+static float bays(float span, float pitch) {
+  return fmaxf(1, floorf(span / pitch + .5f));
+}
+
 /* a box, turned by yaw about y, its sides mapped in metres along the wall (u) and up (v), its top in plan; uo offsets
  * the wall's u so neighbours do not repeat the same windows */
 static void wbox(int sb, v3 c, float yaw, v3 h, const float col[3], float uo, bool top, bool bottom) {
@@ -93,7 +98,12 @@ static void wbox(int sb, v3 c, float yaw, v3 h, const float col[3], float uo, bo
     int v[4];
     for (int i = 0; i < 4; i++) {
       float along = (i == 1 || i == 2) ? 2 * ht : 0, up = (i >= 2) ? P[i].y : P[0].y;
-      v[i] = mb_vert(b, P[i], n, (u0 + along) / tu, up / tv);
+      if ((sb == SB_FACADE || sb == SB_SHOP) && G_PARK == PARK_ROOFS) {
+        float pitch = sb == SB_SHOP ? 2.4f : 4;
+        along = 4 * (floorf(u0 / 4) + (along > 0 ? bays(2*ht,pitch) : 0));
+        up = i >= 2 ? 3.5f * bays(2*h.y,3.5f) : 0;
+        v[i] = mb_vert(b, P[i], n, along / TU[SB_FACADE], up / TV[SB_FACADE]);
+      } else v[i] = mb_vert(b, P[i], n, (u0 + along) / tu, up / tv);
       mb_color(b, v[i], l.r, l.g, l.b);
     }
     mb_quad(b, v[0], v[3], v[2], v[1]);
@@ -408,15 +418,18 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   if (style == 1 && shops && MOOD->windows_lit > 0) apartments(V(x,0,z),yaw,w,d,h,uo);
   if (style == 0 && shops && !distant) {
     /* depth on the near facades: a sill course at every floor and piers between the bays, standing out of the wall */
-    for (float y = 7.0f; y < h - 1.0f; y += 3.5f)
+    bool dusk = G_PARK == PARK_ROOFS;
+    float storey = dusk ? (h-base)/bays(h-base,3.5f) : 3.5f;
+    float bay = dusk ? w/bays(w,4) : 4;
+    for (float y = dusk ? base+storey : 7; y < h-1; y += storey)
       for (int e = 0; e < 2; e++) {
         v3 n = e ? F : vmul(F, -1);
-        wbox(SB_CONC, vadd(V(x, y + 0.12f, z), vmul(n, d * 0.5f + 0.06f)), yaw, V(w * 0.5f, 0.1f, 0.08f), OFFWHITE, 0, true, true);
+        wbox(SB_CONC, vadd(V(x, y + 0.12f, z), vmul(n, d * 0.5f + 0.06f)), yaw, V(w * 0.5f, 0.1f, 0.08f), dusk ? STEEL : OFFWHITE, 0, true, true);
       }
-    for (float a = -w * 0.5f + 4.0f; a < w * 0.5f - 1.0f; a += 8.0f)
+    for (float a = -w*.5f+bay; a < w*.5f-1; a += 2*bay)
       for (int e = 0; e < 2; e++) {
         v3 n = e ? F : vmul(F, -1);
-        wbox(SB_FACADE, vadd(V(x, base + hh, z), vadd(vmul(n, d * 0.5f + 0.1f), vmul(R, a))), yaw, V(0.35f, hh, 0.1f), col, uo + a, false, false);
+        wbox(dusk ? SB_CONC : SB_FACADE, vadd(V(x, base + hh, z), vadd(vmul(n, d * 0.5f + 0.1f), vmul(R, a))), yaw, V(0.35f, hh, 0.1f), col, uo + a, false, false);
       }
   }
   /* the cornice and the roof, its parapet and its plant */
@@ -922,9 +935,13 @@ static t3_material *sb_material(int sb) {
     return m;
   case SB_CURTAIN: return tex_mat(TEX_CURTAIN, 0.25f, 0.3f, 0.4f, true);
   case SB_SHOP:
-    m = tex_mat(TEX_CURTAIN, 0.3f, 0.2f, 0.4f, true);
+    m = tex_mat(G_PARK == PARK_ROOFS ? TEX_FACADE : TEX_CURTAIN, 0.3f, 0.2f, 0.4f, true);
     m->emissive = lin(1.0f, 0.85f, 0.6f);
-    m->emissive_intensity = MOOD->windows_lit > 0 ? 0.25f : 0.05f;
+    if (G_PARK == PARK_ROOFS) {
+      t3_material_set_texture(m, T3_EMISSIVE_MAP, tex_get(TEX_FACADE_LIT)->map);
+      m->color = lin(.29f,.35f,.4f);
+      m->emissive_intensity = .24f;
+    } else m->emissive_intensity = MOOD->windows_lit > 0 ? 0.25f : 0.05f;
     return m;
   case SB_ROOF: return tex_mat(MAT_ROOF, 1, 0, 1.0f, true);
   case SB_CONC: return tex_mat(MAT_CONCRETE, 1, 0, 0.8f, true);
@@ -3112,10 +3129,10 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .ground_near = { 0.80f, 0.52f, 0.32f }, .ground_far = { 0.74f, 0.39f, 0.27f }, .rock = { 0.8f, 0.5f, 0.34f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
-  { .time = 18.34f, .north = 154, .sun_energy = 3.7f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.76f, .hemi = 0.53f, .lm_gain = 1.16f,
+  { .time = 18.34f, .north = 154, .sun_energy = 2.35f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.99f, .hemi = 0.64f, .lm_gain = 1.16f,
     .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.00285f,
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
-    .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
+    .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .39f },
   /* Timber Yard: early morning, gold light through cool air */
   { .time = 8.1f, .north = 300, .sun_energy = 6.15f, .sky_energy = 1.38f, .mie = 0.6f, .rayleigh = 1.2f, .exposure = -0.57f, .hemi = 0.07f, .lm_gain = 0.56f,
     .zenith = { 0.25f, 0.49f, 0.86f }, .horizon = { 1, 0.9f, 0.73f }, .cloud = { 1.0f, 0.92f, 0.82f }, .fog = { 0.52f, 0.66f, 0.84f }, .fog_density = 0.0047f,

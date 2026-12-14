@@ -341,6 +341,11 @@ static void g_facade_lit(float u, float v, texel *t) {
   rgb(t, 0, 0, 0);
   if (glass && id > 0.42f) {
     float k = 0.55f + 0.45f * (1 - clamp01((wv - 0.24f) * 1.2f));
+    /* Keep the light behind the roller shade and the transom. */
+    if (h01(ix & 7, iy & 7, 151) > .55f && wv > .58f - .5f*h01(ix & 7, iy & 7, 154)) k *= .35f;
+    if (fabsf(wv-.65f)<.019f) k *= .12f;
+    float curtain = .12f*h01(ix & 7, iy & 7, 158);
+    if (wu < .22f+curtain || wu > .78f-curtain) k *= .55f;
     if (tone < 0.65f) rgb(t, 1.0f * k, 0.78f * k, 0.48f * k);
     else if (tone < 0.85f) rgb(t, 0.75f * k, 0.85f * k, 1.0f * k);
     else rgb(t, 1.0f * k, 0.55f * k, 0.7f * k);
