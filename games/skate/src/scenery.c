@@ -64,6 +64,7 @@ static float TU[SB_COUNT] = { 32, 6, 12, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 
 static float TV[SB_COUNT] = { 28, 6, 14, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
 
 static const scenery_mood *MOOD;
+static int G_PARK;
 
 /* a box, turned by yaw about y, its sides mapped in metres along the wall (u) and up (v), its top in plan; uo offsets
  * the wall's u so neighbours do not repeat the same windows */
@@ -80,6 +81,9 @@ static void wbox(int sb, v3 c, float yaw, v3 h, const float col[3], float uo, bo
     v3 t = f == 0 ? F : f == 1 ? vmul(F, -1) : f == 2 ? vmul(R, -1) : R;
     float hn = f < 2 ? h.x : h.z, ht = f < 2 ? h.z : h.x;
     v3 o = vadd(c, vmul(n, hn));
+    /* Plaza cameras stay within the 42 m fence plus the chase arm. A wall facing
+     * away from that entire square never contributes to a view or a shadow. */
+    if (G_PARK == PARK_PLAZA && vdot(o, n) > 60 * (fabsf(n.x) + fabsf(n.z))) continue;
     float u0 = uo + (f == 1 || f == 3 ? 40 : 0);
     v3 P[4] = { vadd(o, vadd(vmul(t, -ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, h.y, 0))),
                 vadd(o, vadd(vmul(t, -ht), V(0, h.y, 0))) };
@@ -630,7 +634,6 @@ typedef struct ground_fn {
   float mtn_r;      /* where the mountains start */
 } ground_fn;
 static v3 G_LO, G_HI;
-static int G_PARK;
 static ground_fn GF;
 
 static float rect_dist(float x, float z) {
