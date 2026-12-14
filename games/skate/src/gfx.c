@@ -639,6 +639,92 @@ static t3_texture *finish(const uint8_t *px, int n, bool srgb) {
 }
 static uint8_t b8(float x) { return (uint8_t)(clamp01(x) * 255.0f + 0.5f); }
 
+/* The shirt prints carry onto the boards. Work in units of half a
+ * deck width so the roundels stay round through the kicktails. */
+static uint32_t deck_ink(int skin, float x, float y, uint32_t seat) {
+  const uint32_t paper=0xffebc0, navy=0x112442;
+  float a=fabsf(x), r=x*x+y*y;
+  if (a>2.46f) {
+    float stripe=a+.38f*y;
+    if (stripe>3.16f && stripe<3.28f) return paper;
+    if (stripe>3.32f && stripe<3.62f) return navy;
+    return seat;
+  }
+  if (a>1.91f) return a<2.02f ? paper : seat;
+  switch (skin) {
+    case 0: { /* Kai: sunset and two headlands */
+      float ridge=.54f-fabsf(x+.28f)*.82f;
+      float coast=.28f-fabsf(x-.48f)*.64f;
+      if (y<-.51f) return fractf((y+.51f)*7)<.35f ? navy : 0x20bbbd;
+      if (y<coast) return 0x145271;
+      if (y<ridge) return navy;
+      if (r<.82f) return paper;
+      return y>.1f ? seat : 0xf06438;
+    }
+    case 1: { /* Nova: interlocking rainbow arches */
+      float dx=fabsf(x)-.8f, dy=y-.32f*x;
+      float d=dx*dx+dy*dy;
+      return d<.12f ? 0x093f50 : d<.31f ? paper : d<.55f ? 0xffc431 :
+             d<.84f ? 0xfa3854 : 0x087a81;
+    }
+    case 2: { /* Dex: lightning and speed bars */
+      float bolt=x-.69f*y+(y<0 ? .25f : -.25f);
+      if (fabsf(bolt)<.25f-.14f*fabsf(y)) return paper;
+      float chevron=fractf(x-.48f*fabsf(y));
+      return chevron<.2f ? 0xff3479 : chevron<.28f ? seat : 0x241b3d;
+    }
+    default: { /* Marlo: a moon over rolling surf */
+      float wave=y+.21f*cw_sin(4*x)+.09f*cw_sin(7*x)-.03f;
+      if (wave>0) return r<.51f ? paper : 0x582e93;
+      float foam=fractf(wave*3);
+      return foam>.82f ? paper : foam>.31f ? 0x31caff : navy;
+    }
+  }
+}
+
+t3_texture *deck_print(int skin, const float col[3]) {
+  enum { W=512, H=320 };
+  uint8_t *px=malloc(W*H*4);
+  memset(px,255,W*H*4); /* white gutters preserve the ply edge colours */
+  uint32_t seat=((uint32_t)b8(col[0])<<16) | ((uint32_t)b8(col[1])<<8) | b8(col[2]);
+  for (int j=0;j<128;j++) for (int i=0;i<W;i++) {
+    float x=(i+.5f)/64-4, y=(j+.5f)/64-1;
+    uint32_t ink=deck_ink(skin,x,y,seat);
+    /* Broken lines of exposed maple across the boardslide zone. */
+    int line=i+(int)(y*6);
+    float wear=h01(line,0,71)*clamp01(1.25f-fabsf(x)*.9f);
+    float grain=h01(i,j,87);
+    if (wear>.89f && grain>.34f && h01(line,j/23,82)>.45f) ink=0xd9ae78;
+    uint8_t *p=px+4*((j+16)*W+i);
+    for (int k=0;k<3;k++) p[k]=(uint8_t)(((ink>>(16-8*k))&255)*(.91f+.09f*grain));
+
+    /* Upper half of the atlas. Leave a pair of cuts in the grip by
+     * the tail, and a forward chevron beyond the front foot. */
+    uint32_t tape=0x25252c;
+    float cut=x+.31f*y;
+    if (fabsf(cut+3.15f)<.087f) tape=seat;
+    if (fabsf(cut+2.95f)<.032f) tape=0xffe8be;
+    if (fabsf(x+.67f*fabsf(y)-3.48f)<.095f && fabsf(y)<.55f) tape=seat;
+    /* Flush bolt heads and the socket recess, aligned with each baseplate. */
+    float dx=fabsf(fabsf(x*(BOARD_HALF_LENGTH/4))-BOARD_AXLE_X)-.024f;
+    float dz=fabsf(y*BOARD_HALF_WIDTH)-.0206f;
+    float d2=dx*dx+dz*dz;
+    if (d2<.0048f*.0048f) tape=d2<.0019f*.0019f ? 0x111116 : 0xafb4b8;
+    p+=W*(H/2)*4;
+    for (int k=0;k<3;k++) p[k]=(uint8_t)(((tape>>(16-8*k))&255)*(.59f+.41f*grain));
+  }
+  t3_texture *map=t3_texture_new(W,H,px);
+  free(px);
+  map->wrap_s=map->wrap_t=T3_REPEAT;
+  map->flip_y=false;
+  map->color_space=T3_SRGB_COLOR_SPACE;
+  map->generate_mipmaps=true;
+  map->min_filter=T3_LINEAR_MIPMAP_LINEAR;
+  map->mag_filter=T3_LINEAR;
+  map->anisotropy=8;
+  return map;
+}
+
 /* the sky's dither: 256 x 256 texels of triangular noise from 1 - 2 DITHER_K up to 1 (mean 1 - DITHER_K), linear,
    with no mipmaps (a mip would average it away), its texels finer than the screen's pixels (each pixel a bilinear
    blend of a few: still noise, about half as deep): a smooth gradient's last bits become noise instead of bands. The

@@ -212,6 +212,14 @@ how skaters ride (coaching guides, ollie studies, a motion-capture set of a skat
   The rider's own pose (pose.c) leaves those two bones to it. Stiffness 250, damping 25 (near critical, so a push's
   bob never builds the swing up), at most half a radian off the hang.
 
+The grip has a chevron at the nose and two cuts across the tail. These marks and the
+ends of the board carry the player colour. The artwork between the trucks follows the
+rider selection. Kai rides a sunset, Nova has rings, Dex has lightning and Marlo has
+moonlit surf. A shared texture on each board keeps the grain and the prints aligned
+through flips. The white gutter between the two faces leaves the maple plies visible.
+Run `node tests/skate-prints.mjs` to capture the same flip with each skater in seat one.
+Set `CW_GPU=webgpu` to check the other renderer.
+
 The deck rocks about the line between its axle centres. On a carve the front and rear hangers counter the roll
 and steer in opposite directions. A toe turn leads with the chest and a heel turn sits back over the heels.
 Each wheel pair shares one mesh and spins about its axle. Rolling backwards reverses the printed bands.

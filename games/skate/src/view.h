@@ -15,6 +15,7 @@
 typedef struct tex_set { t3_texture *map, *normal, *rough, *ao; } tex_set;
 bool tex_warm(int kind); /* a band of rows of texture set `kind`; true when it is made */
 const tex_set *tex_get(int kind);
+t3_texture *deck_print(int skin, const float col[3]);
 void tex_apply(t3_material *m, int kind, float normal_scale, float ao_intensity);
 #define DITHER_K 0.03f /* the sky dither's depth: its mean is 1 - DITHER_K, its spread twice that (a pixel blends a few texels: about half that) */
 t3_texture *tex_dither(void); /* the sky's dither noise (gfx.c) */

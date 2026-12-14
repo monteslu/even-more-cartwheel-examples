@@ -407,26 +407,22 @@ static v3 rail_normal(float x, float L, float W, float sd) {
 
 /* the board: a street deck, nose along +x, its top at y = DECK_Y between the trucks (view.h's measures). The deck is
    81 cm by 20.3 cm and 11 mm thick: concave across its width (the rails 4 mm over the middle), kicked up 19 degrees
-   at both ends (pose.c's deck_rise), with dark grip on top, the seat's colour underneath and the maple's thin edge
+   at both ends (pose.c's deck_rise), with cut grip on top, a rider print underneath and the maple's thin edge
    between. The trucks sit low and narrow under it, dark: a small baseplate, the kingpin's housing and a bushing, and
    a triangular hanger tapering out to the axle, so the gap under the deck stays open between the wheels. The wheels
    are 53 mm across and 31 mm wide, rounded at the lips. */
-static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_object *hangers[2]) {
+static t3_object *board_model(int skin, const float col[3], t3_object *wheels[4], t3_object *hangers[2]) {
   if (getenv("SKATE_BOARD_CONTROL")) return board_model_control(col, wheels);
   mesh_build deck = { 0 }, grip = { 0 }, hw = { 0 }, wb = { 0 };
   const int NX = 48, NZ = 8;
   const float L = BOARD_HALF_LENGTH, W = BOARD_HALF_WIDTH, T = BOARD_THICKNESS, CONC = BOARD_CONCAVE;
   /* the top's height at (x, z) and its normal */
 #define DECK_H(x, z, w) (DECK_Y + deck_rise((x), NULL) + CONC * ((z) / W) * ((z) / W))
-  t3_color gc = lin(col[0], col[1], col[2]), wc = lin(0.95f, 0.93f, 0.88f), ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
+  t3_color ec = lin(0.86f, 0.74f, 0.56f), ec2 = lin(0.62f, 0.5f, 0.36f);
   for (int i = 0; i < NX; i++) {
     float x0 = -L + 2 * L * (float)i / NX, x1 = -L + 2 * L * (float)(i + 1) / NX;
     float w0 = deck_half_w(x0, L, W), w1 = deck_half_w(x1, L, W), sl0, sl1;
     deck_rise(x0, &sl0), deck_rise(x1, &sl1);
-    /* the graphic: the seat's colour with a pale band toward each end */
-    float xm = 0.5f * (x0 + x1);
-    bool band = fabsf(xm) > 0.115f && fabsf(xm) < 0.15f;
-    t3_color bc = band ? wc : gc;
     for (int j = 0; j < NZ; j++) {
       float t0 = -1 + 2 * (float)j / NZ, t1 = -1 + 2 * (float)(j + 1) / NZ;
       float X[4] = { x0, x1, x1, x0 }, Z[4] = { t0 * w0, t1 * w1, t1 * w1, t0 * w0 }, SL[4] = { sl0, sl1, sl1, sl0 };
@@ -435,9 +431,10 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
       for (int k = 0; k < 4; k++) {
         float y = DECK_H(X[k], Z[k], W);
         v3 n = vnorm(V(-SL[k], 1, -2 * CONC * Z[k] / (W * W)));
-        a[k] = mb_vert(&grip, V(X[k], y, Z[k]), n, X[k], Z[k]);
-        c[k] = mb_vert(&deck, V(X[k], y - T, Z[k]), vmul(n, -1), X[k], Z[k]);
-        mb_color(&deck, c[k], bc.r, bc.g, bc.b);
+        float u=.5f+.5f*X[k]/L, v=.2f*Z[k]/W;
+        a[k] = mb_vert(&grip, V(X[k], y, Z[k]), n, u, .75f+v);
+        c[k] = mb_vert(&deck, V(X[k], y - T, Z[k]), vmul(n, -1), u, .25f+v);
+        mb_color(&deck, c[k], 1, 1, 1);
       }
       /* (x0,t0) (x1,t0) (x1,t1) (x0,t1): the top faces up, the bottom down */
       mb_quad(&grip, a[0], a[3], a[2], a[1]);
@@ -450,7 +447,11 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
       for (int ly = 0; ly < 3; ly++) {
         float f0 = (float)ly / 3, f1 = (float)(ly + 1) / 3;
         t3_color cc = ly == 1 ? ec2 : ec;
-        int p = mb_vert(&deck, V(x0, ya - T + T * f0, z0), n0, 0, 0), q = mb_vert(&deck, V(x1, yb - T + T * f0, z1), n1, 1, 0), r = mb_vert(&deck, V(x1, yb - T + T * f1, z1), n1, 1, 1), s = mb_vert(&deck, V(x0, ya - T + T * f1, z0), n0, 0, 1);
+        /* The unprinted strip between faces leaves the maple untinted. */
+        int p = mb_vert(&deck, V(x0, ya - T + T * f0, z0), n0, .48f, .495f);
+        int q = mb_vert(&deck, V(x1, yb - T + T * f0, z1), n1, .52f, .495f);
+        int r = mb_vert(&deck, V(x1, yb - T + T * f1, z1), n1, .52f, .505f);
+        int s = mb_vert(&deck, V(x0, ya - T + T * f1, z0), n0, .48f, .505f);
         mb_color(&deck, p, cc.r, cc.g, cc.b), mb_color(&deck, q, cc.r, cc.g, cc.b), mb_color(&deck, r, cc.r, cc.g, cc.b), mb_color(&deck, s, cc.r, cc.g, cc.b);
         if (sd > 0) mb_quad(&deck, p, q, r, s);
         else mb_quad(&deck, p, s, r, q);
@@ -490,10 +491,14 @@ static t3_object *board_model(const float col[3], t3_object *wheels[4], t3_objec
   t3_object *g = t3_group_new();
   t3_material *md = t3_mesh_standard_material_new(0xffffff);
   md->vertex_colors = true, md->roughness = 0.5f;
-  t3_material *mg = t3_mesh_standard_material_new(0x222326);
+  tex_apply(md, MAT_METAL, .13f, .16f);
+  t3_texture *print = deck_print(skin,col);
+  t3_material_set_texture(md,T3_MAP,print);
+  t3_material *mg = t3_mesh_standard_material_new(0xffffff);
   mg->roughness = 0.95f;
   tex_apply(mg, MAT_ASPHALT, 1.2f, 0.6f);
-  mg->color = lin(0.11f, 0.11f, 0.12f);
+  t3_material_set_texture(mg,T3_MAP,print);
+  t3_release(print);
   t3_material *mh = t3_mesh_standard_material_new(0xffffff);
   mh->vertex_colors = true, mh->roughness = 0.45f, mh->metalness = 0.55f;
   t3_material *mw = t3_mesh_standard_material_new(0xffffff);
@@ -1209,7 +1214,7 @@ void view_rigs(const int skin[MAXP], int players) {
     cw_node_add_child(VW.world, s->root);
     s->board = cw_node_new("Node3D", "Board");
     cw_node_add_child(s->root, s->board);
-    t3_object *bo = board_model(PLAYER_COL[i], s->wheel, s->hanger);
+    t3_object *bo = board_model(s->skin, PLAYER_COL[i], s->wheel, s->hanger);
     cw_node3d_set_object(s->board, bo);
     t3_release(bo);
     if (!getenv("SKATE_BOARD_IDS")) s->shade = board_shade(s->root);
