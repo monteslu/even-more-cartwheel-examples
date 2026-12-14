@@ -42,7 +42,7 @@ substepped so it never passes through a wall or a flipper at any speed.
 
 ### skate
 
-![skate: four players in a four-way split at the Timber Yard, pine hills and board stacks round the wooden ramps](docs/screenshots/skate.jpg)
+![Skater grinding a rooftop rail beside an elevated train at sunset](docs/screenshots/skate.jpg)
 
 Skateboarding for one to four players in split screen (working title), in five
 original parks, each with its own setting to the horizon and its own light: a
@@ -59,7 +59,7 @@ skates every line.
 
 ### Lanternfall
 
-![Lanternfall: the lamplighter on a suspended ledge above the Lantern Gate](docs/screenshots/lanternfall.jpg)
+![Lanternfall lamplighter beneath the hanging platforms of the Rootway](docs/screenshots/lanternfall.jpg)
 
 A 2D exploration platformer for one player, with a drop-in second: the
 lanterns of the old city have gone out, and the hooded lamplighter wakes its
@@ -105,7 +105,7 @@ and drawn crisp at the output's full size over a soft glow.
 
 ### Ember Throne
 
-![Ember Throne: the wayfarer at the keep's brazier between a brute and a lancer](docs/screenshots/emberthrone.jpg)
+![Ember Throne wayfarer running beneath autumn trees toward a stone arch and temple steps](docs/screenshots/emberthrone.jpg)
 
 A third-person action adventure through one connected world for one player,
 with a second able to drop in. The wanderer gathers the Sun Key and the Moon Key

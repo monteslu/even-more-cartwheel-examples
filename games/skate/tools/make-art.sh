@@ -32,5 +32,5 @@ convert "$OUT/key-2.png" -resize 1920x1080! -brightness-contrast -18x-5 -quality
 convert "$OUT/key-0.png" -resize 1920x1080! -brightness-contrast -8x0 \( -size 1920x420 gradient:"rgba(10,20,60,0.75)"-"rgba(10,20,60,0)" \) -gravity north -composite \( "$ART/logo.png" -resize 925x \) -gravity north -geometry +0+40 -composite -quality 90 "$ART/title.jpg"
 convert "$OUT/key-1.png" -gravity center -crop 1140x1140-98+115 +repage -resize 512x512! -strip "$ART/icon.png"
 convert "$OUT/readme.png" -resize 1920x1080! -quality 88 "$ART/shot-5.jpg"
-convert "$OUT/readme.png" -resize 1280x720! -quality 86 "$ROOT/docs/screenshots/skate.jpg"
+convert "$OUT/play-3.png" -resize 1920x1080! -quality 88 "$ROOT/docs/screenshots/skate.jpg"
 ls -la "$ART"
