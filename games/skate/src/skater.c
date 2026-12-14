@@ -806,7 +806,7 @@ void sk_step(skater *s, const park *k, const input *in) {
   else if (s->buf_manual > 0) s->buf_manual--;
   if (flip_p) s->buf_flip = 5, s->flip_dir = dir;
   else if (s->buf_flip > 0) s->buf_flip--;
-  if (grab_p) s->buf_grab = 6, s->grab_dir = dir;
+  if (grab_p) s->buf_grab = GRAB_BUFFER_TICKS, s->grab_dir = dir;
   else if (s->buf_grab > 0) s->buf_grab--;
 
   if (reset_p && s->st != SK_BAIL) { /* back to a start point (the next one each press) */
@@ -910,6 +910,12 @@ void sk_step(skater *s, const park *k, const input *in) {
     }
     bool flipping = s->flip >= 0 && s->flip_t < FLIPS[s->flip].len;
     if (s->grab < 0 && in->grab && (s->buf_grab > 0 || s->grab_since > 4) && !flipping && s->air_t >= 2) {
+      /* Only a fresh press held into the last frame catches the flip.
+       * Earlier holds still transition into an ordinary grab. */
+      if (s->buf_grab > 0 && s->flip >= 0 && s->flip_t == FLIPS[s->flip].len) {
+        combo_add(s, "Snap Catch", 125);
+        s->ev |= EV_TIMED;
+      }
       s->grab = s->buf_grab > 0 ? s->grab_dir : dir;
       s->grab_t = 0;
       s->buf_grab = 0;

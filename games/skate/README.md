@@ -21,6 +21,10 @@ When the cursor hits gold, tap flip to launch a **Last Bolt** into a flip. Tap m
 to pump the board and carry speed to the next obstacle. Holding manual earlier gives a normal link.
 Press manual again to finish the line and bank the score.
 
+**Snap Catch.** Flip off a ramp. As the cursor reaches gold, press and hold grab through
+the end of the flip for 125 points and an extra combo step. Holding early still grabs the
+board. Release before landing to bank the line, or try chaining into Late Release.
+
 **Late Release.** Hold a grab for a fifth of a second. Release in the gold zone just before
 the wheels touch down for an extra 150 points and a combo step on a clean landing.
 Let go earlier to keep the ordinary grab points. Hold through touchdown and you bail.

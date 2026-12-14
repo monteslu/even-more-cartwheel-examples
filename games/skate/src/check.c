@@ -182,6 +182,27 @@ static int cmd_links(void) {
     EXPECT(rider.st==SK_ROLL && !!(rider.ev&EV_TIMED)==(lead<GRAB_RELEASE_TICKS));
     if (lead<GRAB_RELEASE_TICKS) EXPECT(rider.cb.n>=2 && !strcmp(rider.cb.it[1].name,"Late Release"));
   }
+  /* Press grab at both edges of the strip and one tick outside each.
+   * Even an early hold or a late press should still grab the board. */
+  for (int lead=-1;lead<=GRAB_BUFFER_TICKS;lead++) {
+    skater r=wall_start;
+    sk_step(&r,&k,&NOIN);
+    for (int t=0;t<18;t++) sk_step(&r,&k,&(input){.ollie=true});
+    sk_step(&r,&k,&(input){.flip=true});
+    for (int t=0;t<5 && r.flip<0;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.flip>=0);
+    if (r.flip<0) continue;
+    int left=FLIPS[r.flip].len-r.flip_t, catches=0;
+    for (int t=1;t<=left+2;t++) {
+      sk_step(&r,&k,&(input){.grab=t>=left-lead});
+      if (r.ev&EV_TIMED) catches++;
+    }
+    bool hit=lead>=0 && lead<GRAB_BUFFER_TICKS;
+    EXPECT(r.grab>=0 && catches==hit);
+    if (hit) EXPECT(r.cb.n>=2 && !strcmp(r.cb.it[r.cb.n-1].name,"Snap Catch"));
+    for (int t=0;t<TPS && r.st==SK_AIR;t++) sk_step(&r,&k,&NOIN);
+    EXPECT(r.st==SK_ROLL);
+  }
   /* Follow the HUD on flat ground and link the release into a manual. */
   skater flat=wall_start;
   sk_step(&flat,&k,&NOIN);
