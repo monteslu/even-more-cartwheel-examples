@@ -60,8 +60,8 @@ static float rr(float a, float b) { return a + (b - a) * rnd(); }
 enum { SB_FACADE, SB_BRICK, SB_CURTAIN, SB_ROOF, SB_CONC, SB_TILE, SB_ASPH, SB_PAINT, SB_METAL, SB_WOOD, SB_CORR, SB_LUMBER, SB_CAR, SB_UNDERCAR, SB_GLOW, SB_LEAF,
        SB_SHOP, SB_FOLIAGE, SB_COUNT };
 static mesh_build SB[SB_COUNT];
-static float TU[SB_COUNT] = { 32, 6, 12, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
-static float TV[SB_COUNT] = { 28, 6, 14, 3, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
+static float TU[SB_COUNT] = { 32, 6, 12, 8, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 12, 1 }; /* metres a texture tile spans across */
+static float TV[SB_COUNT] = { 28, 6, 14, 8, 4, 4.8f, 4, 2, 1, 2.4f, 2, 2.4f, 1, 1, 1, 2, 14, 1 }; /* and up */
 
 static const scenery_mood *MOOD;
 static int G_PARK;
@@ -84,6 +84,9 @@ static void wbox(int sb, v3 c, float yaw, v3 h, const float col[3], float uo, bo
     /* Plaza cameras stay within the 42 m fence plus the chase arm. A wall facing
      * away from that entire square never contributes to a view or a shadow. */
     if (G_PARK == PARK_PLAZA && vdot(o, n) > 60 * (fabsf(n.x) + fabsf(n.z))) continue;
+    /* The longest roof runs east-west. Allow a full chase arm beyond
+     * the fence in either direction before dropping outward faces. */
+    if (G_PARK == PARK_ROOFS && vdot(o,n) > 105*fabsf(n.x)+55*fabsf(n.z)) continue;
     float u0 = uo + (f == 1 || f == 3 ? 40 : 0);
     v3 P[4] = { vadd(o, vadd(vmul(t, -ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, -h.y, 0))), vadd(o, vadd(vmul(t, ht), V(0, h.y, 0))),
                 vadd(o, vadd(vmul(t, -ht), V(0, h.y, 0))) };
@@ -181,6 +184,94 @@ static const float NEON[6][3] = { { 1.0f, 0.2f, 0.6f }, { 0.2f, 0.9f, 1.0f }, { 
 
 /* ── pieces ───────────────────────────────────────────────────────────── */
 
+/* One outward-facing pane per light. Use the same batch for the tower
+ * offices and the apartments, even when only one floor is occupied. */
+static void pane(v3 p, v3 right, v3 front, float w, float h, const float col[3]) {
+  t3_color l = lin(col[0],col[1],col[2]);
+  mesh_build *b = &SB[SB_GLOW];
+  int v[4];
+  for (int k=0; k<4; k++) {
+    v3 q = vmad(p,right,k==0 || k==3 ? -w : w);
+    q.y += k<2 ? -h : h;
+    v[k] = mb_vert(b,q,front,0,0);
+    mb_color(b,v[k],l.r,l.g,l.b);
+  }
+  mb_quad(b,v[0],v[1],v[2],v[3]);
+}
+
+/* Cast iron fire escapes on the inward walls of the first block.
+ * Alternate the flights and leave the opposite end clear for the landing. */
+static void escape_stairs(v3 wall, v3 right, v3 front, float yaw, float h) {
+  static const float iron[]={.10f,.135f,.18f}, rail[]={.37f,.26f,.19f};
+  v3 outer=vmad(wall,front,1.47f);
+  int side=1;
+  for (float y=3.92f; y<h-.1f; y+=3, side=-side) {
+    v3 deck=vmad(wall,front,.76f);
+    deck.y=y;
+    if (y<4) wbox(SB_METAL,deck,yaw,V(2.94f,.09f,.76f),iron,0,true,true);
+    else for (int e=-1;e<=1;e+=2) {
+      /* Keep the stairwell open between the two landings. */
+      wbox(SB_METAL,vmad(deck,right,2.42f*e),yaw,V(.52f,.09f,.76f),iron,0,true,true);
+      wbox(SB_METAL,vmad(deck,front,.62f*e),yaw,V(1.9f,.09f,.14f),iron,0,true,true);
+    }
+    outer.y=y;
+    for (int j=-6;j<=6;j++) {
+      v3 post=vmad(outer,right,j*.48f);
+      cyl(SB_METAL,post,vadd(post,V(0,1.06f,0)),j%3 ? .024f : .046f,4,iron,false);
+    }
+    for (int j=1;j<=2;j++){
+      v3 mid=vadd(outer,V(0,j*.52f,0));
+      wbox(SB_METAL,mid,yaw,V(2.94f,.041f,.046f),j==1 ? iron : rail,0,true,true);
+    }
+    for(int e=-1;e<=1;e+=2){
+      v3 end=vmad(deck,right,e*2.88f);
+      wbox(SB_METAL,vadd(end,V(0,1.04f,0)),yaw,V(.04f,.045f,.75f),rail,0,true,true);
+      cyl(SB_METAL,vmad(end,front,.58f),vadd(vmad(end,front,-.76f),V(0,-.96f,0)),.058f,5,iron,false);
+    }
+    if (y+3>=h-.1f) break;
+    v3 start=vmad(deck,right,-1.9f*side), step=V(0,3,0);
+    step=vmad(step,right,3.8f*side);
+    for(int j=1;j<14;j++)
+      wbox(SB_METAL,vmad(start,step,j/14.f),yaw,V(.15f,.036f,.44f),iron,0,true,true);
+    for (int e=-1;e<=1;e+=2) {
+      v3 a=vmad(start,front,e*.44f);
+      cyl(SB_METAL,a,vadd(a,step),.077f,5,iron,false);
+    }
+    v3 hand=vmad(start,front,.44f);
+    for(int j=0;j<=4;j++){
+      v3 a=vmad(hand,step,j*.25f);
+      cyl(SB_METAL,a,vadd(a,V(0,.91f,0)),.036f,4,iron,false);
+    }
+    hand.y+=.91f;
+    cyl(SB_METAL,hand,vadd(hand,step),.048f,5,rail,false);
+  }
+}
+
+/* Window caps repeat at the same two metre spacing as the brick
+ * texture. Leave the corners free for the downpipes. */
+static void masonry(v3 wall, v3 right, v3 front, float yaw, float w, float h, float off) {
+  static const float stone[]={.58f,.49f,.40f}, iron[]={.135f,.19f,.22f};
+  for (int j=1; 3*j+2.45f<h; j++) {
+    for (int i=0; i<w*.5f+1; i++) {
+      float u=2*i+1-off;
+      if (u<.6f || u>w-.6f) continue;
+      v3 p=vmad(wall,right,w*.5f-u);
+      p.y=3*j+1;
+      wbox(SB_CONC,p,yaw,V(.54f,.066f,.145f),stone,0,true,true);
+      p.y+=1.54f;
+      wbox(SB_CONC,p,yaw,V(.52f,.11f,.087f),stone,0,true,true);
+    }
+  }
+  for(int side=-1;side<=1;side+=2){
+    v3 p=vmad(vmad(wall,right,side*(w*.5f-.20f)),front,.17f);
+    cyl(SB_METAL,p,vadd(p,V(0,h,0)),.085f,7,iron,false);
+    for(float y=3;y<h;y+=3)
+      wbox(SB_METAL,vadd(p,V(0,y,0)),yaw,V(.12f,.07f,.23f),iron,0,true,true);
+  }
+  wbox(SB_METAL,vadd(wall,V(0,h,0)),yaw,V(w*.5f+.32f,.11f,.38f),iron,0,true,true);
+  wbox(SB_CONC,vadd(wall,V(0,h+.48f,0)),yaw,V(w*.5f+.42f,.095f,.46f),stone,0,true,true);
+}
+
 /* Only a few apartments have their lights on. Match the glass in
  * g_brick and leave a dark strip for a blind above each lit pane. */
 static void apartments(v3 center, float yaw, float width, float depth, float h, float uo) {
@@ -191,6 +282,12 @@ static void apartments(v3 center, float yaw, float width, float depth, float h, 
   int side = center.x*s+center.z*c < 0 ? 1 : -1;
   v3 wall = vadd(center,vmul(front,side*(depth*.5f+.035f)));
   float off = uo - 2*floorf(uo*.5f);
+  bool close = G_PARK==PARK_ROOFS && fabsf(center.x-10)<106 && fabsf(center.z)<75 &&
+               width>10 && vdot(center,front)<0;
+  if (close) {
+    masonry(wall,right,front,yaw,width,h,off);
+    escape_stairs(wall,right,front,yaw,h);
+  }
   for (int i=0; i<width*.5f+1; i++) {
     float u = 2*i+1-off;
     if (u < .48f || u > width-.48f) continue;
@@ -201,16 +298,10 @@ static void apartments(v3 center, float yaw, float width, float depth, float h, 
       v3 p = vadd(wall,vmul(right,side*(width*.5f-u)));
       p.y = 3*j+1.05f+half;
       const float *col = lit>.92f ? cool : warm;
-      t3_color l = lin(col[0],col[1],col[2]);
-      mesh_build *b = &SB[SB_GLOW];
-      int v[4];
-      for (int k=0; k<4; k++) {
-        v3 q = vadd(p,vmul(right,(k==0 || k==3 ? -.39f : .39f)*side));
-        q.y += k<2 ? -half : half;
-        v[k] = mb_vert(b,q,vmul(front,side),0,0);
-        mb_color(b,v[k],l.r,l.g,l.b);
-      }
-      mb_quad(b,v[0],v[1],v[2],v[3]);
+      if (close) {
+        for (int e=-1;e<=1;e+=2)
+          pane(vmad(p,right,e*.211f),right,front,.179f,half,col);
+      } else pane(p,vmul(right,side),vmul(front,side),.39f,half,col);
     }
   }
 }
@@ -269,6 +360,7 @@ static void building(float x, float z, float yaw, float w, float d, float h, int
   cw_sincos(yaw, &s, &c);
   v3 F = V(s, 0, c), R = V(c, 0, -s);
   bool distant = MOOD == scenery_mood_of(PARK_PLAZA) && x*x+z*z > 125*125;
+  if (G_PARK==PARK_ROOFS && x*x+z*z>165*165) distant=true;
   float base = shops ? 4.0f : 0.0f;
   if (shops) {
     /* the ground floor: shop glass set back a little, piers between, an awning over each shop */
@@ -1209,6 +1301,33 @@ static void sea(cw_node parent, float x0, float shore) {
 
 /* ── each park's setting ─────────────────────────────────────────────── */
 
+/* Groups of lit desks separated by the vertical ribs. Only the two
+ * elevations facing the park can be seen on these diagonal blocks. */
+static void office_lights(float x,float z,float y,float h,float r) {
+  static const float warm[]={.82f,.59f,.31f}, cool[]={.45f,.63f,.82f};
+  for(int e=0;e<2;e++) {
+    v3 n=e ? V(x<0 ? 1 : -1,0,0) : V(0,0,z<0 ? 1 : -1);
+    v3 right=V(n.z,0,-n.x), wall=vmad(V(x,y,z),n,r+.08f);
+    int bays=(int)(r*.83f/2.4f);
+    if (!bays) continue;
+    float pitch=(r*.83f-.88f)/bays;
+    for(int j=0;3.5f*j+3<h;j++) {
+      int floor=(int)y+j;
+      unsigned seed=sh((int)x,(int)z,750+e);
+      if(sh01(0,floor,seed)<.33f) continue;
+      for(int side=-1;side<=1;side+=2) {
+        float lit=sh01(side,floor,seed);
+        for(int b=0;b<bays;b++) {
+          if(sh01(side*(b+2),floor,seed)>.18f+.68f*lit) continue;
+          v3 p=vmad(wall,right,side*(.44f+pitch*(b+.5f)));
+          p.y+=3.5f*j+1.74f;
+          pane(p,right,n,pitch*.414f,.77f,lit>.64f ? warm : cool);
+        }
+      }
+    }
+  }
+}
+
 /* The spires each own a whole block. Their setbacks and vertical ribs
  * break up the rows of flat roofs. A single beacon marks the very top. */
 static void spire(float x, float z, float height, int tiers) {
@@ -1217,6 +1336,7 @@ static void spire(float x, float z, float height, int tiers) {
   float y = 0, r = 16;
   for (int i=0; i<tiers; i++) {
     float h = i ? 9 : height - 9*(tiers-1);
+    if (G_PARK==PARK_ROOFS) office_lights(x,z,y,h,r);
     wbox(SB_CURTAIN,V(x,y+h*.5f,z),0,V(r,h*.5f,r),glass,0,true,false);
     wbox(SB_GLOW,V(x,y+h-.6f,z),0,V(r+.12f,.26f,r+.12f),gold,0,false,false);
     for (int side=-1; side<=1; side+=2) {
@@ -2993,7 +3113,7 @@ static const scenery_mood MOODS[PARK_COUNT] = {
     .shadow_soft = 0.0f, .glow = 1.2f },
   /* Rooftops: sunset, the windows and the signs coming on */
   { .time = 18.34f, .north = 154, .sun_energy = 3.7f, .sky_energy = 2.15f, .mie = 0.7f, .rayleigh = 1.3f, .exposure = 1.76f, .hemi = 0.53f, .lm_gain = 1.16f,
-    .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.0034f,
+    .zenith = { 0.057f, 0.20f, 0.53f }, .horizon = { 1.0f, 0.65f, 0.39f }, .cloud = { .91f, 0.42f, 0.32f }, .fog = { 0.82f, 0.51f, 0.56f }, .fog_density = 0.00285f,
     .ground_near = { 0.4f, 0.5f, 0.3f }, .ground_far = { 0.45f, 0.45f, 0.4f }, .rock = { 0.5f, 0.45f, 0.42f }, .water = { 0.1f, 0.3f, 0.4f },
     .shadow_soft = 0.0f, .glow = 1.85f, .windows_lit = .80f },
   /* Timber Yard: early morning, gold light through cool air */

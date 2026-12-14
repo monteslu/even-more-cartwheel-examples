@@ -192,17 +192,20 @@ static void g_brick(float u, float v, texel *t) {
 /* Weathered rolls of roofing felt. Shallow sealed laps catch the sun
  * across a smoother membrane, with a little aggregate left in the tar. */
 static void g_roof(float u, float v, texel *t) {
-  float strip = fractf(v*3);
-  float joint = fminf(strip,1-strip);
-  float tar = clamp01(1-24*joint), ridge = clamp01(1-76*fabsf(joint-.022f));
-  float grain = fbm(u,v,64,2,91)-.5f;
-  float patch = fbm(u,v,3,4,92);
-  float pool = clamp01((patch-.52f)*8);
-  float c = .52f + .08f*grain + .18f*(patch-.5f) - .14f*pool - .13f*tar;
+  /* Eight metre rolls. Stagger their ends and let the wet patches
+   * cross the seams so highlights do not form rows at grazing angles. */
+  int row=(int)(v*8);
+  float strip=fractf(v*8), end=fractf(u+h01(row,0,90));
+  float joint=fminf(fminf(strip,1-strip),8*fminf(end,1-end));
+  float tar=clamp01(1-19*joint), ridge=clamp01(1-54*fabsf(joint-.022f));
+  float grain=fbm(u,v,128,2,91)-.5f;
+  float patch=fbm(u,v,5,5,92);
+  float pool=smooth(clamp01((patch+.045f*grain-.48f)*4.8f));
+  float c=.49f+.11f*grain+.08f*(patch-.5f)+.034f*h01(row,0,96)-.085f*pool-.13f*tar;
   rgb(t,c*.88f,c*.90f,c*1.06f);
-  t->h = .5f + grain*.065f + .032f*ridge - .04f*tar;
-  t->rough = .68f - .39f*pool - .10f*tar;
-  t->ao = 1-.12f*tar;
+  t->h=.5f+grain*(.063f-.042f*pool)+.026f*ridge-.035f*tar;
+  t->rough=.62f-.24f*pool-.07f*tar;
+  t->ao=1-.12f*tar;
 }
 /* Staggered 1.2 x .6 m limestone flags. Fine bedding seams and the
  * damp edge of each stone catch a much broader highlight than grout. */
@@ -619,9 +622,9 @@ static void g_mural(float u, float v, texel *t) {
 static const gen_fn GEN[TEX_KINDS] = { g_concrete, g_asphalt, g_wood, g_paint, g_metal, g_grass, g_brick, g_roof, g_tile, g_dirt, g_leaf, g_glass,
                                         g_sand, g_facade, g_facade_lit, g_curtain, g_corrugated, g_lumber, g_ground, g_water, g_skyline, g_decals,
                                         g_foliage, g_pinecard, g_cloud, g_mural, g_sandstone, g_spruce };
-static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 256, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256, 256 };
-static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 5, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0, 0 };
-const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 3, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18, 1 };
+static const int SIZE[TEX_KINDS] = { 512, 512, 512, 256, 256, 256, 512, 512, 512, 256, 256, 256, 256, 512, 512, 256, 256, 256, 256, 256, 512, 512, 256, 256, 512, 512, 256, 256 };
+static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 4, 3, 2, 1.5f, 5, 4, 2.25f, 4, 5, 6, 2, 3, 3, 0, 2, 4, 3, 5, 3, 1, 1, 2, 2, 0, 1.5f, 0, 0 };
+const float MAT_TILE_M[TEX_KINDS] = { 4, 4, 2.4f, 2, 1, 3, 6, 8, 4.8f, 2, 2, 4, 4, 32, 32, 12, 2, 2.4f, 8, 8, 1, 1, 1, 1, 1, 1, 18, 1 };
 
 static tex_set SETS[TEX_KINDS];
 uint32_t tex_hash = 2166136261u;
