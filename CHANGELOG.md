@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.87.0
+
+- **Every game**: a Display resolution setting in the Graphics page: Auto (the size the player's host asks for, as before), 720p, 1080p, 1440p or 2160p. On play.wasmcart.org, which asks every game for 720p, a player can pick 1080p or 1440p in the game itself. The page asks before it keeps a larger size and goes back after ten seconds without an answer; menus, HUD and text keep their layout and get sharper, and the choice is saved with the other graphics settings.
+- **Every game**: built against Cartwheel Engine v0.129.2, which also fixes a stop some frames after the picture was made larger on Low or Very Low in a scene with many lights.
+
 ## 0.86.0
 
 - **Every game for more than one player** says in its cart how many can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer it to several people: four for Destructo, Detexto, Pinball, Skate and Towers, two for Beatsync, Ember Throne and Lanternfall. Erosion and Jewels are for one player and say nothing.
