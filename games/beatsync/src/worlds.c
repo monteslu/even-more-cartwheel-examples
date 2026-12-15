@@ -895,7 +895,8 @@ void world_metal_build(cw_node root) {
   t3_instanced_mesh *beams = many_m(at, t3_box_geometry_new(1, 1, 1, 1, 1, 1), gun, MT_BEAMS);
   for (int i = 0; i < MT_BEAMS; i++) place(beams, i, (t3_vec3){ 0, 33, 6 - 64 * (float)i }, about(0, 1, 0, 0), (t3_vec3){ 32, 1.6f, 1.6f }, (t3_color){ 1, 1, 1 });
   done(beams);
-  /* the far wall: fluted gunmetal, its flutes catching the sweeps */
+  /* the far wall: fluted gunmetal, its flutes catching the sweeps (a second mesh of the same material: a reference of its own) */
+  t3_retain(gun);
   t3_instanced_mesh *fl2 = many_m(at, t3_box_geometry_new(1, 1, 1, 1, 1, 1), gun, MT_FLUTES);
   for (int i = 0; i < MT_FLUTES; i++) place(fl2, i, (t3_vec3){ -150 + 300 * (float)i / (MT_FLUTES - 1), 100, -440 }, about(0, 1, 0, 0.6f), (t3_vec3){ 3.4f, 200, 3.4f }, (t3_color){ 1, 1, 1 });
   done(fl2);

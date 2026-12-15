@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.87.1
+
+- **Beatsync**: the desktop build no longer reads freed memory when it closes. The metal hall's beams and the flutes of its far wall share one material, and the flutes held no reference of their own, so closing the game released the material once too often. Carts never close their worlds and were not affected.
+- **Every game**: built against Cartwheel Engine v0.129.3, which lets a debug build of a game close without stopping over the models and materials the game still holds, and compiles text drawn with a style written in the call in a debug build. Release builds and carts draw and play as before.
+
 ## 0.87.0
 
 - **Every game**: a Display resolution setting in the Graphics page: Auto (the size the player's host asks for, as before), 720p, 1080p, 1440p or 2160p. On play.wasmcart.org, which asks every game for 720p, a player can pick 1080p or 1440p in the game itself. The page asks before it keeps a larger size and goes back after ten seconds without an answer; menus, HUD and text keep their layout and get sharper, and the choice is saved with the other graphics settings.
