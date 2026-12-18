@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "app": "jewels",
+  "build": "../build/jewels-sim",
+  "exe": "../build/jewels-sim/project/jewels",
+  "frames": 1006,
+  "seed": 1,
+  "input": "jewels-pad.json",
+  "assertions": [
+    {"frame": 622, "field": "game.score", "equals": 515},
+    {"frame": 622, "field": "game.clears", "equals": 4},
+    {"frame": 757, "field": "game.score", "equals": 605},
+    {"frame": 757, "field": "game.clears", "equals": 5},
+    {"frame": 960, "field": "game.clears", "equals": 6},
+    {"frame": 1006, "field": "game.score", "equals": 695}
+  ],
+  "rewardLoops": [{
+    "field": "game.score",
+    "returnTo": {"game.state": 0, "game.playing": 1},
+    "flows": {"game.clears": 90},
+    "from": 622,
+    "minGain": 1,
+    "cycles": 2
+  }]
+}

@@ -85,6 +85,7 @@ The game draws in its own passes in the engine's render pipeline, the same on GL
 
 | Test | Proves |
 |---|---|
+| `tests/jewels-payments.mjs` | two ordinary clears each earn 90 points after a cascade. The offline control credits 89 and must find both extra points. |
 | `tests/jewels-rules.mjs` | the C game plays exactly as the original Lua game: its own `main.lua` and `board.lua` driven through their pad input (`tests/jewels-rules-driver.lua`), every step of three traces compared, and every deadlocked board of a family reshuffled the same; controls break the cascade's pay, the refills and the hint |
 | `tests/jewels-soak.mjs` | an hour of play a seed through every input path, every tick checked (the score never falls, an idle board has a move and no match, every move comes to rest); control: a broken cell |
 | `tests/jewels-gates.json` | a game on the pad and a game by touch and the mouse (`tests/jewels-inputs.mjs` plans them), and the bot, the same on every host, GL and WebGPU; the panel's layout with every element showing (no two text boxes overlap); each with a control that must fail |
@@ -92,3 +93,25 @@ The game draws in its own passes in the engine's render pipeline, the same on GL
 | `tests/jewels-flash.mjs` | nothing strobes: every frame of the worst case (a cascade of six and its climax) through the engine's flash check (WCAG 2.3.1 general and red flashes, the Harding thresholds), GL or WebGPU; controls: the engine's strobe, a light switched on and off ten times a second |
 | `tests/jewels-look.mjs` | a dark board and light stones in every cell, mid-key, never washed out, the stones in colour; control: the frames flattened |
 | `tests/jewels-perf.mjs` | the worst case (long cascades of big clears) within its GPU budget at 1080p High; controls: 4K, an impossible bound |
+
+### Check the last two payouts
+
+Use a sibling Cartwheel Engine v0.227.0 checkout with its dependencies fetched
+(`scripts/fetch-deps.sh` in the engine). The SDK pinned for shipping predates
+CPU simulation. From this repository’s root on Linux, configure a separate build
+for this test. The engine CLI builds the target when it runs the replay.
+
+```sh
+cmake -S ../cartwheel-engine -B build/jewels-sim -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCW_ENGINE_ONLY=ON -DCW_PROJECT_DIR="$PWD/games/jewels"
+node tests/jewels-payments.mjs
+```
+
+The replay uses `tests/jewels-pad.json`. At frame 622 the cascade has settled
+and the player has 515 points. Each remaining swap clears one line of three.
+The `rewardLoops` rule starts here because earlier clears include a line of
+four and a cascade bonus. Each time the board settles, `flows` credits 90
+points per clear. The last two balances should be 605 and 695. The test runs
+`cw check` against the same recording with the rate reduced to 89, and requires
+one unexplained point on each return. The recording and control stay under
+`out/jewels-payments-*/` for inspection.

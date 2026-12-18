@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Jewels** now checks the two ordinary clears after a cascade with Cartwheel Engine v0.227.0 in a separate [CPU replay](games/jewels/README.md#check-the-last-two-payouts). The control credits one point too little per clear.
+
 ## 0.87.1
 
 - **Beatsync**: the desktop build no longer reads freed memory when it closes. The metal hall's beams and the flutes of its far wall share one material, and the flutes held no reference of their own, so closing the game released the material once too often. Carts never close their worlds and were not affected.
