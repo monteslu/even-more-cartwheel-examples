@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.87.2
 
 - **Destructo** shows water spreading through the Hoover Dam breach in a continuous sheet with moving crests. Softer stone edges, mineral streaks, windblown clouds and haze make the landmarks easier to pick out. Trees now stand on the hills as drawn. Refreshed the launcher art and gallery.
 
