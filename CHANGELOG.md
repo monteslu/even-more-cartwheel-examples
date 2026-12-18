@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Destructo** shows water spreading through the Hoover Dam breach in a continuous sheet with moving crests. Softer stone edges, mineral streaks, windblown clouds and haze make the landmarks easier to pick out. Trees now stand on the hills as drawn. Refreshed the launcher art and gallery.
+
 - **Jewels** now checks the two ordinary clears after a cascade with Cartwheel Engine v0.227.0 in a separate [CPU replay](games/jewels/README.md#check-the-last-two-payouts). The control credits one point too little per clear.
 
 ## 0.87.1

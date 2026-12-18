@@ -37,7 +37,7 @@ static struct {
   t3_instanced_mesh *poles, *flags, *beams;
   t3_instanced_mesh *blk[M_COUNT][NVAR]; /* a material's blocks drawn as NVAR variants of its face (a wall of blocks does not repeat one picture) */
   int nvar[M_COUNT];
-  t3_instanced_mesh *water, *pool; /* the lake's parcels, and the pool they leave (water.c) */
+  t3_instanced_mesh *water, *pool, *flood; /* the lake's parcels, and the pool they leave (water.c) */
   cw_node lake;             /* the lake's surface for this level, under the field (freed with it) */
   t3_material *path_mat; /* the aim path's beads: their glow takes the ammunition's tint */
   t3_instanced_mesh *path, *roof, *curtain; /* curtain: a tower's tinted glass (glass painted dark or blue): no lamps behind it, the sky in it */
@@ -112,7 +112,8 @@ static void block_texture(int mat, int seed, t3_texture **albedo, t3_texture **n
         float n = fbm(u * 3, v * 24, 11 + s);
         float grain = 0.5f + 0.5f * sinf((u * 7 + n * 2.2f) * 6.2831853f * 2.5f);
         float k = 0.72f + 0.2f * grain + 0.12f * (fbm(u * 18, v * 3, 5 + s) - 0.5f);
-        float kd = sqrtf((u - 0.63f) * (u - 0.63f) * 9 + (v - 0.35f) * (v - 0.35f));
+        float du = u - (seed ? 0.32f : 0.63f), dv = v - (seed ? 0.68f : 0.35f);
+        float kd = sqrtf(du * du * 9 + dv * dv);
         float knot = 1 - 0.35f * cw_smoothstep(0.06f, 0.0f, kd - 0.02f);
         float fine = vnoise(u * 8, v * 160, 61 + s); /* the pores, along the grain */
         k *= 0.94f + 0.1f * fine;
@@ -130,12 +131,12 @@ static void block_texture(int mat, int seed, t3_texture **albedo, t3_texture **n
         float crack = ridge(fbm(u * 4.5f + 3, v * 3.2f, 33 + s), 0.018f) * cw_smoothstep(0.52f, 0.62f, fbm(u * 2, v * 2, 35 + s)); /* hairline cracks, only in some places */
         float streak = fbm(u * 2.2f, v * 0.7f, 37 + s); /* mineral streaks running down the face */
         float mica = gr > 0.9f ? 1.28f : gr2 < 0.07f ? 0.7f : 1; /* feldspar glints, dark hornblende flecks */
-        float k = (0.74f + 0.3f * (n - 0.5f) * 2 + 0.22f * (streak - 0.5f)) * pit * chip * bed * mica * (1 - 0.55f * crack);
+        float k = (0.81f + 0.16f * (n - 0.5f) * 2 + 0.16f * (streak - 0.5f)) * pit * chip * bed * mica * (1 - 0.55f * crack);
         h = 0.45f * n + 0.3f * n2 + 0.18f * gr + 0.1f * gr2 - (sp > 0.86f ? 0.3f : 0) - 0.5f * crack + 0.06f * sinf((v * 5 + fbm(u * 4, v * 2, 13 + s) * 1.5f) * 6.2831853f);
-        h -= 1.2f * (1 - cw_smoothstep(0.0f, 0.07f, e + (n2 - 0.5f) * 0.03f)); /* the edge worn down */
+        h -= 0.81f * (1 - cw_smoothstep(0.0f, 0.068f, e + (n2 - 0.5f) * 0.03f)); /* the edge worn down */
         ao = 0.82f + 0.18f * n2;
         r = k * edge, g = k * edge, b = k * edge;
-        r *= 1 + 0.06f * (streak - 0.5f), b *= 1 - 0.06f * (streak - 0.5f);
+        r *= 1 + 0.15f * (streak - 0.5f), b *= 1 - 0.15f * (streak - 0.5f);
         break;
       }
       case M_STEEL: {
@@ -177,7 +178,7 @@ static void block_texture(int mat, int seed, t3_texture **albedo, t3_texture **n
   *albedo = t;
   *normal = NULL;
   if (mat == M_GLASS) return;
-  const float strength = mat == M_STEEL ? 2.0f : mat == M_WOOD ? 3.0f : 4.5f; /* the slope of the height field in the normal */
+  const float strength = mat == M_STEEL ? 2.0f : mat == M_WOOD ? 3.0f : 2.35f; /* the slope of the height field in the normal */
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++) {
       int xl = x > 0 ? x - 1 : x, xr = x < N - 1 ? x + 1 : x, yu = y > 0 ? y - 1 : y, yd = y < N - 1 ? y + 1 : y;
@@ -238,7 +239,7 @@ static t3_texture *ground_texture(const float *c, int seed) {
       /* Fine strata and grit hold up to grazing views. */
       float grit = h2(x / 3, y / 2, 76);
       k += (grit - 0.5f) * (dirt ? 0.085f : 0.15f);
-      if (seed == 9) k += 0.028f * sinf(100.531f * v + n * 9);
+      if (seed == 9) k += 0.11f * (n - 0.5f);
       float yel = green ? cw_smoothstep(0.55f, 0.75f, n) * 0.25f : 0;
       uint8_t *p = &px[(y * N + x) * 4];
       p[0] = u8(c[0] * k + yel * 0.3f), p[1] = u8(c[1] * k + yel * 0.2f), p[2] = u8(c[2] * k), p[3] = 255;
@@ -349,7 +350,7 @@ static void view_init_mat(int m) {
       geo = t3_octahedron_geometry_new(0.5f, 0);
       xform_geo(geo, (t3_vec3){ 0, 0, 0 }, (t3_quat){ 0, 0, 0, 1 }, (t3_vec3){ 1.4f, 1.0f, 1.4f });
     }
-    static const float rough[M_COUNT] = { 0.78f, 0.88f, 0.06f, 0.42f, 0 };
+    static const float rough[M_COUNT] = { 0.78f, 0.68f, 0.06f, 0.42f, 0 };
     static const float metal[M_COUNT] = { 0, 0, 0, 0.55f, 0 };
     if (m == M_TARGET) { V.nvar[m] = 1, V.blk[m][0] = imesh(world, MATS[m].name, geo, mt, MAXBLK, true); return; }
     V.nvar[m] = m == M_STONE ? 4 : m == M_GLASS ? 1 : 2;
@@ -392,8 +393,8 @@ static void view_init_rest(cw_node root) {
     wm->emissive = (t3_color){ 0.05f, 0.16f, 0.3f };
     wm->emissive_intensity = 0.6f;
     V.water = imesh(world, "Water", t3_sphere_geometry_new(0.5f, 10, 6), wm, MAXWATER, false);
-    t3_material *pm = std_mat(0.07f, 0.33f, 0.58f, 0.04f, 0);
-    pm->emissive = (t3_color){ 0.02f, 0.1f, 0.2f };
+    t3_material *pm = std_mat(0.014f, 0.135f, 0.198f, 0.135f, 0);
+    pm->emissive = (t3_color){ 0.003f, 0.047f, 0.069f };
     pm->emissive_intensity = 0.5f;
     V.pool = imesh(world, "Pool", t3_cylinder_geometry_new(0.5f, 0.5f, 1, 20, 1, false), pm, WATER_POOL + 8, false);
   }
@@ -518,7 +519,7 @@ static const setting SETTINGS[ST_COUNT] = {
                  { { 0.5f, 0.3f, 0.15f }, { 0.58f, 0.54f, 0.47f }, { 1.0f, 0.85f, 0.5f }, { 0.2f, 0.3f, 0.6f } },
                  0.3f, 0, { SP_OAK, SP_SPRUCE }, 0.25f, 90, { { 0.12f, 0.25f, 0.06f }, { 1, 1, 1 } } },
   /* desert: pale desert sand under red mesas, date palms in groves */
-  [ST_DESERT] = { 16.6f, 40, 4.6f, 2.0f, 1.1f, { 0.82f, 0.705f, 0.54f }, { 0.54f, 0.44f, 0.34f }, { 0.8f, 0.72f, 0.62f }, 0.00038f,
+  [ST_DESERT] = { 16.6f, 40, 4.6f, 2.0f, 1.1f, { 0.82f, 0.705f, 0.54f }, { 0.54f, 0.44f, 0.34f }, { 0.8f, 0.72f, 0.62f }, 0.00065f,
                   BD_MESAS, { 0.09f, 0.028f, 0.014f }, { 0.3f, 0.12f, 0.055f },
                   { { 0.5f, 0.31f, 0.15f }, { 0.62f, 0.5f, 0.33f }, { 0.4f, 0.95f, 0.9f }, { 0.75f, 0.2f, 0.12f } },
                   0.08f, 3.5f, { SP_PALM, SP_PALM }, 0, 30, { { 0.2f, 0.32f, 0.07f }, { 0.2f, 0.32f, 0.07f } } },
@@ -611,7 +612,7 @@ static t3_geometry *backdrop_geo(const setting *S, uint32_t seed) {
       uv[i * 2] = (float)a / (NA - 1) * 24, uv[i * 2 + 1] = rad * 0.04f + h * 0.05f; /* steep faces stretch the texture less */
       float k = cw_clampf(h / top, 0, 1);
       if (S->backdrop == BD_MOUNTAINS) k = cw_smoothstep(0.5f, 0.66f, k + (fbm(x * 0.02f, z * 0.02f + h * 0.03f, (int)seed + 3) - 0.5f) * 0.45f); /* snow on the peaks and down the gullies, rock between */
-      float band = S->backdrop == BD_MESAS ? 0.84f + 0.16f * sinf(h * 1.65f + n * 4) : 1;
+      float band = S->backdrop == BD_MESAS ? 0.65f + 0.42f * vnoise(x * 0.046f + z * 0.034f, h * 0.43f + n, 937) : 1;
       float depth = cw_smoothstep(0.35f, 1, t);
       for (int c = 0; c < 3; c++) {
         float base = S->back_low[c] + (S->back_high[c] - S->back_low[c]) * k;
@@ -620,7 +621,7 @@ static t3_geometry *backdrop_geo(const setting *S, uint32_t seed) {
           static const float lea[] = { 0.17f, 0.20f, 0.09f };
           base = grove[c] + (lea[c] - grove[c]) * cw_smoothstep(0.26f, 0.82f, n + spur * 0.28f);
         }
-        col[i * 3 + c] = base * band * (0.75f + 0.42f * spur) + S->fog[c] * depth * (S->backdrop == BD_MESAS ? 0.025f : 0.055f);
+        col[i * 3 + c] = base * band * (0.75f + 0.42f * spur) + S->fog[c] * depth * (S->backdrop == BD_MESAS ? 0.055f : 0.098f);
       }
     }
   int n = 0;
@@ -661,7 +662,7 @@ static void cloud_banks(const setting *S, uint32_t seed) {
         float billow = fbm(u * 2 + wind, w * 2 + wind * 2, 701);
         float veil = fbm(x * (7 + 24 * v), z * (7 + 24 * v), 832);
         float mass = 0.56f * wind + 0.44f * billow;
-        float opacity = 0.69f * cw_smoothstep(0.515f, 0.67f, mass)
+        float opacity = 0.84f * cw_smoothstep(0.49f, 0.67f, mass)
                       + 0.21f * cw_smoothstep(0.50f, 0.77f, veil);
         float light = cw_clampf(1.18f - mass + 0.42f * veil, 0, 1);
         uint8_t *q = pixels + (j * W + i) * 4;
@@ -677,7 +678,7 @@ static void cloud_banks(const setting *S, uint32_t seed) {
   }
   t3_material *m = t3_mesh_basic_material_new(0xffffff);
   m->vertex_colors = true, m->fog = false, m->side = T3_DOUBLE_SIDE, m->transparent = true, m->depth_write = false;
-  m->opacity = S->backdrop == BD_MESAS ? 0.54f : 0.63f;
+  m->opacity = S->backdrop == BD_MESAS ? 0.67f : 0.76f;
   m->color = S->tod > 16 ? (t3_color){ 1.15f, 0.87f, 0.68f } : (t3_color){ 1.1f, 1.04f, 1 };
   t3_material_set_map(m, map);
   /* Keep clouds behind the outermost towers, including the far bank. */
@@ -841,11 +842,11 @@ static bool grassy(const setting *S) {
 #define GROUND_TILE 12.8f /* metres a repeat of the ground texture covers */
 static void wander(const setting *S, float x, float z, uint32_t seed, float *c) {
   float n = fbm(x / 48.0f + 31, z / 48.0f + 17, (int)(seed & 1023)) - 0.5f, m = fbm(x / 13.0f + 5, z / 13.0f + 3, (int)(seed & 1023) + 7) - 0.5f;
-  float k = 1 + S->wander * (n * 1.4f + m * 0.7f);
+  float k = 1 + S->wander * (n * 1.8f + m * 1.05f);
   if (S->backdrop != BD_MESAS) k *= 0.84f + 0.16f * cw_smoothstep(-0.30f, 0.05f, m + n);
   for (int i = 0; i < 3; i++) c[i] = powf(S->ground[i], 2.2f) * k; /* the texture is grey detail: the colour is here */
   if (grassy(S)) { /* grass: the dry patches go straw-coloured */
-    float dry = cw_smoothstep(0.0f, 0.3f, n) * S->wander * 2.0f;
+    float dry = cw_smoothstep(-0.09f, 0.33f, n + m * 0.52f) * S->wander * 2.0f;
     c[0] *= 1 + 1.25f * dry, c[2] *= 1 - 0.24f * dry;
   }
 }
@@ -859,6 +860,17 @@ static float relief_h(const setting *S, const game *g, float x, float z) {
   float rise = cw_smoothstep(6.0f, 36.0f, d), n = fbm(x / 38.0f + 3, z / 38.0f + 11, 71);
   if (S->backdrop == BD_MESAS) n = 0.55f * n + 0.45f * (0.5f + 0.5f * sinf(x * 0.08f + z * 0.035f + n * 5)); /* dunes */
   return S->relief * rise * n * 1.6f;
+}
+
+/* Trees stand on the triangles actually drawn. The continuous height can
+ * place a palm above a dune when a small crest falls between grid points. */
+static float rooted_height(const setting *S, const game *g, float x, float z) {
+  if (S->relief <= 0) return 0;
+  float a = floorf(x / 5) * 5, b = floorf(z / 5) * 5;
+  float u = (x - a) / 5, v = (z - b) / 5;
+  float h = relief_h(S, g, a + 5, b), k = relief_h(S, g, a, b + 5);
+  return u + v <= 1 ? u * h + v * k + (1 - u - v) * relief_h(S, g, a, b)
+                    : (1 - v) * h + (1 - u) * k + (u + v - 1) * relief_h(S, g, a + 5, b + 5);
 }
 
 /* a grid of ground from (x0, z0), w x l metres, cells of about cell metres, its texture laid in world space (so two
@@ -879,7 +891,9 @@ static t3_geometry *ground_grid(const setting *S, const game *g, float x0, float
       float x = x0 + dx * i, z = z0 + dz * j;
       pos[v * 3] = x, pos[v * 3 + 1] = relief_h(S, g, x, z) + (decal ? 0.03f : 0), pos[v * 3 + 2] = z;
       nrm[v * 3] = 0, nrm[v * 3 + 1] = 1, nrm[v * 3 + 2] = 0;
-      uv[v * 2] = x / GROUND_TILE, uv[v * 2 + 1] = -z / GROUND_TILE;
+      /* Rotate and bend both grids in world space to break the texture lattice. */
+      uv[v * 2] = (0.91f * x + 0.41f * z) / GROUND_TILE + 0.43f * vnoise(x * 0.081f, z * 0.068f, 317);
+      uv[v * 2 + 1] = (0.41f * x - 0.91f * z) / GROUND_TILE + 0.39f * vnoise(x * 0.064f, z * 0.088f, 636);
       float c[3];
       wander(S, x, z, g->L->seed, c);
       if (decal) {
@@ -1137,6 +1151,7 @@ int view_level_step(const game *g, int step) {
     bool autumn = level_setting(g->L) == ST_MEADOW, groves = S->sp[0] == SP_PALM;
     for (int i = 0; n < S->ntrees && n < TREES_MAX && i < S->ntrees * 12; i++) {
       float a = hashf(g->L->seed * 31u + (uint32_t)i * 7u) * 6.2831853f, r = g->ring + 12 + hashf(g->L->seed * 17u + (uint32_t)i * 13u) * 70;
+      if (groves && r > 96) continue; /* Keep palms on sand, clear of the distant mesa mesh. */
       float x = cosf(a) * r, z = sinf(a) * r;
       if (x * x + z * z < (g->ring + 12) * (g->ring + 12)) continue; /* the field of fire: the launcher fires from anywhere on its circle */
       if (x * x + z * z < (g->extent + 12) * (g->extent + 12)) continue;
@@ -1145,7 +1160,7 @@ int view_level_step(const game *g, int step) {
       tree_spot *t = &spots[n];
       float h = hashf((uint32_t)i * 59u + 3u), sel = hashf((uint32_t)i * 7u + 11u);
       int k = sel < S->sp_share ? 1 : 0;
-      t->x = x, t->y = relief_h(S, g, x, z) - 0.15f, t->z = z, t->yaw = a * 3 + h * 2, t->species = S->sp[k];
+      t->x = x, t->y = rooted_height(S, g, x, z) - 0.15f, t->z = z, t->yaw = a * 3 + h * 2, t->species = S->sp[k];
       t->scale = (t->species == SP_PALM ? 0.86f : 0.69f) + hashf((uint32_t)i * 101u) * 0.72f;
       t->stretch = 0.78f + 0.46f * hashf((uint32_t)i * 37u);
       float v = 0.80f + 0.43f * h;
@@ -1319,8 +1334,77 @@ static void block_layers(const game *g) {
 static void lake_view(const game *g, float alpha);
 
 /* ── the lake behind a dam, and its water (water.c) ─────────────────────────────────────────────────── */
+/* One continuous runout from the breach. The sim supplies the volume, and the
+ * mesh tapers into the ground at both banks. A slow cross-current bends the
+ * faster eddies, so bright crests drift downstream rather than marching in rows. */
+enum { FX_NX = 48, FX_NZ = 84, FX_NV = (FX_NX + 1) * (FX_NZ + 1) };
+static void flood_view(const game *g, float alpha) {
+  const water_state *w = &g->wt;
+  float len = fminf(60, w->vol_out * 0.16f);
+  if (!w->on || len <= 0.5f) {
+    if (V.flood) V.flood->count = 0;
+    return;
+  }
+  if (!V.flood) {
+    static unsigned idx[FX_NX * FX_NZ * 6];
+    int n = 0;
+    for (int j = 0; j < FX_NZ; j++)
+      for (int i = 0; i < FX_NX; i++) {
+        unsigned a = j * (FX_NX + 1) + i, b = a + FX_NX + 1;
+        idx[n++] = a, idx[n++] = b, idx[n++] = a + 1;
+        idx[n++] = a + 1, idx[n++] = b, idx[n++] = b + 1;
+      }
+    t3_geometry *geo = t3_geometry_new();
+    int attrs[] = { T3_ATTR_POSITION, T3_ATTR_NORMAL, T3_ATTR_COLOR };
+    for (int i = 0; i < 3; i++) {
+      t3_attribute *attr = t3_attribute_new(T3_FLOAT32, NULL, FX_NV, 3);
+      attr->usage = T3_DYNAMIC_DRAW;
+      t3_geometry_set_attribute(geo, attrs[i], attr);
+      t3_release(attr);
+    }
+    t3_attribute *index = t3_attribute_new(T3_UINT32, idx, n, 1);
+    t3_geometry_set_index(geo, index);
+    t3_release(index);
+    t3_material *m = std_mat(1, 1, 1, 0.17f, 0);
+    m->vertex_colors = true;
+    V.flood = imesh(V.root, "Runout", geo, m, 1, false);
+    t3_mat4 mx;
+    t3_mat4_compose(&mx, (t3_vec3){ 0, 0, water_dam_zc(w, 0) + 3 }, (t3_quat){ 0, 0, 0, 1 }, (t3_vec3){ 1, 1, 1 });
+    t3_instanced_mesh_set_matrix_at(V.flood, 0, &mx);
+  }
+  V.flood->count = 1;
+  t3_geometry *geo = V.flood->mesh.geometry;
+  float *p = t3_attribute_f32(geo->attributes[T3_ATTR_POSITION]);
+  float *c = t3_attribute_f32(geo->attributes[T3_ATTR_COLOR]);
+  float t = (g->tick + alpha) / 60.0f;
+  for (int j = 0; j <= FX_NZ; j++) {
+    float v = (float)j / FX_NZ, z = len * v;
+    float axis = (vnoise(z * 0.20f, t * 0.51f, 741) - 0.5f) * 1.8f;
+    float width = (3.8f + (6 + 0.17f * len) * sqrtf(v)) * (1 - 0.55f * v * v * v);
+    for (int i = 0; i <= FX_NX; i++, p += 3, c += 3) {
+      float u = (float)i * 2 / FX_NX - 1, x = axis + u * width;
+      float drift = z - 6 * t;
+      float curl = vnoise(x * 0.36f, drift * 0.22f, 327);
+      float chop = vnoise(x * 1.3f + curl, drift * 0.82f + curl * 2, 813);
+      float edge = fminf((1 - fabsf(u)) * 7, fminf(v, 1 - v) * 21);
+      float shore = cw_smoothstep(0, 1, edge);
+      float crest = cw_smoothstep(0.55f, 0.86f, chop * 0.66f + curl * 0.34f + (1 - shore) * 0.27f);
+      p[0] = x;
+      p[1] = -0.04f + shore * (0.21f + 0.13f * curl + 0.10f * chop + 0.12f * crest);
+      p[2] = z * (1 + v * 0.042f * (vnoise(u * 3.8f, t, 91) - 0.5f));
+      c[0] = 0.014f + 0.36f * crest;
+      c[1] = 0.067f + 0.086f * curl + 0.35f * crest;
+      c[2] = 0.084f + 0.089f * curl + 0.36f * crest;
+    }
+  }
+  geo->attributes[T3_ATTR_POSITION]->version++;
+  geo->attributes[T3_ATTR_COLOR]->version++;
+  t3_geometry_compute_vertex_normals(geo);
+}
+
 /* the lake: a surface over the canyon, from the dam's curved face back to the far cliff, at the level the sim says (it falls as the dam spills) */
 static void lake_view(const game *g, float alpha) {
+  flood_view(g, alpha);
   const water_state *w = &g->wt;
   if (!w->on) {
     if (cw_node_valid(V.lake)) cw_node3d_set_scale(V.lake, (t3_vec3){ 0, 0, 0 }); /* (no lake in this level) */
@@ -1368,8 +1452,8 @@ static void lake_view(const game *g, float alpha) {
     t3_geometry_compute_vertex_normals(geo);
     t3_geometry_compute_bounding_sphere(geo);
     t3_geometry_compute_bounding_box(geo);
-    t3_material *m = std_mat(0.06f, 0.3f, 0.52f, 0.05f, 0.0f);
-    m->emissive = (t3_color){ 0.02f, 0.1f, 0.2f };
+    t3_material *m = std_mat(0.012f, 0.079f, 0.11f, 0.14f, 0.0f);
+    m->emissive = (t3_color){ 0.003f, 0.047f, 0.069f };
     m->emissive_intensity = 0.5f;
     V.lake = piece(V.field, "Lake", geo, m, false);
   }
@@ -1383,10 +1467,10 @@ static void lake_view(const game *g, float alpha) {
     t3_vec3 vel = cw_body3d_velocity(w->body[i]);
     float sp = sqrtf(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z), f = cw_smoothstep(2.5f, 6.0f, sp);
     t3_mat4 mx;
-    t3_mat4_compose(&mx, x.p, x.q, (t3_vec3){ 0.9f, 0.9f, 0.9f }); /* (a parcel draws bigger than its body: a few hundred must read as a stream) */
+    t3_mat4_compose(&mx, x.p, x.q, (t3_vec3){ 0.6f + 0.21f * h2(i, 1, 93), 0.72f + 0.61f * f, 0.64f + 0.18f * h2(i, 2, 81) });
     t3_instanced_mesh_set_matrix_at(V.water, n, &mx);
     float tint = 0.9f + 0.2f * (float)((i * 37) & 15) / 15.0f;
-    t3_instanced_mesh_set_color_at(V.water, n, (t3_color){ (0.22f + 0.7f * f) * tint, (0.52f + 0.4f * f) * tint, (0.95f + 0.05f * f) * tint });
+    t3_instanced_mesh_set_color_at(V.water, n, (t3_color){ (0.035f + 0.46f * f) * tint, (0.20f + 0.44f * f) * tint, (0.27f + 0.43f * f) * tint });
     n++;
   }
   V.water->count = n;
@@ -1399,22 +1483,6 @@ static void lake_view(const game *g, float alpha) {
     t3_mat4_compose(&mx, (t3_vec3){ w->pool[i].x, w->pool[i].y + 0.07f + 0.0007f * (float)i, w->pool[i].z }, (t3_quat){ 0, 0, 0, 1 }, (t3_vec3){ 1.8f, 0.16f, 1.8f });
     t3_instanced_mesh_set_matrix_at(V.pool, i, &mx);
     t3_instanced_mesh_set_color_at(V.pool, i, (t3_color){ 1, 1, 1 });
-  }
-  /* the flood: the water that has spilled runs out over the valley floor below the dam as a wave front that lengthens with it: a broad sheet, and over it
-   * bands of foam that run downstream, brighter toward the front (each band a squashed disc, its place sliding with the tick) */
-  float flood = fminf(60.0f, w->vol_out * 0.16f);
-  if (flood > 0.5f) {
-    float z0 = water_dam_zc(w, 0) + 3.0f, ph = (float)g->tick * 0.05f;
-    for (int k = 0; k < 6 && np < WATER_POOL + 8; k++) {
-      float f = k == 0 ? 1.0f : 1.0f - 0.14f * (float)k + 0.07f * sinf(ph * 2.0f + (float)k * 1.7f), len = flood * f;
-      float spread = 1.0f - 0.1f * (float)k;
-      t3_mat4 mx;
-      t3_mat4_compose(&mx, (t3_vec3){ 0.6f * sinf(ph + (float)k), 0.16f + 0.03f * (float)k, z0 + len * 0.5f }, (t3_quat){ 0, 0, 0, 1 }, (t3_vec3){ (17.0f + flood * 0.35f) * spread, 0.22f, len });
-      t3_instanced_mesh_set_matrix_at(V.pool, np, &mx);
-      float b = k == 0 ? 1.0f : 1.25f + 0.12f * (float)k;
-      t3_instanced_mesh_set_color_at(V.pool, np, k == 0 ? (t3_color){ 0.9f, 1.25f, 1.5f } : (t3_color){ b, b * 1.1f, b * 1.2f });
-      np++;
-    }
   }
   V.pool->count = np;
   V.pool->instance_matrix->version++;

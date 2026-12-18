@@ -132,6 +132,12 @@ thing they touch and push and break everything within about four and a half metr
   drifts downwind and thins over about ten seconds; the ground marked where the structure came down; broken pieces
   showing their raw inside; grass on green ground round the yard; the sea under the headland as the engine's water;
   sounds made in code.
+- At Hoover Dam, the volume of water through the breach sets how far the flood reaches.
+  A moving surface carries bright crests between the banks. The individual water parcels
+  still drive the spill and settle into pools. Run `node tests/destructo-water-states.mjs`
+  on a GPU test host to capture both cameras during the breach and check every draw
+  on GL and WebGPU. Use `node tests/destructo-water.mjs --gpu gl` and repeat with
+  `--gpu webgpu` for the spill physics and the intact dam control.
 - No strobing. Every light swells over a tenth of a second or more and eases out, never steps or flickers; the
   explosion kit's own flash light is off (it starts at its peak and flickers). No screen shake: the pad rumbles.
 
