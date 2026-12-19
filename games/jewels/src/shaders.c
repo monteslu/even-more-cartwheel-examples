@@ -38,18 +38,18 @@ typedef struct box_light { float a[3], hx, hy, i[3]; } box_light;
 typedef struct pin_light { float a[3], r, i[3]; } pin_light;
 static const box_light boxes[] = {
   { { -0.45f, 0.54f, 0.72f }, 0.30f, 0.22f, { 5.0f, 4.7f, 4.2f } },   /* the key, upper left, warm */
-  { { 0.70f, 0.10f, 0.70f }, 0.16f, 0.36f, { 1.6f, 1.8f, 2.2f } },    /* the fill, right, cool */
-  { { 0.00f, -0.80f, 0.60f }, 0.60f, 0.025f, { 2.0f, 1.8f, 1.5f } },  /* a strip below */
-  { { -0.88f, -0.15f, 0.45f }, 0.025f, 0.55f, { 2.0f, 1.8f, 1.5f } }, /* a strip to the left */
-  { { 0.25f, 0.88f, 0.40f }, 0.50f, 0.025f, { 1.8f, 1.8f, 1.9f } },    /* a strip above */
+  { { 0.70f, 0.10f, 0.70f }, 0.16f, 0.36f, { 1.22f, 2.06f, 3.72f } },    /* the fill, right, cool */
+  { { 0.00f, -0.80f, 0.60f }, 0.60f, 0.025f, { 3.28f, 2.14f, 1.04f } },  /* a strip below */
+  { { -0.88f, -0.15f, 0.45f }, 0.025f, 0.55f, { 3.28f, 2.14f, 1.04f } }, /* a strip to the left */
+  { { 0.25f, 0.88f, 0.40f }, 0.50f, 0.025f, { 1.28f, 2.64f, 3.55f } },    /* a strip above */
   /* the ceiling: six panels in a ring round the viewer, with dark gaps between, where the light a well cut stone
    * sends back up comes from (brilliance, and the contrast of the gaps) */
   { { 0.4532f, 0.1214f, 0.8829f }, 0.18f, 0.19f, { 3.4f, 3.2f, 2.9f } },
-  { { 0.1214f, 0.4532f, 0.8829f }, 0.18f, 0.19f, { 2.5f, 2.5f, 2.6f } },
+  { { 0.1214f, 0.4532f, 0.8829f }, 0.14f, 0.19f, { 1.92f, 2.78f, 3.71f } },
   { { -0.3318f, 0.3318f, 0.8829f }, 0.18f, 0.19f, { 3.6f, 3.4f, 3.0f } },
   { { -0.4532f, -0.1214f, 0.8829f }, 0.18f, 0.19f, { 2.4f, 2.4f, 2.5f } },
   { { -0.1214f, -0.4532f, 0.8829f }, 0.18f, 0.19f, { 3.3f, 3.1f, 2.8f } },
-  { { 0.3318f, -0.3318f, 0.8829f }, 0.18f, 0.19f, { 2.5f, 2.5f, 2.6f } },
+  { { 0.3318f, -0.3318f, 0.8829f }, 0.14f, 0.19f, { 1.92f, 2.78f, 3.71f } },
   /* and an inner ring of small lamps close round the viewer: the bright arrows under a brilliant's table */
   { { 0.2078f, 0.0861f, 0.9744f }, 0.06f, 0.05f, { 3.0f, 2.9f, 2.7f } }, { { 0.0861f, 0.2078f, 0.9744f }, 0.06f, 0.05f, { 2.6f, 2.6f, 2.7f } },
   { { -0.0861f, 0.2078f, 0.9744f }, 0.06f, 0.05f, { 3.0f, 2.9f, 2.7f } }, { { -0.2078f, 0.0861f, 0.9744f }, 0.06f, 0.05f, { 2.6f, 2.6f, 2.7f } },
@@ -164,9 +164,9 @@ static void studio_c(const float d[3], float out[3]) {
     return;
   }
   float m = sstep(-0.05f, 0.6f, up), g = expf(-powf((up - 0.16f) / 0.10f, 2.0f)), z = 1 - sstep(0.984f, 0.9935f, up);
-  out[0] = (0.010f + (0.022f - 0.010f) * m + 0.045f * g) * z;
-  out[1] = (0.0085f + (0.019f - 0.0085f) * m + 0.036f * g) * z;
-  out[2] = (0.0075f + (0.017f - 0.0075f) * m + 0.028f * g) * z;
+  out[0] = (0.010f + (0.022f - 0.010f) * m + 0.045f * g) * z * 1.45f;
+  out[1] = (0.0085f + (0.019f - 0.0085f) * m + 0.036f * g) * z * 1.45f;
+  out[2] = (0.0075f + (0.017f - 0.0075f) * m + 0.028f * g) * z * 1.45f;
   for (int i = 0; i < NBOX; i++) {
     float a[3], t1[3], t2[3];
     box_frame(&boxes[i], a, t1, t2);
@@ -178,7 +178,7 @@ static void studio_c(const float d[3], float out[3]) {
     if (k <= 0) continue;
     float r0 = q0 / boxes[i].hx, r1 = q1 / boxes[i].hy;
     k *= 1 - 0.15f * fminf(r0 * r0 + r1 * r1, 2.0f);
-    for (int j = 0; j < 3; j++) out[j] += boxes[i].i[j] * k * 1.3f; /* the stones see the boxes a little hotter than the tray does */
+    for (int j = 0; j < 3; j++) out[j] += boxes[i].i[j] * k * 1.65f; /* the stones see the boxes a little hotter than the tray does */
   }
 }
 void jw_studio_rows(float *img, int row0, int nrows) {
@@ -411,20 +411,23 @@ static const char *TRAY_GL =
     "  float nh = dot(N, H), sh = sqrt(max(1.0 - nh * nh, 0.0));\n"
     "  float D = (2.0 + 1.0 / 0.4) * pow(sh, 1.0 / 0.4) / 6.2831853;\n"
     "  float vis = 1.0 / (4.0 * (nl + nv - nl * nv) + 1e-3);\n"
-    "  vec3 alb = vec3(0.0034, 0.0044, 0.0112) * tone;\n"
-    "  vec3 shc = vec3(0.22, 0.28, 0.62) * crush * tone;\n"
+    "  vec3 alb = vec3(0.0017, 0.0038, 0.0125) * tone;\n"
+    "  vec3 shc = vec3(0.135, 0.32, 0.73) * crush * tone;\n"
     "  float rim = pow(1.0 - nv, 2.0);\n"
     "  vec3 fs; vec3 fd = flashes(P, N, 8.0, fs);\n"
-    "  return alb * (nl * keyCol() + 0.10 + fd) + shc * (D * vis * nl * keyCol() * 0.55 + rim * (0.5 + fd * 0.25)) + alb * fs * 0.4;\n"
+    /* The two soft pools continue across the seams between the seats. */
+    "  float wash = smoothstep(-0.58, 0.76, P.y * 0.0013 - P.x * 0.0006 + (crush - 1.0) * 0.88);\n"
+    "  vec3 dye = mix(vec3(1.76, 0.66, 1.18), vec3(0.48, 1.68, 1.39), wash);\n"
+    "  return dye * 0.36 * (alb * (nl * keyCol() + 0.10 + fd) + shc * (D * vis * nl * keyCol() * 0.76 + rim * (0.58 + fd * 0.25))) + alb * fs * 0.4;\n"
     "}\n"
     /* polished gold: the studio in a mirror of gold */
     "vec3 gold(vec3 P, vec3 N, float rough) {\n"
     "  vec3 V = normalize(u_cam.xyz - P), R = reflect(-V, N);\n"
-    "  vec3 F0 = vec3(1.0, 0.71, 0.29);\n"
+    "  vec3 F0 = vec3(1.0, 0.65, 0.205);\n"
     "  float nv = max(dot(N, V), 0.0);\n"
     "  vec3 F = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0);\n"
     "  vec3 fs; vec3 fd = flashes(P, N, 90.0, fs);\n"
-    "  return F * (studio(R, rough) * 1.1 + fs * 2.0) + F0 * 0.03 * (max(dot(N, KEY), 0.0) * keyCol() + fd);\n"
+    "  return F * (studio(R, rough) * 1.1 + fs * 2.0) + F0 * 0.066 * (max(dot(N, KEY), 0.0) * keyCol() + fd);\n"
     "}\n"
     /* walnut under a clear lacquer: growth rings that wander with the figure, darker latewood and mineral streaks,
      * open pores drawn out along the grain, a chatoyant shimmer across it; the lacquer a clear coat over all (a
@@ -435,7 +438,7 @@ static const char *TRAY_GL =
     "  float late = smoothstep(0.45, 0.92, ring) * (1.0 - smoothstep(0.92, 1.0, ring));\n"
     "  float streak = smoothstep(0.35, 0.8, fbm(vec2(along * 0.0015 + seed, w * 0.05)));\n"
     "  float pore = smoothstep(0.72, 0.95, vnoise(vec2(along * 0.45, w * 1.6)));\n"
-    "  vec3 alb = mix(vec3(0.078, 0.037, 0.017), vec3(0.028, 0.012, 0.0055), clamp(0.6 * late + 0.45 * streak, 0.0, 1.0));\n"
+    "  vec3 alb = mix(vec3(0.137, 0.049, 0.019), vec3(0.035, 0.008, 0.0045), clamp(0.6 * late + 0.45 * streak, 0.0, 1.0));\n"
     "  alb *= 1.0 - 0.4 * pore;\n"
     "  vec3 V = normalize(u_cam.xyz - P);\n"
     "  vec3 Nc = normalize(N + vec3(vnoise(vec2(along * 0.05, across * 0.05)) - 0.5, vnoise(vec2(across * 0.05 + 3.0, along * 0.05)) - 0.5, 0.0) * 0.012);\n"

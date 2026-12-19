@@ -314,7 +314,7 @@ static void lit_build(cw_node level) {
   for (int l = 0; l < LANES; l++) {
     t3_material *m = t3_mesh_physical_material_new(0xffffff);
     m->roughness = l == LANE_CLAP ? 0.06f : 0.14f, m->metalness = 0.05f;
-    m->clearcoat = 0.4f, m->clearcoat_roughness = 0.08f;
+    m->clearcoat = 0.72f, m->clearcoat_roughness = 0.065f;
     m->flat_shading = l == LANE_CLAP || l == LANE_SYNTH;
     t3_material_set_texture(m, T3_ENV_MAP, C.env);
     m->env_map_intensity = 0.3f; /* (the reflections do not dim with a note: a run of bright highlights was a regular flicker) */
@@ -771,7 +771,7 @@ void club_update(const club_view *v) {
         /* the lit picture: a soft glow along the bank, wider than its line (the bloom spreads it further) */
         if (P > 0.002f) {
           set_inst(C.bank_glow, idx, (t3_vec3){ (a.x + b2.x) * 0.5f, (a.y + b2.y) * 0.5f, -0.11f }, -atan2f(dx, dy), (t3_vec3){ 1.1f * persp(dm) + 0.25f, len * 1.04f, 1 });
-          t3_instanced_mesh_set_color_at(C.bank_glow, idx, scale(bc, bl * 0.24f * P * !(lit_off & 8)));
+          t3_instanced_mesh_set_color_at(C.bank_glow, idx, scale(bc, bl * 0.31f * P * !(lit_off & 8)));
         } else hide(C.bank_glow, idx);
       }
 

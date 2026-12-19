@@ -27,10 +27,10 @@ fog_energy = 0
 [node name="Env" parent="." type="WorldEnvironment"]
 background = color(0.012, 0.01, 0.016, 1)
 ambient_color = color(0.55, 0.55, 0.65, 1)
-ambient_energy = 0.35
+ambient_energy = 0.19
 sky_color = color(0.6, 0.62, 0.75, 1)
 ground_color = color(0.15, 0.1, 0.08, 1)
-hemi_energy = 0.55
+hemi_energy = 0.41
 
 [node name="Lighting" parent="." type="LightingSettings"]
 mode = CLUSTERED
@@ -52,10 +52,10 @@ far = 3
 
 [node name="Post" parent="." type="PostProcess"]
 msaa = 4
-tonemap = AGX
-exposure = 1.25
+tonemap = ACES_FILMIC
+exposure = 1.13
 bloom = true
-bloom_intensity = 0.12
+bloom_intensity = 0.16
 bloom_threshold = 1.0
 bloom_knee = 0.5
 ssao = false

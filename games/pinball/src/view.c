@@ -412,22 +412,20 @@ static t3_geometry *card_geo(float hw, float hl, bool standing) {
   return pg;
 }
 
-/* the dark arcade carpet: deep blue-black with scattered small shapes in the table's colours */
+/* A continuous navy carpet picks up the cabinet lights near the feet. */
 static uint8_t *carpet(const theme *th) {
   enum { CW = 256 };
   uint8_t *px = malloc(CW * CW * 4);
   for (int y = 0; y < CW; y++)
     for (int x = 0; x < CW; x++) {
-      float r = 0.018f, gg = 0.016f, b = 0.03f;
-      for (int k = 0; k < 18; k++) { /* the shapes: rings and dots, tiling */
-        uint32_t h = (uint32_t)k * 2654435761u;
-        float cx = (float)(h & 255), cy = (float)((h >> 8) & 255), rad = 4 + (float)((h >> 16) & 7);
-        float dx = fabsf((float)x - cx), dy = fabsf((float)y - cy);
-        dx = fminf(dx, CW - dx), dy = fminf(dy, CW - dy);
-        float d = sqrtf(dx * dx + dy * dy);
-        bool on = (k & 1) ? fabsf(d - rad) < 1.2f : d < rad * 0.5f;
-        if (on) { const float *c = th->col[k % 4]; r = c[0] * 0.22f, gg = c[1] * 0.22f, b = c[2] * 0.22f; }
-      }
+      uint32_t h = (x + CW * y) * 2654435761u;
+      h ^= h >> 16;
+      h *= 2246822519u;
+      float pile = 0.72f + 0.56f * (float)(h & 255) / 255;
+      float dx = ((float)x - 127.5f) / 28, dy = ((float)y - 127.5f) / 53;
+      float spill = 0.13f * expf(-dx * dx - dy * dy);
+      const float *c = th->col[0];
+      float r = (0.012f + c[0] * spill) * pile, gg = (0.016f + c[1] * spill) * pile, b = (0.048f + c[2] * spill) * pile;
       uint8_t *o = px + (y * CW + x) * 4;
       o[0] = (uint8_t)(powf(r, 1 / 2.2f) * 255), o[1] = (uint8_t)(powf(gg, 1 / 2.2f) * 255), o[2] = (uint8_t)(powf(b, 1 / 2.2f) * 255), o[3] = 255;
     }
@@ -459,7 +457,7 @@ static void build_room(const game *g) {
   { /* the floor */
     t3_material *m = std_mat(1, 1, 1, 0.9f, 0);
     t3_texture *tex = t3_texture_new(256, 256, carpet(th));
-    tex->color_space = T3_SRGB_COLOR_SPACE, tex->wrap_s = tex->wrap_t = T3_REPEAT, tex->repeat = (t3_vec2){ 10, 10 };
+    tex->color_space = T3_SRGB_COLOR_SPACE, tex->wrap_s = tex->wrap_t = T3_REPEAT, tex->repeat = (t3_vec2){ 1, 1 };
     t3_material_set_map(m, tex);
     t3_release(tex);
     cw_node n = room_piece(room, "Floor", card_geo(3.0f, 3.0f, false), m, false);
@@ -544,7 +542,7 @@ static void build_parts(const game *g) {
     free(px);
     tex->color_space = T3_SRGB_COLOR_SPACE;
     tex->anisotropy = 8;
-    t3_material *m = std_mat(1, 1, 1, 0.32f, 0);
+    t3_material *m = std_mat(0.90f, 0.93f, 1, 0.385f, 0);
     t3_material_set_map(m, tex);
     t3_release(tex);
     t3_geometry *pg = t3_plane_geometry_new(0.52f, 1.09f, 1, 1);
@@ -597,6 +595,15 @@ static void build_parts(const game *g) {
     c = tw(0, 1.1f, 0.03f);
     gb_box(&b, c.x, c.y, c.z, 0.3f, 0.045f, 0.015f, 0);
     piece(V.table, "Cabinet", gb_geometry(&b), std_mat(th->wood[0] * 0.8f, th->wood[1] * 0.8f, th->wood[2] * 0.8f, 0.45f, 0), true);
+    /* A narrow luminous inlay marks the two edges of the playable machine. */
+    gb edge = { 0 };
+    for (int side = 0; side < 2; side++) {
+      t3_vec3 p = tw(side ? 0.278f : -0.28f, 0.53f, 0.076f);
+      gb_box(&edge, p.x, p.y, p.z, 0.0023f, 0.0007f, 0.548f, 0);
+    }
+    t3_material *trim = std_mat(0.19f, 0.24f, 0.31f, 0.19f, 0.72f);
+    trim->emissive = lin(th->col[0], 1.45f);
+    piece(V.table, "LightStrip", gb_geometry(&edge), trim, false);
     gb a = { 0 };
     float ap[6][2] = { { -0.258f, -0.0f }, { -0.16f, -0.055f }, { -0.06f, -0.06f }, { 0.03f, -0.06f }, { 0.127f, -0.055f }, { 0.219f, 0.0f } };
     float ap2[8][2];
@@ -706,8 +713,8 @@ static void build_parts(const game *g) {
       }
       gb b = { 0 };
       gb_trough(&b, (const float (*)[3])pts, P->n, 0.036f, 0.018f);
-      t3_material *m = std_mat(th->col[e->col][0] * 0.6f + 0.3f, th->col[e->col][1] * 0.6f + 0.3f, th->col[e->col][2] * 0.6f + 0.3f, 0.08f, 0);
-      m->transparent = true, m->opacity = 0.5f, m->side = T3_DOUBLE_SIDE, m->depth_write = false;
+      t3_material *m = std_mat(th->col[e->col][0] * 0.6f + 0.3f, th->col[e->col][1] * 0.6f + 0.3f, th->col[e->col][2] * 0.6f + 0.3f, 0.13f, 0);
+      m->transparent = true, m->opacity = 0.39f, m->side = T3_DOUBLE_SIDE, m->depth_write = false;
       m->emissive = lin(th->col[e->col], 0.12f);
       cw_node rn = piece(V.table, "Ramp", gb_geometry(&b), m, false);
       (void)rn;
@@ -723,7 +730,9 @@ static void build_parts(const game *g) {
       gb r = { 0 };
       gb_tube(&r, (const float (*)[3])rl, P->n, 0.0016f, 6);
       gb_tube(&r, (const float (*)[3])rr, P->n, 0.0016f, 6);
-      piece(V.table, "RampRail", gb_geometry(&r), std_mat(0.92f, 0.92f, 0.95f, 0.12f, 1), true);
+      t3_material *rail = std_mat(0.92f, 0.92f, 0.95f, 0.16f, 0.88f);
+      rail->emissive = lin(th->col[e->col], 0.46f);
+      piece(V.table, "RampRail", gb_geometry(&r), rail, true);
       /* posts holding it up */
       gb sp = { 0 };
       for (int k = 4; k < P->n - 2; k += 8)
@@ -802,7 +811,7 @@ static void build_parts(const game *g) {
   {
     static const float GI[NGI][3] = { { -0.235f, 0.3f, 0.045f }, { -0.235f, 0.65f, 0.045f }, { 0.2f, 0.3f, 0.045f }, { 0.2f, 0.65f, 0.045f }, { -0.1f, 0.98f, 0.05f }, { 0.08f, 0.98f, 0.05f } };
     for (int i = 0; i < NGI; i++) {
-      V.gi[i] = omni(V.table, "GI", lin(th->light, 1), 0.035f, 0.45f);
+      V.gi[i] = omni(V.table, "GI", lin(th->light, 1), 0.029f, 0.39f);
       cw_node3d_set_position(V.gi[i], tw(GI[i][0], GI[i][1], GI[i][2]));
     }
   }

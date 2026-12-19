@@ -91,15 +91,15 @@ static struct {
 
 /* one ray of a curtain (v 0 the top): a sharp bright lower hem in green, the light rising and thinning into violet */
 static void tx_aurora(float u, float v, float c[3]) {
-  float x = (u - 0.5f) * 2, across = expf(-x * x * 3.0f);
+  float x = (u - 0.5f) * 2, across = expf(-x * x * 4.0f) * (1 - smooth(0.8f, 1.0f, fabsf(x)));
   float y = 1 - v; /* 0 at the hem */
-  float hem = smooth(0.0f, 0.04f, y) * expf(-y * 2.2f);
+  float hem = smooth(0.0f, 0.04f, y) * expf(-y * 2.2f) * (1 - smooth(0.66f, 1.0f, y));
   float body = smooth(0.0f, 0.06f, y) * (1 - smooth(0.35f, 1.0f, y));
   float green = 1.25f * hem + 0.5f * body;
   float violet = smooth(0.35f, 0.75f, y) * (1 - smooth(0.75f, 1.0f, y)) * 0.55f;
-  c[0] = (0.12f * green + 0.75f * violet) * across;
+  c[0] = (0.12f * green + 0.93f * violet) * across;
   c[1] = (1.0f * green + 0.08f * violet) * across;
-  c[2] = (0.45f * green + 0.95f * violet) * across;
+  c[2] = (0.65f * green + 1.12f * violet) * across;
 }
 static void tx_snowglow(float u, float v, float c[3]) {
   float x = (u - 0.5f) * 2, y = (v - 0.5f) * 2, d = x * x + y * y;
@@ -161,13 +161,20 @@ void world_aurora_update(float beat, float t, float energy) {
       float s = (float)i / (AU_RAYS - 1);
       float x = -900 + 1800 * s + 60 * sinf(s * 5 + ph * 0.7f);
       float z = zc + 140 * sinf(s * 3.4f + ph) + 60 * sinf(s * 9.0f - ph * 1.6f);
-      float ripple = 0.5f + 0.5f * sinf(s * 38 - t * (0.6f + 0.15f * (float)c) + (float)c) * sinf(s * 13 + t * 0.21f);
+      /* A separate, slowly advected field bends each curtain. Narrow, brighter
+       * folds trail into broad translucent patches, leaving the road clear. */
+      float fold = cw_noise_2d(&au_n, s * 1340 - t * 11, c * 575 + t * 4);
+      float ripple = 0.5f + 0.5f * sinf(fold * 1.7f + s * 38 - t * (0.6f + 0.15f * (float)c) + (float)c) * sinf(s * 13 + t * 0.21f);
       /* the curtain thins and breaks along its length (stretches of dark sky between its bright folds) */
       float body = smooth(0.25f, 0.6f, 0.5f + 0.5f * sinf(s * 9.0f + ph * 1.3f + (float)c * 1.7f));
-      float bright = (0.1f + 0.9f * ripple * ripple) * body * smooth(0, 0.15f, s) * smooth(1, 0.85f, s) * (c == 0 ? 0.42f : 0.26f) * e;
-      float h = 150 + 150 * ripple + 70 * sinf(s * 7 + ph);
-      float y = yb + 40 * sinf(s * 4.3f + ph * 0.8f) + h * 0.5f;
-      place(AU.rays, n++, (t3_vec3){ x, y, z }, about(0, 0, 1, 0.05f * sinf(s * 11 + ph)), (t3_vec3){ 13, h, 1 }, (t3_color){ bright, bright, bright });
+      float bright = (0.1f + 0.9f * ripple * ripple) * body * smooth(0, 0.15f, s) * smooth(1, 0.85f, s) * (c == 0 ? 0.54f : 0.33f) * e;
+      float h = 165 + 40 * fold + 155 * ripple + 70 * sinf(s * 7 + ph);
+      float y = yb + 12 * fold + 40 * sinf(s * 4.3f + ph * 0.8f) + h * 0.5f;
+      /* Overlap even the rays closest to the camera. Vary the spread with
+       * the fold, conserving the light as the same ray spreads farther. */
+      float width = 39 + 9 * fold;
+      float strength = bright * 15 / width;
+      place(AU.rays, n++, (t3_vec3){ x, y, z }, about(0, 0, 1, 0.05f * sinf(s * 11 + ph)), (t3_vec3){ width, h, 1 }, (t3_color){ strength, strength, strength });
       glow += bright;
     }
   }
@@ -213,14 +220,17 @@ static void tx_nebula(float u, float v, float c[3]) {
                                       { { 0.05f, 0.35f, 0.8f }, { 0.2f, 0.9f, 0.95f } },
                                       { { 0.9f, 0.4f, 0.12f }, { 1.0f, 0.85f, 0.6f } } };
   float hot = smooth(0.35f, 0.9f, d);
-  float body = d * (0.35f + 1.15f * lit) * (1 - 0.85f * dust);
-  for (int k = 0; k < 3; k++) c[k] = body * mixf(COL[sp_layer][0][k], COL[sp_layer][1][k], hot) + thread * 0.9f * COL[sp_layer][1][k];
+  float body = d * (0.27f + 1.53f * lit) * (1 - 0.96f * dust);
+  for (int k = 0; k < 3; k++) c[k] = body * mixf(COL[sp_layer][0][k], COL[sp_layer][1][k], hot) + thread * 1.28f * COL[sp_layer][1][k];
 }
 static void tx_planet(float u, float v, float c[3]) {
-  float x = u * 400, y = v * 200;
-  float w = cw_noise_2d(&sp_n, x * 0.6f, y * 3.0f);
-  float band = 0.5f + 0.5f * sinf(v * 34 + w * 2.2f) * cosf(v * 11 + w);
-  c[0] = 0.55f + 0.3f * band, c[1] = 0.4f + 0.25f * band, c[2] = 0.32f + 0.15f * band;
+  /* Close the longitude seam by sampling a cylinder. Wind shears fine
+   * clouds around the warmer, slower belts of the gas giant. */
+  float x = cosf(u * 6.2831853f), z = sinf(u * 6.2831853f);
+  float w = cw_noise_2d(&sp_n, x * 44 + z * 29, v * 525 + z * 13);
+  float fine = cw_noise_2d(&sp_lane, x * 111 + v * 340, z * 77 + v * 935 + w * 17);
+  float band = smooth(-0.75f, 0.68f, sinf(v * 29 + w * 1.6f) + fine * 1.2f);
+  c[0] = 0.48f + 0.49f * band, c[1] = 0.17f + 0.53f * band, c[2] = 0.19f + 0.29f * band;
 }
 static void tx_ring(float u, float v, float c[4]) {
   float x = (u - 0.5f) * 2, y = (v - 0.5f) * 2, r = sqrtf(x * x + y * y);
@@ -270,9 +280,9 @@ bool world_space_build_step(cw_node root) {
   /* the planet: banded, lit from the side by the star, a thin blue atmosphere at its rim, rings at a tilt */
   t3_material *pm = t3_mesh_standard_material_new(0xffffff);
   pm->roughness = 0.85f;
-  t3_material_set_map(pm, texture_rgb(256, 128, tx_planet));
+  t3_material_set_map(pm, texture_rgb(512, 256, tx_planet));
   cw_rim_light_desc rd = cw_rim_light_default();
-  rd.color = (t3_color){ 0.35f, 0.6f, 1.0f }, rd.strength = 1.4f, rd.power = 3.5f, rd.near = 0, rd.far = 1, rd.close = 1;
+  rd.color = (t3_color){ 0.21f, 0.62f, 1.0f }, rd.strength = 1.75f, rd.power = 3.5f, rd.near = 0, rd.far = 1, rd.close = 1;
   cw_rim_light_apply(pm, &rd);
   SP.planet = add_mesh(at, t3_sphere_geometry_new(150, 64, 48), pm, (t3_vec3){ -740, 200, -1300 });
   T3_OBJ(SP.planet)->quaternion = about(0, 0, 1, 0.35f);
@@ -280,7 +290,7 @@ bool world_space_build_step(cw_node root) {
   rm->transparent = true, rm->depth_write = false, rm->side = T3_DOUBLE_SIDE, rm->roughness = 0.9f;
   t3_material_set_map(rm, texture_rgba(512, 512, tx_ring));
   SP.ring = add_mesh(at, t3_plane_geometry_new(620, 620, 1, 1), rm, (t3_vec3){ -740, 200, -1300 });
-  T3_OBJ(SP.ring)->quaternion = qmul(about(0, 0, 1, 0.35f), about(1, 0, 0, -1.25f));
+  T3_OBJ(SP.ring)->quaternion = qmul(about(0, 0, 1, 0.35f), about(1, 0, 0, -0.88f));
   return true;
 }
 void world_space_build(cw_node root) {

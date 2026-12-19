@@ -35,8 +35,8 @@ export function densest() {
 const ports = (pads) => pads.map((p) => Object.fromEntries((p?.buttons || []).map((b) => [b, true])));
 
 /** the repository's romdev host (tests/lib/romdev.mjs openCart) with ranged input and debug fields by name */
-export async function openBeatsync(app, { gpu = 'gl', seed = 1, tag = '' } = {}) {
-  const h = await openCart(app, { gpu, seed, tag: `beatsync-${tag || app}` });
+export async function openBeatsync(app, { gpu = 'gl', seed = 1, tag = '', load = {} } = {}) {
+  const h = await openCart(app, { gpu, seed, load, tag: `beatsync-${tag || app}` });
   let extra = 0;
   return Object.assign(h, {
     /** frames run since the load (steps, sequences and debug requests) */

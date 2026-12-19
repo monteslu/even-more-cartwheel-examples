@@ -3,10 +3,10 @@
 # play frames with the HUD on each table, and key frames without it at 3840x2160, then crops and composites them with
 # ImageMagick. The logo is build/native/games/pinball/pinball_logo's ("PINBALL" in the dot display's font).
 #   games/pinball/tools/make-art.sh [--shots | --compose]   (only the frames, or only the compositing of frames already
-#                                                           in out/art)
+#                                                           in out/gate/pinball-art)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-OUT="$ROOT/out/art"; ART="$ROOT/games/pinball/art"
+OUT="$ROOT/out/gate/pinball-art"; ART="$ROOT/games/pinball/art"
 mkdir -p "$OUT" "$ART"
 if [ "${1:-}" != "--compose" ]; then
 node "$ROOT/tests/pinball-shot.mjs" \
@@ -26,4 +26,5 @@ convert "$OUT/key-1.png" -gravity center -crop 1440x2160+0+0 +repage -resize 120
 convert "$OUT/key-2.png" -resize 1920x1080! -brightness-contrast -18x-5 -quality 88 "$ART/background.jpg"
 convert "$OUT/key-0.png" -resize 1920x1080! -brightness-contrast -25x-5 -fill "rgba(0,0,0,0.72)" -draw "rectangle 0,370 1920,710" \( "$ART/logo.png" -resize 1500x \) -gravity center -composite -quality 90 "$ART/title.jpg"
 convert "$OUT/key-0.png" -gravity south -crop 1500x1500+0+120 +repage -resize 512x512! "$ART/icon.png"
+convert "$OUT/play-0.png" -resize 1600x900 -quality 89 "$ROOT/docs/screenshots/pinball.jpg"
 ls -la "$ART"

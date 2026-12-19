@@ -33,6 +33,13 @@ the keyboard to pad 0.
 
 ## How it is drawn
 
+Warm and cool studio lights catch different facets of each stone. A wash of colour runs across the whole velvet
+tray from violet to cobalt, with polished gold edging against lacquered walnut.
+
+| Board | Cascade |
+|---|---|
+| ![Six cuts on velvet](art/shot-1.jpg) | ![A clear breaking into shards](art/shot-2.jpg) |
+
 The game draws in its own passes in the engine's render pipeline, the same on GL and WebGPU (`src/render.c`,
 `src/shaders.c`), then the engine's temporal resolve and tone curve follow:
 

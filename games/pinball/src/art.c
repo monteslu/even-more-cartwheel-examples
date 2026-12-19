@@ -104,26 +104,26 @@ static void pattern(const table *T) {
       col3 c = mixc(b0, b1, v * v * 0.8f + 0.1f);
       float n = fbm(x * 18, y * 18, 3);
       if (th->pattern == 0) { /* the reef: light bands from above, caustic cells, a sandy bottom */
-        float band = 0.5f + 0.5f * sinf((x * 1.6f + y) * 26 + fbm(x * 9, y * 9, 7) * 6);
+        float band = fbm(x * 11 + y * 4 + n * 0.4f, y * 4, 7);
         float caus = powf(fmaxf(0, 1 - fabsf(fbm(x * 40, y * 40, 11) - 0.5f) * 7), 3);
-        c = scl(c, 0.82f + 0.25f * band * v + 0.12f * n);
-        c = mixc(c, scl(b1, 2.2f), caus * 0.35f * (0.4f + v));
+        c = scl(c, 0.49f + 0.58f * band * v + 0.24f * n);
+        c = mixc(c, (col3){ 0.18f, 0.99f, 0.87f }, caus * 0.48f * (0.4f + v));
         if (y < 0.3f) c = mixc(c, (col3){ 0.45f, 0.32f, 0.16f }, (0.3f - y) / 0.3f * 0.55f * (0.7f + 0.3f * n));
-      } else if (th->pattern == 1) { /* the forge: nebula, stars, plated panels with rivets */
-        float neb = fbm(x * 6, y * 6, 21);
-        c = mixc(c, scl(C(th->col[3]), 0.35f), powf(neb, 3) * 1.2f);
+      } else if (th->pattern == 1) { /* the forge: nebula and stars */
+        float neb = fbm(x * 7 + n * 0.46f, y * 4 + x * 6, 21);
+        c = mixc(c, scl(C(th->col[3]), 0.35f), powf(neb, 3) * 2.05f);
         c = mixc(c, scl(C(th->col[1]), 0.25f), powf(fbm(x * 5 + 3, y * 5, 31), 4) * 1.5f);
         uint32_t h = hsh(px / 3, py / 3, 5);
         if ((h & 1023) < 3) c = mixc(c, (col3){ 1, 1, 1 }, 0.8f);
-        float gx = fmodf(fabsf(x + 0.26f), 0.065f), gy = fmodf(y, 0.065f);
-        if (y < 0.36f && (gx < 0.0012f || gy < 0.0012f)) c = scl(c, 0.5f);
         if (y < 0.36f) c = mixc(c, scl(b1, 0.5f), 0.3f);
-      } else { /* the fair: a sunburst from the top, stripes, a warm glow */
-        float ang = atan2f(y - 1.0f, x + 0.0165f), ray = sinf(ang * 26);
-        c = scl(c, 0.78f + 0.3f * (ray > 0 ? 1.0f : 0.0f) * (0.4f + 0.6f * v));
-        float stripe = fmodf((x - y) * 22 + 100, 1.0f);
-        if (y < 0.4f) c = mixc(c, stripe < 0.5f ? scl(C(th->col[2]), 0.3f) : scl(b0, 0.9f), 0.2f + 0.25f * (0.4f - y));
-        c = scl(c, 0.9f + 0.18f * n);
+      } else { /* carnival ribbons unfurling from the wheel */
+        float r = hypotf(x + 0.0165f, y - 0.64f);
+        float curve = r - 0.12f * x + 0.014f * n;
+        float pink = expf(-fabsf(curve - 0.37f) * 42);
+        float amber = expf(-fabsf(curve - 0.42f) * 105);
+        c = scl(c, 0.68f + 0.3f * n);
+        c = mixc(c, (col3){ 0.83f, 0.014f, 0.21f }, pink * 0.58f);
+        c = mixc(c, C(th->col[2]), amber * 0.79f);
       }
       buf[py * AW + px] = c;
     }

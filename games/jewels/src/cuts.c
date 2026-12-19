@@ -286,7 +286,7 @@ void jw_cuts_build(void) {
   }
   finish(c);
   size_for(c, outline_area(&o));
-  optics(c, 1.762f, 0.018f, 1.6f, 0.22f, 3.0f, 2.2f, 0.80f, 0.04f, 0.07f);
+  optics(c, 1.762f, 0.018f, 1.6f, 0.19f, 2.45f, 2.1f, 0.80f, 0.04f, 0.07f);
 
   /* 2 topaz: a trillion, point up, clipped corners */
   c = &jw_cuts[1];
@@ -309,7 +309,7 @@ void jw_cuts_build(void) {
   }
   finish(c);
   size_for(c, outline_area(&o));
-  optics(c, 1.62f, 0.014f, 1.5f, 0.03f, 0.55f, 2.6f, 1.0f, 0.52f, 0.05f);
+  optics(c, 1.62f, 0.014f, 1.5f, 0.018f, 0.46f, 2.9f, 1.0f, 0.52f, 0.05f);
 
   /* 3 emerald: the emerald cut, a tall rectangle with cut corners, three steps above and below: a hall of mirrors */
   c = &jw_cuts[2];
@@ -334,7 +334,7 @@ void jw_cuts_build(void) {
                                        .lower_rise = 2.5f, .girdle_n = 24, .phase = 112.5f });
   finish(c);
   size_for(c, outline_area(&o));
-  optics(c, 1.766f, 0.018f, 1.6f, 1.3f, 0.6f, 0.07f, 0.06f, 0.20f, 0.95f);
+  optics(c, 1.766f, 0.018f, 1.6f, 1.49f, 0.445f, 0.048f, 0.06f, 0.20f, 0.95f);
 
   /* 5 amethyst: a marquise, lying across */
   c = &jw_cuts[4];
@@ -344,7 +344,7 @@ void jw_cuts_build(void) {
                                        .lower_rise = 2.5f, .girdle_n = 24, .phase = 0 });
   finish(c);
   size_for(c, outline_area(&o));
-  optics(c, 1.544f, 0.013f, 1.5f, 0.4f, 1.35f, 0.18f, 0.40f, 0.05f, 0.70f);
+  optics(c, 1.544f, 0.013f, 1.5f, 0.32f, 1.19f, 0.14f, 0.40f, 0.05f, 0.70f);
 
   /* 6 diamond: the round brilliant, Tolkowsky's proportions (crown 34.5, pavilion 40.75, table 53%) */
   c = &jw_cuts[5];

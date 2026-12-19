@@ -3,15 +3,14 @@
 // House Rave on Hard and Test Groove on Hard to its results. Each song is reached through the menus with presses and
 // played from its chart: the song clock read once at the first frame of play, then every note pressed on its lane's
 // button at the frame it is due, with a human's timing error (a 12 ms late bias, up to 30 ms either side: inside
-// Good, mostly Perfect), all of it one input sequence. Loaded as a player's host runs it (no seed), at the given size.
-//   node tests/beatsync-art-shots.mjs <out dir> [--gpu gl|webgpu] [--size 3840x2160]
+// Good, mostly Perfect), all of it one input sequence. Loaded as a player's host runs it (no seed), at up to 1080p for screenshots and the requested size for the cover.
+//   node tests/beatsync-art-shots.mjs <out dir> [--gpu gl|webgpu] [--size 3840x2160] [--shots medium,hard]
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { openCart, call } from './lib/romdev.mjs';
-import { LANE_BUTTON, SCREEN, enterSong, songs } from './lib/beatsync.mjs';
+import { LANE_BUTTON, SCREEN, enterSong, songs, openBeatsync } from './lib/beatsync.mjs';
 
 const argv = process.argv.slice(2);
-const OUT = resolve(argv.find((a, i) => !a.startsWith('--') && !['--gpu', '--size'].includes(argv[i - 1])) || 'out/gate/beatsync-art');
+const OUT = resolve(argv.find((a, i) => !a.startsWith('--') && !['--gpu', '--size', '--shots'].includes(argv[i - 1])) || 'out/gate/beatsync-art');
 const opt = (k, d) => (argv.includes(`--${k}`) ? argv[argv.indexOf(`--${k}`) + 1] : d);
 const gpu = opt('gpu', 'webgpu');
 const [width, height] = opt('size', '3840x2160').split('x').map(Number);
@@ -24,28 +23,20 @@ function rng(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-async function open(app) {
-  return wrap(await openCart(app, { gpu, seed: null, tag: 'beatsync-art', load: { preferredSize: { width, height } } }));
-}
-async function wrap(c) { // the ranged input of tests/lib/beatsync.mjs on a host opened with a preferred size
-  let extra = 0;
-  const ports = (pads) => pads.map((p) => Object.fromEntries((p?.buttons || []).map((b) => [b, true])));
-  return Object.assign(c, {
-    now: () => c.frame + extra,
-    async run(segs, { fields = null, stopWhen = null } = {}) {
-      const steps = segs.filter((s) => s.frames > 0).map((s) => ({ input: { ports: ports(s.pads) }, frames: s.frames }));
-      const total = steps.reduce((a, s) => a + s.frames, 0);
-      const r = await call('input', { op: 'sequence', steps, ...(fields ? { fields } : {}), ...(stopWhen ? { stopWhen } : {}) }, c.session, { timeoutMs: 600000 + total * 3000 });
-      extra += r.framesRun;
-      return { fields: r.fields || null, stopped: r.stopped || false, framesRun: r.framesRun };
-    },
-  });
+async function open(app, full = false) {
+  const preferredSize = full ? { width, height } : { width: Math.min(width, 1920), height: Math.min(height, 1080) };
+  const r = await openBeatsync(app, { gpu, seed: null, tag: 'art', load: { preferredSize } });
+  // The first loading frame only has engine fields. Wait for the shell before the input policy reads them.
+  await r.step(12);
+  return r;
 }
 
 /** play `song` on `diff` through the menus until the song clock reaches untilMs (or the results); returns the fields */
-async function play(r, songIndex, diff, untilMs, seed) {
+async function play(r, songIndex, diff, untilMs, seed, style) {
   const f0 = await enterSong(r, { song: songIndex, diff }, ['song.ms']);
-  const m0 = f0['song.ms'], rand = rng(seed);
+  // Entering a song resets its style, so set the scene here and read the clock again after the command.
+  if (style) await r.command('style ' + style);
+  const m0 = style ? (await r.fields())['song.ms'] : f0['song.ms'], rand = rng(seed);
   const chart = SONGS[songIndex].charts[['easy', 'medium', 'hard'][diff]];
   const segs = [];
   let at = 0;
@@ -66,8 +57,10 @@ async function play(r, songIndex, diff, untilMs, seed) {
 const idx = (id) => SONGS.findIndex((s) => s.id === id);
 const report = (name, f) => console.log(`${name}: ${JSON.stringify(f)}`);
 
+// Re-render selected play shots after tuning a backdrop, keeping the rest of the capture set.
+const selected = opt('shots', '').split(',').filter(Boolean);
 // the title and the song select
-{
+if (!selected.length) {
   const r = await open('beatsync');
   try {
     await r.run([{ pads: [{ buttons: [] }], frames: 240 }]);
@@ -77,16 +70,24 @@ const report = (name, f) => console.log(`${name}: ${JSON.stringify(f)}`);
   } finally { await r.close(); }
 }
 // a song on each difficulty, mid-song
-for (const [name, id, diff, ms] of [['easy', 'late-night', 0, 52000], ['medium', 'chicago-jack', 1, 61000], ['hard', 'acid-house', 2, 64000], ['hard2', 'filter-disco', 2, 90000]]) {
-  const r = await open('beatsync');
+for (const [name, id, diff, ms, style] of [
+  ['easy', 'late-night', 0, 18000, 'neon'],
+  ['medium', 'chicago-jack', 1, 21000, 'aurora'],
+  ['hard', 'acid-house', 2, 24000, 'space'],
+  ['hard2', 'filter-disco', 2, 25000, 'city'],
+]) {
+  if (selected.length && !selected.includes(name)) continue;
+  const r = await open('beatsync', name === 'hard2');
   try {
-    const f = await play(r, idx(id), diff, ms, diff + 1);
+    const f = await play(r, idx(id), diff, ms, diff + 1, style);
     report(`${name} (${id})`, f);
     await r.shot(join(OUT, `play-${name}.png`));
+    await r.step(12);
+    await r.shot(join(OUT, `motion-${name}.png`));
   } finally { await r.close(); }
 }
 // a whole song to its results
-{
+if (!selected.length || selected.includes('results')) {
   const r = await open('beatsync');
   try {
     const f = await play(r, idx('test-groove'), 2, SONGS[idx('test-groove')].length_s * 1000 + 8000, 7);

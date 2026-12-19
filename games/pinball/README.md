@@ -35,7 +35,14 @@ plays (one passed round, or each player on their own).
 
 ## Look and feel
 
-The machine stands in a dim arcade between the other two tables, on a patterned carpet, with neon on the back wall.
+The machine stands in a dim arcade between the other two tables, on a navy carpet with neon on the back wall.
+Light strips mark the active cabinet and lit rails trace each ramp over its translucent bed.
+Look under the ramps to see the reef’s dappled light, the nebula and the fairground ribbons.
+
+| Coral Deep | Star Foundry | Neon Fair |
+|---|---|---|
+| ![Reef and ramps](art/shot-1.jpg) | ![Forge ring and nebula](art/shot-2.jpg) | ![High striker and ribbons](art/shot-3.jpg) |
+
 Beside the table, the backbox: each table's own lit picture (painted in code: src/backbox.c) over the dot display. On
 the right, the scores, the next thing to shoot for, and the table's modes and wizard mode as they stand.
 

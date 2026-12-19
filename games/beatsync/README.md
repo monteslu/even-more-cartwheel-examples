@@ -3,8 +3,12 @@
 A house-music rhythm game on three buttons. You are the rhythm section of an instrumental house track: play the kick,
 the clap and the bass, and the song plays the way you play it. Every frame is a step sequencer, drawn in
 neon characters, a lit landscape, a canyon of fire, a synthwave grid, a club full of lasers, a rock band on stage or an
-arcade maze,
-the style changing with the music.
+arcade maze. The style changes with the music. In Aurora, bright folds travel along curtains of green and violet
+light. In Deep Space, the road passes a ringed planet with windblown bands of cloud.
+
+| Neon characters | Aurora | Deep Space |
+|---|---|---|
+| ![Late Night](art/shot-1.jpg) | ![Chicago Jack](art/shot-2.jpg) | ![Acid House Rave](art/shot-3.jpg) |
 
 - **Three buttons, one thumb**: the kick, the clap and the bass on the three lower face buttons (left, bottom,
   right). Never two notes at once. In a cart the host's on-screen pad shows those three buttons on a phone; a native

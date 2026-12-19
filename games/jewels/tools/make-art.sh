@@ -5,7 +5,7 @@
 #   games/jewels/tools/make-art.sh [--shots-only | --compose-only]   (the frames and the compositing can run apart)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-OUT="$ROOT/out/art"; ART="$ROOT/games/jewels/art"; FONT="$ROOT/games/jewels/assets/fonts/Cinzel.ttf"
+OUT="$ROOT/out/gate/jewels-art"; ART="$ROOT/games/jewels/art"; FONT="$ROOT/games/jewels/assets/fonts/Cinzel.ttf"
 mkdir -p "$OUT" "$ART"
 if [ "${1:-}" != --compose-only ]; then
 node "$ROOT/tests/jewels-shot.mjs" \
@@ -29,8 +29,8 @@ convert -size 2400x720 xc:none -font "$FONT" -pointsize 420 -gravity center \
 for i in 0 1 2 3; do convert "$OUT/play-$i.png" -resize 1920x1080! -quality 90 "$ART/shot-$((i + 1)).jpg"; done
 convert "$OUT/key-0.png" -crop 1440x2160+624+0 +repage -resize 1200x1800! -quality 92 "$ART/cover.jpg" # over the board
 "$ROOT/scripts/cover-name.sh" "$ART/cover.jpg" "$ART/logo.png" # the name across the top
-convert "$OUT/key-0.png" -resize 1920x1080! -brightness-contrast -20x-5 -quality 90 "$ART/background.jpg"
-convert "$OUT/key-0.png" -resize 1920x1080! -brightness-contrast -30x-5 -fill "rgba(0,0,0,0.6)" -draw "rectangle 0,360 1920,720" \
+convert "$OUT/key-0.png" -crop 2560x1440+64+360 +repage -resize 1920x1080! -brightness-contrast -20x-5 -quality 90 "$ART/background.jpg"
+convert "$OUT/key-0.png" -crop 2560x1440+64+360 +repage -resize 1920x1080! -brightness-contrast -30x-5 -fill "rgba(0,0,0,0.6)" -draw "rectangle 0,360 1920,720" \
   \( "$ART/logo.png" -resize 1400x \) -gravity center -composite -quality 92 "$ART/title.jpg"
 # the icon: the round brilliant, close
 convert "$OUT/key-1.png" -crop 1100x1100+794+530 +repage -resize 512x512! "$ART/icon.png" # the stone sits over the board's middle

@@ -30,7 +30,7 @@ shares, grounding, the baked light and a clear by two bots.
 
 ### pinball
 
-![pinball: the Coral Deep table with its two ramps](docs/screenshots/pinball.jpg)
+![Coral Deep with luminous ramp rails and illuminated cabinet trim](docs/screenshots/pinball.jpg)
 
 Pinball for one to four players taking turns (working title), on three
 original tables: Coral Deep, Star Foundry and Neon Fair, each with its own toy
@@ -124,7 +124,7 @@ nothing floats, and every region passes a look check.
 
 ### jewels
 
-![jewels: cut stones in velvet seats on a midnight tray, a cascade breaking stones into shards](docs/screenshots/jewels.jpg)
+![Faceted stones and flying shards against blue and violet velvet](docs/screenshots/jewels.jpg)
 
 A calm, untimed match-three for one player, readable from a couch (working
 title): swap two neighbouring stones to line up three or more. The board never
@@ -142,7 +142,7 @@ game.
 
 ### beatsync
 
-![beatsync: three rivers of neon characters receding toward a horizon, the notes small far off and growing as they ride down to the gates, a Perfect under the bass gate](docs/screenshots/beatsync.jpg)
+![Beatsync’s three illuminated lanes against a ringed planet and nebula](docs/screenshots/beatsync.jpg)
 
 A house-music rhythm game for one or two players: you are the rhythm section
 of an instrumental house track, playing the kick, the clap and the bass on the
@@ -151,8 +151,9 @@ lanes, the drums or the groove (bass and the record's synths), alone or with a
 friend on a second pad, each on a pair at their own difficulty.
 Each note you hit punches its part up; a miss drops only that part, which
 comes back by itself over a beat. Notes are placed and judged on the song's own audio clock (Perfect
-within 35 ms), with a calibration screen for the screen and speaker. Every
-frame is a note highway drawn in neon characters, Detexto's ASCII pass: three
+within 35 ms), with a calibration screen for the screen and speaker. The
+scenery changes with the music, from curtains of northern lights to the
+cloud belts of a ringed planet. The opening style uses Detexto's ASCII pass to draw three
 rivers side by side as the buttons sit (kick left, clap middle, bass right),
 each a road receding toward a horizon, its notes small far off and growing as
 they ride down to the gate on their beat; a hit blooms the gate
