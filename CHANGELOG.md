@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.87.3
+
+- **Beatsync** adds moving folds to the northern lights and cloud bands to the ringed planet. The note lanes stay bright against the nebula.
+- **Pinball** lights the ramp rails and cabinet trim on Coral Deep. The cabinet lights spill across the navy carpet.
+- **Jewels** catches warm and cool studio lights on the facets of the stones. Blue and violet velvet helps the outlines stand out.
+
+All three games have new launcher screenshots and README galleries.
+
 ## 0.87.2
 
 - **Destructo** shows water spreading through the Hoover Dam breach in a continuous sheet with moving crests. Softer stone edges, mineral streaks, windblown clouds and haze make the landmarks easier to pick out. Trees now stand on the hills as drawn. Refreshed the launcher art and gallery.
